@@ -4167,6 +4167,17 @@ class _SecretField(QLineEdit):
         self._eye_action.setCheckable(True)
         self._eye_action.triggered.connect(self._toggle_visibility)
         self._update_eye_tooltip(False)
+        self._set_eye_button_cursor()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._set_eye_button_cursor()
+
+    def _set_eye_button_cursor(self) -> None:
+        for button in self.findChildren(QToolButton):
+            if button.defaultAction() is self._eye_action:
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                break
 
     @staticmethod
     def _eye_icon(visible: bool) -> QIcon:
