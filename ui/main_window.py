@@ -2544,18 +2544,20 @@ class MainWindow(QMainWindow):
                 ref_lbl.setToolTip(ref_tip)
 
                 ref_edit = QLineEdit(str(item.get("reference_id", "")))
-                ref_edit.setMinimumWidth(120)
+                ref_edit.setMinimumWidth(100)
                 ref_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 ref_edit.setPlaceholderText(tr("ui_149", "Необов’язково"))
                 ref_edit.setToolTip(ref_tip)
                 ref_edit.textChanged.connect(
                     lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                 )
+                fish_r.addWidget(ref_edit, 1)
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                fish_r.addWidget(model_lbl)
 
                 model_combo = QComboBox()
-                model_combo.setMinimumWidth(120)
+                model_combo.setMinimumWidth(100)
                 model_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 fish_models = [("s2.1-pro-free", "s2.1-pro-free")]
                 if fish_paid:
@@ -2621,15 +2623,7 @@ class MainWindow(QMainWindow):
                 )
                 fish_r.addWidget(fish_paid_btn)
 
-                fish_id_r = QHBoxLayout()
-                fish_id_r.setContentsMargins(0, 0, 0, 0)
-                fish_id_r.setSpacing(10)
-                fish_id_r.addWidget(ref_edit, 1)
-                fish_id_r.addSpacing(
-                    fetch_btn.sizeHint().width() + fish_paid_btn.sizeHint().width() + fish_r.spacing()
-                )
-                online_form.addRow(ref_lbl, fish_id_r)
-                online_form.addRow(model_lbl, fish_r)
+                online_form.addRow(ref_lbl, fish_r)
 
                 fish_hint = QLabel(
                     tr("ui_158", "💡 Поле «ID голосу» можна не заповнювати — "
@@ -2761,12 +2755,15 @@ class MainWindow(QMainWindow):
                     el_ref_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                     )
+                    api_row.addWidget(el_ref_edit, 1)
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                if prov_key == "elevenlabs":
+                    api_row.addWidget(m_lbl)
 
                 m_combo = QComboBox()
-                m_combo.setMinimumWidth(120)
+                m_combo.setMinimumWidth(100 if prov_key == "elevenlabs" else 120)
                 m_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 models_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
                 disc_models = list(item.get("available_models") or [])
@@ -2799,14 +2796,7 @@ class MainWindow(QMainWindow):
                     )
                 )
                 api_row.addWidget(u_fetch_btn)
-                if prov_key == "elevenlabs":
-                    el_ref_r = QHBoxLayout()
-                    el_ref_r.setContentsMargins(0, 0, 0, 0)
-                    el_ref_r.setSpacing(10)
-                    el_ref_r.addWidget(el_ref_edit, 1)
-                    el_ref_r.addSpacing(u_fetch_btn.sizeHint().width())
-                    online_form.addRow(el_ref_lbl, el_ref_r)
-                online_form.addRow(m_lbl, api_row)
+                online_form.addRow(el_ref_lbl if prov_key == "elevenlabs" else m_lbl, api_row)
 
                 if prov_key == "elevenlabs":
                     el_hint = QLabel(
