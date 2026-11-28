@@ -858,7 +858,7 @@
   "tg.card.connect": "Підключити Telegram",
   "tg.card.proxy": "Проксі:",
   "tg.card.proxy_auto": "Авто (з налаштувань)",
-  "tg.card.proxy_none": "Без проксі",
+  "tg.card.proxy_none": "Ні",
   "tg.card.timeout": "Таймаут (с):",
   "tg.card.limits_val": "📊 Ліміт символів: {voices}",
   "tg.card.limits_reset": " · оновлення {when}",

@@ -858,7 +858,7 @@
   "tg.card.connect": "Połącz Telegram",
   "tg.card.proxy": "Proxy:",
   "tg.card.proxy_auto": "Auto (z ustawień)",
-  "tg.card.proxy_none": "Bez proxy",
+  "tg.card.proxy_none": "Nie",
   "tg.card.timeout": "Limit czasu (s):",
   "tg.card.limits_val": "📊 Limit znaków: {voices}",
   "tg.card.limits_reset": " · reset {when}",

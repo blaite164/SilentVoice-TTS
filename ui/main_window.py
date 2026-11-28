@@ -2919,6 +2919,32 @@ class MainWindow(QMainWindow):
         top_r.addWidget(del_btn)
         c_lay.addLayout(top_r)
 
+        proxy_r = QHBoxLayout()
+        proxy_r.setSpacing(8)
+        proxy_lbl = QLabel(tr("tg.card.proxy", "Проксі:"))
+        proxy_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+        proxy_r.addWidget(proxy_lbl)
+        proxy_combo = QComboBox()
+        proxy_combo.setMinimumHeight(36)
+        proxy_combo.setMinimumWidth(190)
+        proxy_combo.addItem(tr("tg.card.proxy_none", "Ні"), "none")
+        proxy_combo.addItem("SOCKS5", "socks5")
+        proxy_combo.addItem("MTProxy", "mtproxy")
+        proxy_mode = str(item.get("proxy_mode", "none") or "none").strip().lower()
+        if proxy_mode == "auto":
+            proxy_mode = "none"
+            self._on_online_item_field_changed(item_id, "proxy_mode", proxy_mode)
+        proxy_index = proxy_combo.findData(proxy_mode)
+        proxy_combo.setCurrentIndex(proxy_index if proxy_index >= 0 else 0)
+        proxy_combo.currentIndexChanged.connect(
+            lambda _index, iid=item_id, cb=proxy_combo: self._on_online_item_field_changed(
+                iid, "proxy_mode", str(cb.currentData() or "none")
+            )
+        )
+        proxy_r.addWidget(proxy_combo)
+        proxy_r.addStretch(1)
+        c_lay.addLayout(proxy_r)
+
         guide_btn.ensurePolished()
         del_btn.ensurePolished()
         guide_width = guide_btn.sizeHint().width()
@@ -3014,45 +3040,6 @@ class MainWindow(QMainWindow):
             err_lbl.setWordWrap(True)
             err_lbl.setStyleSheet("color: #FCA5A5; font-size: 12px;")
             c_lay.addWidget(err_lbl)
-
-        # Налаштування проксі та таймауту (як у TTSBard TelegramConnectionStatus)
-        cfg_r = QHBoxLayout()
-        cfg_r.setSpacing(8)
-
-        pm_lbl = QLabel(tr("tg.card.proxy", "Проксі:"))
-        pm_lbl.setStyleSheet("color: #CBD5E1; font-size: 12.5px;")
-        cfg_r.addWidget(pm_lbl)
-
-        pm_combo = QComboBox()
-        pm_combo.setMinimumWidth(145)
-        pm_combo.addItem(tr("tg.card.proxy_auto", "Авто (з налаштувань)"), "auto")
-        pm_combo.addItem(tr("tg.card.proxy_none", "Без проксі"), "none")
-        pm_combo.addItem("SOCKS5", "socks5")
-        pm_combo.addItem(tr("tg.card.proxy_mtproxy", "MTProxy (з налаштувань)"), "mtproxy")
-        cur_pm = str(item.get("proxy_mode", "auto") or "auto").strip().lower()
-        pm_idx = pm_combo.findData(cur_pm)
-        if pm_idx >= 0:
-            pm_combo.setCurrentIndex(pm_idx)
-
-        purl_edit = QLineEdit(str(item.get("proxy_url", "") or ""))
-        purl_edit.setPlaceholderText("socks5://127.0.0.1:1080")
-        purl_edit.setVisible(cur_pm == "socks5")
-        purl_edit.textChanged.connect(
-            lambda val, iid=item_id: self._on_online_item_field_changed(iid, "proxy_url", val.strip())
-        )
-
-        def _on_pm_changed(_idx: int, iid: str = item_id, cb: QComboBox = pm_combo, ed: QLineEdit = purl_edit) -> None:
-            mode = str(cb.currentData() or "auto")
-            self._on_online_item_field_changed(iid, "proxy_mode", mode)
-            ed.setVisible(mode == "socks5")
-
-        pm_combo.currentIndexChanged.connect(_on_pm_changed)
-        cfg_r.addWidget(pm_combo)
-        cfg_r.addWidget(purl_edit, 1)
-
-        if cur_pm != "socks5":
-            cfg_r.addStretch(1)
-        c_lay.addLayout(cfg_r)
 
         if not connected:
             return
@@ -3458,9 +3445,8 @@ class MainWindow(QMainWindow):
         if prov_key == "edge":
             new_entry["installed"] = False
         elif prov_key == "silero_bot":
-            new_entry["proxy_mode"] = "auto"
-            new_entry["proxy_url"] = ""
             new_entry["saved_voices"] = []
+            new_entry["proxy_mode"] = "none"
 
         items.append(new_entry)
         config.set("online_items", items)

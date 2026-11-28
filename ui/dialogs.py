@@ -5360,8 +5360,8 @@ class TelegramAuthDialog(QDialog):
         self.setStyleSheet(DIALOG_STYLESHEET)
 
         item = next((x for x in config.get("online_items", []) if str(x.get("id")) == item_id), {})
-        self._proxy_mode = str(item.get("proxy_mode", "auto") or "auto")
-        self._proxy_url = str(item.get("proxy_url", "") or "")
+        self._proxy_mode = str(item.get("proxy_mode", "none") or "none").strip().lower()
+        self._proxy_url = ""
 
         saved_item_id = str(item.get("tg_api_id", "") or "").strip()
         saved_item_hash = str(item.get("tg_api_hash", "") or "").strip()

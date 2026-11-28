@@ -180,6 +180,8 @@ def _parse_proxy_for_telethon(proxy_mode: str = "auto", custom_proxy_url: str = 
     або None, якщо проксі вимкнено.
     """
     mode = str(proxy_mode or "auto").strip().lower()
+    if mode == "auto":
+        mode = "none"
     if mode == "none":
         return None
     if mode == "mtproxy":
@@ -496,8 +498,12 @@ class TelegramSileroManager:
                     "api_id": str(item.get("tg_api_id", "") or "").strip(),
                     "api_hash": str(item.get("tg_api_hash", "") or "").strip(),
                     "phone": str(item.get("tg_phone", "") or "").strip(),
-                    "proxy_mode": str(item.get("proxy_mode", "auto") or "auto").strip().lower(),
-                    "proxy_url": str(item.get("proxy_url", "") or "").strip(),
+                    "proxy_mode": (
+                        "none"
+                        if str(item.get("proxy_mode", "none") or "none").strip().lower() == "auto"
+                        else str(item.get("proxy_mode", "none") or "none").strip().lower()
+                    ),
+                    "proxy_url": "",
                 }
         return {}
 
