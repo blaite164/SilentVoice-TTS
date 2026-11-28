@@ -350,7 +350,9 @@ class WrappingCheckBox(QWidget):
         self._label.installEventFilter(self)
 
         lay.addWidget(self._box, 0, Qt.AlignmentFlag.AlignTop)
-        lay.addWidget(self._label, 1)
+        # Keep the label at its natural height when a neighboring widget makes
+        # the row taller; otherwise wrapped checkbox text drifts vertically.
+        lay.addWidget(self._label, 1, Qt.AlignmentFlag.AlignTop)
 
         self._box.toggled.connect(self.toggled.emit)
         self._box.stateChanged.connect(self.stateChanged.emit)
