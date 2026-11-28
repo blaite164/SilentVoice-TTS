@@ -4220,7 +4220,7 @@ class _SettingsComboBox(QComboBox):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
             "QComboBox { background-color: #1B1F2D; color: #F8FAFC; border: 1px solid #3E4766; "
-            "border-radius: 8px; padding: 6px 8px; min-height: 32px; font-size: 13px; }"
+            "border-radius: 8px; padding: 6px 8px; min-height: 36px; font-size: 13px; }"
             "QComboBox:focus { border: 1px solid #3E4766; }"
             "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; "
             "border-left: 1px solid #323A54; border-top-right-radius: 8px; border-bottom-right-radius: 8px; "
@@ -4259,13 +4259,14 @@ class Socks5SettingsDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(tr("proxy.settings.title", "Налаштування проксі"))
-        self.setMinimumWidth(730)
+        self.setMinimumWidth(570)
         self.setStyleSheet(
             DIALOG_STYLESHEET
             + "QFrame#proxyCard { background-color: #17191D; border: 1px solid #2C2F34; border-radius: 14px; }"
             + "QLabel#proxySectionTitle { font-size: 16px; font-weight: 700; color: #F1F3F5; border: none; }"
             + "QLabel.proxyFieldLabel { color: #AEB2B8; border: none; }"
-            + "QLineEdit { background-color: #222529; border: 1px solid #41454B; border-radius: 10px; padding: 8px 12px; min-height: 30px; }"
+            + "QLineEdit { background-color: #1B1F2D; color: #FFFFFF; border: 1px solid #3E4766; "
+            + "border-radius: 8px; padding: 8px 8px; font-size: 13px; }"
         )
         self.test_finished.connect(self._on_test_finished)
         root = QVBoxLayout(self)
