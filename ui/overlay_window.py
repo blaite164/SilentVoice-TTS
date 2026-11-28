@@ -1217,8 +1217,6 @@ class ScreenOverlayWindow(QWidget):
             self.repaint()
 
     def show_typing(self, text: str, lang_code: str = "") -> None:
-        if not config.get("overlay_enabled", True):
-            return
         if self._interactive_move:
             self.set_interactive_move(False)
         self._hide_timer.stop()
@@ -1239,8 +1237,6 @@ class ScreenOverlayWindow(QWidget):
             self._schedule_tag_picker_sync()
 
     def show_speaking(self, text: str, duration_sec: float = 2.5) -> None:
-        if not config.get("overlay_enabled", True):
-            return
         if self._interactive_move:
             self.set_interactive_move(False)
         self._tag_picker.hide_picker()

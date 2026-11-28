@@ -7443,10 +7443,6 @@ class MainWindow(QMainWindow):
         s_lay.setSpacing(10)
 
         top_s_row = QHBoxLayout()
-        self.chk_overlay_enabled = WrappingCheckBox(tr("ui_300", "Показувати текст на екрані під час набору"))
-        self.chk_overlay_enabled.setChecked(bool(config.get("overlay_enabled", True)))
-        self.chk_overlay_enabled.toggled.connect(lambda v: config.set("overlay_enabled", v))
-        top_s_row.addWidget(self.chk_overlay_enabled)
         top_s_row.addStretch(1)
 
         self.move_ov_btn = QPushButton(tr("ui_301", "✥ Перемістити мишкою"))
@@ -8065,7 +8061,6 @@ class MainWindow(QMainWindow):
         if self.overlay.is_move_mode:
             self.overlay.set_interactive_move(False)
         upd: Dict[str, Any] = {
-            "overlay_enabled": True,
             "overlay_style": "text_only",
             "overlay_draggable": False,
             "input_mode": "hook",
@@ -8085,9 +8080,6 @@ class MainWindow(QMainWindow):
         config.update(upd)
         self.keyboard_hook.update_from_config(config.data)
         self.fallback_window.apply_theme_from_config()
-        self.chk_overlay_enabled.blockSignals(True)
-        self.chk_overlay_enabled.setChecked(True)
-        self.chk_overlay_enabled.blockSignals(False)
         if hasattr(self, "chk_overlay_draggable"):
             self.chk_overlay_draggable.blockSignals(True)
             self.chk_overlay_draggable.setChecked(False)
