@@ -2493,6 +2493,7 @@ class MainWindow(QMainWindow):
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+            key_lbl.setFixedWidth(78)
             key_r.addWidget(key_lbl)
 
             key_edit = QLineEdit(saved_key)
@@ -2528,6 +2529,7 @@ class MainWindow(QMainWindow):
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                 ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                ref_lbl.setFixedWidth(78)
                 ref_tip = tr(
                     "ui_148",
                     "Необов’язкове поле. Вставте reference_id з fish.audio, якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
@@ -2546,6 +2548,7 @@ class MainWindow(QMainWindow):
 
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                model_lbl.setFixedWidth(78)
                 fish_r.addWidget(model_lbl)
 
                 model_combo = QComboBox()
@@ -2632,6 +2635,7 @@ class MainWindow(QMainWindow):
 
                 g_mod_lbl = QLabel(tr("ui_150", "Модель:"))
                 g_mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                g_mod_lbl.setFixedWidth(78)
                 g_row.addWidget(g_mod_lbl)
 
                 g_mod_combo = QComboBox()
@@ -2733,6 +2737,7 @@ class MainWindow(QMainWindow):
                 if prov_key == "elevenlabs":
                     el_ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                     el_ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                    el_ref_lbl.setFixedWidth(78)
                     el_ref_tip = tr(
                         "ui_el_ref_tip",
                         "Необов’язкове поле. Вставте Voice ID з elevenlabs.io (три крапки → Copy Voice ID), якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
@@ -2751,6 +2756,7 @@ class MainWindow(QMainWindow):
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                m_lbl.setFixedWidth(78)
                 api_row.addWidget(m_lbl)
 
                 m_combo = QComboBox()
@@ -5274,6 +5280,7 @@ class MainWindow(QMainWindow):
                 key_r.setSpacing(2)
                 key_lbl = QLabel(tr("ui_143", "API ключ:"))
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                key_lbl.setFixedWidth(78)
                 key_r.addWidget(key_lbl)
 
                 key_edit = QLineEdit(saved_key)
@@ -5407,6 +5414,7 @@ class MainWindow(QMainWindow):
             mod_r.setSpacing(2)
             mod_lbl = QLabel(tr("ui_150", "Модель:"))
             mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+            mod_lbl.setFixedWidth(78)
             mod_r.addWidget(mod_lbl)
 
             # Ollama's model selector is editable. Use the native Qt combo here:
