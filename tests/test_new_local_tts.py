@@ -8,12 +8,41 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import soundfile as sf
 
+from core.config import config
 import core.kokoro_onnx_tts as kokoro_onnx_tts
 import core.llama_tts as llama_tts
 from core.tts_manager import ENGINE_SPECS, tts_manager
 
 
 class NewLocalTtsModelsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        original_get = config.get
+        isolated_startup_values = {
+            "online_items": [],
+            "ai_items": [],
+            "use_socks5_proxy": False,
+            "obs_enabled": False,
+            "auto_check_updates": False,
+            "ai_spellcheck_enabled": False,
+            "first_run_lang_checked": True,
+            "first_run_help_shown": True,
+        }
+
+        def _isolated_config_get(key, default=None):
+            if key in isolated_startup_values:
+                return isolated_startup_values[key]
+            return original_get(key, default)
+
+        cls._startup_config_patcher = patch.object(config, "get", side_effect=_isolated_config_get)
+        cls._startup_config_patcher.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._startup_config_patcher.stop()
+        super().tearDownClass()
+
     def test_visible_local_engines_include_new_models_for_supported_languages(self) -> None:
         expected_by_lang = {
             "en": {"piper", "silero", "kokoro_82m", "soprano_1_1", "omnivoice", "zonos3_mini", "qwen3_tts"},
