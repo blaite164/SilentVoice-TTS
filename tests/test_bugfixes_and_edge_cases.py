@@ -995,23 +995,27 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         self.assertTrue(any(w > h * 1.5 for w, h in drawn_rects))
 
     def test_hotkeys_page_feedback_volume_slider_updates_config_without_arg_error(self) -> None:
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QMainWindow
         from ui.main_window import MainWindow
 
         _app = QApplication.instance() or QApplication([])
         win = MainWindow.__new__(MainWindow)
+        QMainWindow.__init__(win)
         win.keyboard_hook = MagicMock()
         win.fallback_window = MagicMock()
+        win._ffmpeg_ui_bars = []
         saved: dict[str, object] = {"sound_feedback": True, "cancel_sound_enabled": True, "sound_feedback_volume": 100}
 
         with (
             patch("ui.main_window.config.get", side_effect=lambda k, d=None: saved.get(k, d)),
             patch("ui.main_window.config.set", side_effect=lambda k, v: saved.__setitem__(k, v)),
         ):
-            page = win._build_page_hotkeys()
+            page = win._build_page_audio()
             win.sld_feedback_vol.setValue(65)
             self.assertEqual(saved["sound_feedback_volume"], 65)
             page.deleteLater()
+            win.deleteLater()
+            _app.processEvents()
 
     def test_game_mode_detection_mouse_guard_draft_ttl_and_ui_subpanel(self) -> None:
         import ctypes
