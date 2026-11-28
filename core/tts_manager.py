@@ -2753,7 +2753,11 @@ class TTSEngineManager(QObject):
                 lang_voices = self._get_dynamic_edge_voices(cur_lang)
             if not lang_voices:
                 continue
-            title = str(item.get("title", prov_spec["title"])).strip() or prov_spec["title"]
+            title = (
+                prov_spec["title"]
+                if provider == "gemini_tts"
+                else str(item.get("title", prov_spec["title"])).strip() or prov_spec["title"]
+            )
             available.append({
                 "id": f"online:{item_id}",
                 "title": title,

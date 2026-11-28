@@ -3517,7 +3517,7 @@ class ApiGuideDialog(QDialog):
                 "https://fish.audio/app/api-keys",
             ),
             "gemini_tts": (
-                tr("dlg_018", "✨ Як отримати API ключ для Google AI Studio (Gemini TTS)"),
+                tr("dlg_018", "✨ Як отримати API ключ для Gemini TTS"),
                 tr(
                     "dlg_019",
                     "<b>1. Вхід у Google AI Studio:</b>\n"

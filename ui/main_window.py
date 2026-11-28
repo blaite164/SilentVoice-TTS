@@ -2371,7 +2371,11 @@ class MainWindow(QMainWindow):
             item_id = str(item.get("id", ""))
             prov_key = str(item.get("provider", "google"))
             prov_spec = ONLINE_PROVIDERS.get(prov_key, ONLINE_PROVIDERS["google"])
-            title_str = str(item.get("title", prov_spec["title"]))
+            title_str = (
+                "Google AI Studio (Gemini TTS)"
+                if prov_key == "gemini_tts"
+                else str(item.get("title", prov_spec["title"]))
+            )
             saved_key = str(item.get("api_key", ""))
 
             card = QFrame()
@@ -3385,7 +3389,7 @@ class MainWindow(QMainWindow):
             self._populate_online_add_combo()
             return
 
-        base_title = "Google AI Studio (Gemini TTS)" if prov_key == "gemini_tts" else prov_spec["title"]
+        base_title = prov_spec["title"]
         same_count = sum(1 for x in items if x.get("provider") == prov_key)
         title = base_title if same_count == 0 else f"{base_title} #{same_count + 1}"
         new_id = f"{prov_key}_{int(QTimer().remainingTime())}_{len(items) + 1}_{id(title) % 10000}"
@@ -3415,7 +3419,12 @@ class MainWindow(QMainWindow):
     def _on_delete_online_item(self, item_id: str) -> None:
         all_items = list(config.get("online_items", []))
         removed = next((x for x in all_items if str(x.get("id")) == item_id), None)
-        if removed and QMessageBox.question(self, tr("common.confirm", "Підтвердження"), tr("confirm.delete_service", "Точно видалити сервіс «{name}»?", name=str(removed.get("title", removed.get("provider", ""))))) != QMessageBox.StandardButton.Yes:
+        removed_title = (
+            "Google AI Studio (Gemini TTS)"
+            if removed and str(removed.get("provider", "")) == "gemini_tts"
+            else str((removed or {}).get("title", (removed or {}).get("provider", "")))
+        )
+        if removed and QMessageBox.question(self, tr("common.confirm", "Підтвердження"), tr("confirm.delete_service", "Точно видалити сервіс «{name}»?", name=removed_title)) != QMessageBox.StandardButton.Yes:
             return
         old_t = self._api_debounce_timers.pop(item_id, None)
         if old_t is not None:
