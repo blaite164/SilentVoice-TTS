@@ -7228,42 +7228,6 @@ class MainWindow(QMainWindow):
         self._refresh_chat_hotkey_availability()
         lay.addWidget(hk_card)
 
-        # Режим роботи клавіатури + звуковий сигнал
-        mode_card = QFrame()
-        mode_card.setProperty("class", "card")
-        m_lay = QVBoxLayout(mode_card)
-        m_lay.setContentsMargins(16, 12, 16, 12)
-        m_lay.setSpacing(8)
-
-        m_hdr = QHBoxLayout()
-        m_title = QLabel(tr("ui_288", "<b>Спосіб набору тексту:</b>"))
-        m_title.setProperty("class", "cardHeader")
-        m_hdr.addWidget(m_title)
-        m_hdr.addWidget(
-            HelpButton(
-                tr("ui_289", "Спосіб набору тексту"),
-                tr(
-                    "ui_290",
-                    "<b>Який режим обрати?</b><br><br>"
-                    "• <b>Звичайний режим (Рекомендовано)</b> — ви друкуєте прямо поверх гри чи програми: вона не згортається і не реагує на натиснуті літери.<br>"
-                    "• <b>Запасний режим (активне віконце)</b> — відкриває маленьке поле вводу й саме повертає фокус назад після <b>{hk_send}</b>.<br><br>"
-                    "<i>Перемикайте на «Запасний режим» лише якщо якась захищена гра чи програма блокує перехоплення клавіатури.</i>",
-                ),
-            )
-        )
-        m_hdr.addStretch(1)
-        m_lay.addLayout(m_hdr)
-
-        self.input_mode_combo = QComboBox()
-        self.input_mode_combo.addItem(tr("ui_291", "Звичайний режим — писати прямо поверх активної програми (Рекомендовано)"), "hook")
-        self.input_mode_combo.addItem(tr("ui_292", "Активне вікно з полем для вводу та кнопками (відкривається одразу активним)"), "fallback")
-        cur_m = config.get("input_mode", "hook")
-        self.input_mode_combo.setCurrentIndex(0 if cur_m == "hook" else 1)
-        self.input_mode_combo.currentIndexChanged.connect(self._on_input_mode_changed)
-        m_lay.addWidget(self.input_mode_combo)
-
-        lay.addWidget(mode_card)
-
         # Ігровий режим (автозахист від зависання в бою + чернетка)
         game_card = QFrame()
         game_card.setProperty("class", "card")
@@ -7403,31 +7367,6 @@ class MainWindow(QMainWindow):
         config.set("continuous_chat_mode", checked)
         self.keyboard_hook.update_from_config(config.data)
         self.fallback_window.set_continuous_mode(checked)
-
-    def _on_input_mode_changed(self) -> None:
-        prev_mode = str(config.get("input_mode", "hook") or "hook")
-        new_mode = str(self.input_mode_combo.currentData() or "hook")
-        config.set("input_mode", new_mode)
-        if prev_mode != "fallback" and new_mode == "fallback":
-            self._sync_interactive_window_options(True)
-        elif prev_mode == "fallback" and new_mode != "fallback":
-            self._sync_interactive_window_options(False)
-        if hasattr(self, "ov_style_combo"):
-            cur_ov = str(self.ov_style_combo.currentData() or "text_only")
-            if new_mode == "fallback" and cur_ov != "interactive_window":
-                idx = self.ov_style_combo.findData("interactive_window")
-                if idx >= 0:
-                    self.ov_style_combo.blockSignals(True)
-                    self.ov_style_combo.setCurrentIndex(idx)
-                    self.ov_style_combo.blockSignals(False)
-                    config.set("overlay_style", "interactive_window")
-            elif new_mode == "hook" and cur_ov == "interactive_window":
-                self.ov_style_combo.blockSignals(True)
-                self.ov_style_combo.setCurrentIndex(0)
-                self.ov_style_combo.blockSignals(False)
-                config.set("overlay_style", "text_only")
-        self._refresh_interactive_window_controls()
-        self.keyboard_hook.update_from_config(config.data)
 
     def _refresh_chat_hotkey_availability(self) -> None:
         enabled = bool(config.get("twitch_read_viewers", False))
@@ -7985,10 +7924,6 @@ class MainWindow(QMainWindow):
             self._sync_interactive_window_options(False)
         if style_changed:
             self._refresh_interactive_window_controls()
-            if hasattr(self, "input_mode_combo"):
-                self.input_mode_combo.blockSignals(True)
-                self.input_mode_combo.setCurrentIndex(1 if new_input_mode == "fallback" else 0)
-                self.input_mode_combo.blockSignals(False)
             self.keyboard_hook.update_from_config(config.data)
 
         is_dragging = any(
@@ -8148,10 +8083,6 @@ class MainWindow(QMainWindow):
         if reset_colors:
             upd.update(ov_colors)
         config.update(upd)
-        if hasattr(self, "input_mode_combo"):
-            self.input_mode_combo.blockSignals(True)
-            self.input_mode_combo.setCurrentIndex(0)
-            self.input_mode_combo.blockSignals(False)
         self.keyboard_hook.update_from_config(config.data)
         self.fallback_window.apply_theme_from_config()
         self.chk_overlay_enabled.blockSignals(True)
