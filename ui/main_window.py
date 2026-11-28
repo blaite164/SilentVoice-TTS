@@ -940,6 +940,37 @@ class _NoWheelWidgetFilter(QObject):
         return False
 
 
+class _TelegramConnectWidthSync(QObject):
+    """Match the Telegram button to the rendered buttons in the row above."""
+
+    def __init__(self, card: QFrame, guide_btn: QPushButton, delete_btn: QPushButton,
+                 connect_btn: QPushButton, spacing: int):
+        super().__init__(card)
+        self._card = card
+        self._guide_btn = guide_btn
+        self._delete_btn = delete_btn
+        self._connect_btn = connect_btn
+        self._spacing = spacing
+        card.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._card and event.type() in (
+            QEvent.Type.Show,
+            QEvent.Type.Resize,
+            QEvent.Type.LayoutRequest,
+        ):
+            QTimer.singleShot(0, self._sync_width)
+        return super().eventFilter(watched, event)
+
+    def _sync_width(self) -> None:
+        if not self._card.isVisible():
+            return
+        guide_width = self._guide_btn.width()
+        delete_width = self._delete_btn.width()
+        if guide_width > 0 and delete_width > 0:
+            self._connect_btn.setFixedWidth(guide_width + self._spacing + delete_width)
+
+
 def _disable_wheel_scroll(widget: QWidget) -> None:
     widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
     flt = _NoWheelWidgetFilter(widget)
@@ -2870,14 +2901,10 @@ class MainWindow(QMainWindow):
         top_r.addWidget(del_btn)
         c_lay.addLayout(top_r)
 
-        # Keep the top buttons at their polished natural widths. The connect
-        # button below uses these same widths, so both rows align exactly.
         guide_btn.ensurePolished()
         del_btn.ensurePolished()
         guide_width = guide_btn.sizeHint().width()
         delete_width = del_btn.sizeHint().width()
-        guide_btn.setFixedWidth(guide_width)
-        del_btn.setFixedWidth(delete_width)
 
         if not tg_installed:
             inst_r = QHBoxLayout()
@@ -2961,6 +2988,8 @@ class MainWindow(QMainWindow):
             conn_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_silero_connect_dialog(iid))
             conn_r.addWidget(conn_btn)
         c_lay.addLayout(conn_r)
+        if not connected:
+            _TelegramConnectWidthSync(card, guide_btn, del_btn, conn_btn, top_r.spacing())
 
         if self._silero_error:
             err_lbl = QLabel(f"⚠️ {self._silero_error}")
