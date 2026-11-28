@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -1095,6 +1095,24 @@ class CreditsFlowLayout(QLayout):
             self._items[2].setGeometry(
                 QRect(rect.x() + margins.left(), y + first_height + self.spacing(), sizes[2].width(), sizes[2].height())
             )
+
+
+class _AudioDivider(QFrame):
+    """Тонкий роздільник із дробовою товщиною лінії для блоку звуку."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFixedHeight(3)
+        self.setStyleSheet("background: transparent; border: none; margin-top: 2px; margin-bottom: 2px;")
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen = QPen(QColor("#323B52"))
+        pen.setWidthF(1.5)
+        painter.setPen(pen)
+        y = self.height() / 2.0
+        painter.drawLine(QPointF(0.0, y), QPointF(float(self.width()), y))
 
 
 class MainWindow(QMainWindow):
@@ -8913,10 +8931,7 @@ class MainWindow(QMainWindow):
         section_hdr_style = "font-weight: 600; color: #F1F5F9; font-size: 13.5px;"
 
         def _make_divider() -> QFrame:
-            line = QFrame()
-            line.setFixedHeight(3)
-            line.setStyleSheet("background-color: #323B52; margin-top: 2px; margin-bottom: 2px;")
-            return line
+            return _AudioDivider()
 
         # --- Блок 1: Канал 1 (Для інших) ---
         ch1_hdr_row = QHBoxLayout()
