@@ -6641,6 +6641,15 @@ class AppUpdateDialog(QDialog):
         )
         lay.addWidget(self.notes_edit, 1)
 
+        self.notes_translation_status = QLabel(
+            tr("update.dlg.translating_notes", "⏳ Перекладаємо опис оновлення…")
+        )
+        self.notes_translation_status.setStyleSheet(
+            "color: #FBBF24; font-size: 12px; padding: 2px 4px;"
+        )
+        self.notes_translation_status.setVisible(False)
+        lay.addWidget(self.notes_translation_status)
+
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
@@ -6775,8 +6784,10 @@ class AppUpdateDialog(QDialog):
     def _on_notes_localized(self, req_id: int, localized_text: str) -> None:
         if req_id != self._notes_req_id:
             return
-        if localized_text.strip():
-            self._translated_notes = localized_text.strip()
+        self.notes_translation_status.setVisible(False)
+        candidate = str(localized_text or "").strip()
+        if candidate and candidate != self._translated_notes.strip():
+            self._translated_notes = candidate
             if not self._showing_original:
                 self._set_notes_markdown(self._translated_notes)
             self._update_notes_toggle_btn()
@@ -6793,6 +6804,7 @@ class AppUpdateDialog(QDialog):
         self._raw_notes = notes
         self._translated_notes = ""
         self._showing_original = False
+        self.notes_translation_status.setVisible(False)
 
         if not notes:
             self._set_notes_markdown("")
@@ -6803,13 +6815,15 @@ class AppUpdateDialog(QDialog):
             self._set_notes_markdown(preview_notes)
             self._update_notes_toggle_btn()
             if not already_localized:
+                self.notes_translation_status.setVisible(True)
+
                 def _translate_worker() -> None:
+                    translated = ""
                     try:
                         translated = localize_release_notes(notes, target_lang=ui_lang)
-                        if translated and translated.strip() != preview_notes.strip():
-                            self.notes_localized.emit(req_id, translated)
                     except Exception:
                         pass
+                    self.notes_localized.emit(req_id, translated)
 
                 threading.Thread(
                     target=_translate_worker,

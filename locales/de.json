@@ -1343,6 +1343,7 @@
   "update.completed_toast": "Aktualisierung erfolgreich abgeschlossen! Version v{version} ist jetzt installiert.",
   "update.dlg.show_original_btn": "🌐 Original anzeigen",
   "update.dlg.translate_btn": "🌐 Übersetzen",
+  "update.dlg.translating_notes": "⏳ Versionshinweise werden übersetzt…",
   "tts.size.kokoro_82m": "~258–337 MB",
   "tts.size.zonos3_mini": "~1,9 GB",
   "tts.title.zonos3_mini": "ZONOS3-Mini - mit Stimmklonen",

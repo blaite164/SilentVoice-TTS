@@ -1343,6 +1343,7 @@
   "update.completed_toast": "Оновлення успішно завершено! Встановлено версію v{version}.",
   "update.dlg.show_original_btn": "🌐 Показати оригінал",
   "update.dlg.translate_btn": "🌐 Перекласти",
+  "update.dlg.translating_notes": "⏳ Перекладаємо опис оновлення…",
   "tts.size.kokoro_82m": "~258–337 МБ",
   "tts.size.zonos3_mini": "~1.9 ГБ",
   "tts.title.zonos3_mini": "ZONOS3-Mini - з клонуванням",
