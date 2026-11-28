@@ -2487,18 +2487,17 @@ class MainWindow(QMainWindow):
 
             c_lay.addLayout(top_r)
 
-            online_form = QGridLayout()
+            online_form = QFormLayout()
             online_form.setContentsMargins(0, 0, 0, 0)
-            online_form.setHorizontalSpacing(0)
-            online_form.setVerticalSpacing(4)
-            online_form.setColumnStretch(1, 1)
-            online_form.setColumnStretch(3, 2)
+            online_form.setHorizontalSpacing(10)
+            online_form.setVerticalSpacing(10)
+            online_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             c_lay.addLayout(online_form)
 
             # Нижній рядок блоку: Поле вводу API ключа (приховане) + кнопка "Показати"
             key_r = QHBoxLayout()
             key_r.setContentsMargins(0, 0, 0, 0)
-            key_r.setSpacing(2)
+            key_r.setSpacing(10)
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -2526,8 +2525,7 @@ class MainWindow(QMainWindow):
             show_btn.clicked.connect(_toggle_echo)
             key_r.addWidget(show_btn)
 
-            online_form.addWidget(key_lbl, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            online_form.addLayout(key_r, 0, 1, 1, 3)
+            online_form.addRow(key_lbl, key_r)
 
             _compact_inline_btn_css = "padding: 7px 8px;"
 
@@ -2535,7 +2533,7 @@ class MainWindow(QMainWindow):
                 fish_paid = bool(item.get("paid_enabled", False))
                 fish_r = QHBoxLayout()
                 fish_r.setContentsMargins(0, 0, 0, 0)
-                fish_r.setSpacing(2)
+                fish_r.setSpacing(10)
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                 ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -2553,6 +2551,8 @@ class MainWindow(QMainWindow):
                 ref_edit.textChanged.connect(
                     lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                 )
+                online_form.addRow(ref_lbl, ref_edit)
+
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
@@ -2623,10 +2623,7 @@ class MainWindow(QMainWindow):
                 )
                 fish_r.addWidget(fish_paid_btn)
 
-                online_form.addWidget(ref_lbl, 1, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                online_form.addWidget(ref_edit, 1, 1)
-                online_form.addWidget(model_lbl, 1, 2, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                online_form.addLayout(fish_r, 1, 3)
+                online_form.addRow(model_lbl, fish_r)
 
                 fish_hint = QLabel(
                     tr("ui_158", "💡 Поле «ID голосу» можна не заповнювати — "
@@ -2640,7 +2637,7 @@ class MainWindow(QMainWindow):
                 paid_enabled = bool(item.get("paid_enabled", False))
                 g_row = QHBoxLayout()
                 g_row.setContentsMargins(0, 0, 0, 0)
-                g_row.setSpacing(2)
+                g_row.setSpacing(10)
 
                 g_mod_lbl = QLabel(tr("ui_150", "Модель:"))
                 g_mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -2719,8 +2716,7 @@ class MainWindow(QMainWindow):
                 )
                 g_row.addWidget(paid_btn)
 
-                online_form.addWidget(g_mod_lbl, 1, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                online_form.addLayout(g_row, 1, 1, 1, 3)
+                online_form.addRow(g_mod_lbl, g_row)
 
                 if bool(saved_key.strip()) and len(custom_v) > 0:
                     from core.tts_manager import GOOGLE_FREE_SAFE_LIMITS, load_google_month_usage_map
@@ -2740,7 +2736,7 @@ class MainWindow(QMainWindow):
             if prov_key in ("elevenlabs", "openai", "gemini_tts"):
                 api_row = QHBoxLayout()
                 api_row.setContentsMargins(0, 0, 0, 0)
-                api_row.setSpacing(2)
+                api_row.setSpacing(10)
 
                 if prov_key == "elevenlabs":
                     el_ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
@@ -2759,13 +2755,10 @@ class MainWindow(QMainWindow):
                     el_ref_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                     )
+                    online_form.addRow(el_ref_lbl, el_ref_edit)
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                if prov_key == "elevenlabs":
-                    online_form.addWidget(el_ref_lbl, 1, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                    online_form.addWidget(el_ref_edit, 1, 1)
-                    online_form.addWidget(m_lbl, 1, 2, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
                 m_combo = QComboBox()
                 m_combo.setMinimumWidth(0)
@@ -2801,11 +2794,7 @@ class MainWindow(QMainWindow):
                     )
                 )
                 api_row.addWidget(u_fetch_btn)
-                if prov_key == "elevenlabs":
-                    online_form.addLayout(api_row, 1, 3)
-                else:
-                    online_form.addWidget(m_lbl, 1, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-                    online_form.addLayout(api_row, 1, 1, 1, 3)
+                online_form.addRow(m_lbl, api_row)
 
                 if prov_key == "elevenlabs":
                     el_hint = QLabel(
@@ -5287,14 +5276,14 @@ class MainWindow(QMainWindow):
 
             ai_form = QFormLayout()
             ai_form.setContentsMargins(0, 0, 0, 0)
-            ai_form.setHorizontalSpacing(0)
-            ai_form.setVerticalSpacing(4)
+            ai_form.setHorizontalSpacing(10)
+            ai_form.setVerticalSpacing(10)
             ai_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
             if spec.get("needs_key", True):
                 key_r = QHBoxLayout()
                 key_r.setContentsMargins(0, 0, 0, 0)
-                key_r.setSpacing(2)
+                key_r.setSpacing(10)
                 key_lbl = QLabel(tr("ui_143", "API ключ:"))
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
@@ -5343,7 +5332,8 @@ class MainWindow(QMainWindow):
                 ai_form.addRow(key_lbl, key_r)
             elif prov_key == "ollama":
                 ollama_r = QHBoxLayout()
-                ollama_r.setSpacing(8)
+                ollama_r.setContentsMargins(0, 0, 0, 0)
+                ollama_r.setSpacing(10)
                 ollama_status = QLabel(tr("ui_ollama_local", "Локальний сервер: http://localhost:11434"))
                 ollama_status.setStyleSheet("color: #94A3B8; font-size: 12px;")
                 ollama_r.addWidget(ollama_status, 1)
@@ -5406,7 +5396,6 @@ class MainWindow(QMainWindow):
                 if not is_managed_local or saved_key:
                     key_checkbox = QCheckBox(tr("ui_local_api_key", "Сервер просить ключ доступу"))
                     key_checkbox.setChecked(bool(saved_key))
-                    c_lay.addWidget(key_checkbox)
                     local_key_edit = QLineEdit(saved_key)
                     local_key_edit.setMinimumWidth(0)
                     local_key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
@@ -5427,7 +5416,7 @@ class MainWindow(QMainWindow):
 
             mod_r = QHBoxLayout()
             mod_r.setContentsMargins(0, 0, 0, 0)
-            mod_r.setSpacing(2)
+            mod_r.setSpacing(10)
             mod_lbl = QLabel(tr("ui_150", "Модель:"))
             mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
