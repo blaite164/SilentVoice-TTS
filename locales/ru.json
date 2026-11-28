@@ -855,7 +855,7 @@
   "tg.card.sign_out": "Выйти",
   "tg.card.session_saved_disconnected": "🟡 Сессия сохранена (не подключено)",
   "tg.card.not_connected": "⚪ Telegram не подключён",
-  "tg.card.connect": "🔗 Подключить Telegram",
+  "tg.card.connect": "Подключить Telegram",
   "tg.card.proxy": "Прокси:",
   "tg.card.proxy_auto": "Авто (из настроек)",
   "tg.card.proxy_none": "Без прокси",
