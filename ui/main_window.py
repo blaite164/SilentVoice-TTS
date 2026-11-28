@@ -7748,6 +7748,9 @@ class MainWindow(QMainWindow):
         self.twitch_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.twitch_token_edit.setPlaceholderText(tr("twitch.token_ph", "Вставте Access Token із twitchtokengenerator.com"))
         self.twitch_token_eye_btn = QToolButton()
+        self.twitch_token_eye_btn.setFixedSize(32, 32)
+        self.twitch_token_eye_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.twitch_token_eye_btn.setStyleSheet("padding: 0px; font-size: 15px;")
         self.twitch_token_eye_btn.setCheckable(True)
         self.twitch_token_eye_btn.setText("👁")
         self.twitch_token_eye_btn.toggled.connect(
