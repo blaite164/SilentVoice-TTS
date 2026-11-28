@@ -2710,7 +2710,6 @@ class MainWindow(QMainWindow):
                     lambda checked=False, iid=item_id, btn=g_fetch_btn: self._on_toggle_google_paid_mode(iid, btn)
                 )
                 g_row.addWidget(paid_btn)
-                g_row.addStretch(1)
 
                 online_form.addRow(g_mod_lbl, g_row)
 
@@ -2788,8 +2787,6 @@ class MainWindow(QMainWindow):
                     )
                 )
                 api_row.addWidget(u_fetch_btn)
-                if prov_key != "elevenlabs":
-                    api_row.addStretch(1)
                 online_form.addRow(m_lbl, api_row)
 
                 if prov_key == "elevenlabs":
