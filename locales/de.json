@@ -855,7 +855,7 @@
   "tg.card.sign_out": "Abmelden",
   "tg.card.session_saved_disconnected": "🟡 Sitzung gespeichert (getrennt)",
   "tg.card.not_connected": "⚪ Telegram nicht verbunden",
-  "tg.card.connect": "🔗 Telegram verbinden",
+  "tg.card.connect": "Telegram verbinden",
   "tg.card.proxy": "Proxy:",
   "tg.card.proxy_auto": "Auto (aus Einstellungen)",
   "tg.card.proxy_none": "Kein Proxy",

@@ -2982,7 +2982,7 @@ class MainWindow(QMainWindow):
                 reconn_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_silero_reconnect(iid))
                 conn_r.addWidget(reconn_btn)
 
-            conn_btn = QPushButton(tr("tg.card.connect", "🔗 Підключити Telegram"))
+            conn_btn = QPushButton(tr("tg.card.connect", "Підключити Telegram"))
             conn_btn.setProperty("class", "primaryBtn")
             conn_btn.setFixedWidth(guide_width + top_r.spacing() + delete_width)
             conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
