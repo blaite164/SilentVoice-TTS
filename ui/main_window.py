@@ -2947,6 +2947,7 @@ class MainWindow(QMainWindow):
 
             conn_btn = QPushButton(tr("tg.card.connect", "🔗 Підключити Telegram"))
             conn_btn.setProperty("class", "primaryBtn")
+            conn_btn.setFixedWidth(guide_btn.sizeHint().width() + top_r.spacing() + del_btn.sizeHint().width())
             conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             conn_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_silero_connect_dialog(iid))
             conn_r.addWidget(conn_btn)
