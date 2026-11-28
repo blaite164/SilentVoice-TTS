@@ -2501,6 +2501,8 @@ class MainWindow(QMainWindow):
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+            if prov_key in ("fish_audio", "elevenlabs"):
+                key_lbl.setFixedWidth(78)
 
             key_edit = QLineEdit(saved_key)
             key_edit.setEchoMode(QLineEdit.EchoMode.Password)
@@ -2535,11 +2537,13 @@ class MainWindow(QMainWindow):
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                 ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                ref_lbl.setFixedWidth(78)
                 ref_tip = tr(
                     "ui_148",
                     "Необов’язкове поле. Вставте reference_id з fish.audio, якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
                 )
                 ref_lbl.setToolTip(ref_tip)
+                fish_r.addWidget(ref_lbl)
 
                 ref_edit = QLineEdit(str(item.get("reference_id", "")))
                 ref_edit.setMinimumWidth(110)
@@ -2548,10 +2552,11 @@ class MainWindow(QMainWindow):
                 ref_edit.textChanged.connect(
                     lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                 )
-                online_form.addRow(ref_lbl, ref_edit)
+                fish_r.addWidget(ref_edit, 1)
 
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                fish_r.addWidget(model_lbl)
 
                 model_combo = QComboBox()
                 model_combo.setMinimumWidth(180)
@@ -2619,7 +2624,7 @@ class MainWindow(QMainWindow):
                 )
                 fish_r.addWidget(fish_paid_btn)
 
-                online_form.addRow(model_lbl, fish_r)
+                c_lay.addLayout(fish_r)
 
                 fish_hint = QLabel(
                     tr("ui_158", "💡 Поле «ID голосу» можна не заповнювати — "
@@ -2736,11 +2741,13 @@ class MainWindow(QMainWindow):
                 if prov_key == "elevenlabs":
                     el_ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                     el_ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                    el_ref_lbl.setFixedWidth(78)
                     el_ref_tip = tr(
                         "ui_el_ref_tip",
                         "Необов’язкове поле. Вставте Voice ID з elevenlabs.io (три крапки → Copy Voice ID), якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
                     )
                     el_ref_lbl.setToolTip(el_ref_tip)
+                    api_row.addWidget(el_ref_lbl)
 
                     el_ref_edit = QLineEdit(str(item.get("reference_id", "")))
                     el_ref_edit.setMinimumWidth(110)
@@ -2749,10 +2756,12 @@ class MainWindow(QMainWindow):
                     el_ref_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                     )
-                    online_form.addRow(el_ref_lbl, el_ref_edit)
+                    api_row.addWidget(el_ref_edit, 1)
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                if prov_key == "elevenlabs":
+                    api_row.addWidget(m_lbl)
 
                 m_combo = QComboBox()
                 m_combo.setMinimumWidth(180)
@@ -2787,7 +2796,10 @@ class MainWindow(QMainWindow):
                     )
                 )
                 api_row.addWidget(u_fetch_btn)
-                online_form.addRow(m_lbl, api_row)
+                if prov_key == "elevenlabs":
+                    c_lay.addLayout(api_row)
+                else:
+                    online_form.addRow(m_lbl, api_row)
 
                 if prov_key == "elevenlabs":
                     el_hint = QLabel(
