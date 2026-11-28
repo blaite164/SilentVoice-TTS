@@ -4199,6 +4199,46 @@ class _SecretField(QLineEdit):
         self._eye_action.setToolTip(tr(key, fallback))
 
 
+class _SettingsComboBox(QComboBox):
+    """Компактний список з окремою правою кнопкою-стрілкою."""
+
+    _DROP_WIDTH = 36
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet(
+            "QComboBox { background-color: #1B1F2D; color: #F8FAFC; border: 1px solid #3E4766; "
+            "border-radius: 8px; padding: 6px 8px; min-height: 32px; font-size: 13px; }"
+            "QComboBox:focus { border: 1px solid #3E4766; }"
+            "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; "
+            "border-left: 1px solid #323A54; border-top-right-radius: 8px; border-bottom-right-radius: 8px; "
+            "background-color: transparent; }"
+            "QComboBox::drop-down:hover { background-color: #23283B; }"
+            "QComboBox::down-arrow { image: none; width: 0px; height: 0px; }"
+        )
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(
+            QColor("#F8FAFC" if self.underMouse() else "#C7D2FE"),
+            2.0,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        ))
+        cx = self.width() - self._DROP_WIDTH / 2
+        cy = self.height() / 2
+        chevron = QPainterPath()
+        chevron.moveTo(cx - 4.5, cy - 2.0)
+        chevron.lineTo(cx, cy + 2.5)
+        chevron.lineTo(cx + 4.5, cy - 2.0)
+        painter.drawPath(chevron)
+        painter.end()
+
+
 class Socks5SettingsDialog(QDialog):
     """Налаштування SOCKS5 і MTProxy для мережевих підключень."""
 
@@ -4292,18 +4332,13 @@ class Socks5SettingsDialog(QDialog):
         self.mtproxy_secret = self._secret_field()
         grid.addWidget(self._field_label(tr("proxy.settings.key", "Ключ")), 1, 0)
         grid.addWidget(self.mtproxy_secret, 1, 1, 1, 3)
-        self.mtproxy_dc = QComboBox()
+        self.mtproxy_dc = _SettingsComboBox()
         self.mtproxy_dc.addItem(tr("proxy.settings.auto", "Авто"), 0)
         for dc_id in range(1, 6):
             self.mtproxy_dc.addItem(str(dc_id), dc_id)
         saved_dc = int(config.get("mtproxy_dc_id", 0) or 0)
         self.mtproxy_dc.setCurrentIndex(max(0, self.mtproxy_dc.findData(saved_dc)))
         self.mtproxy_dc.setFixedWidth(196)
-        self.mtproxy_dc.setStyleSheet(
-            "QComboBox { background-color: #222529; color: #F1F3F5; border: 1px solid #41454B; "
-            "border-radius: 10px; padding: 8px 12px; min-height: 30px; }"
-            "QComboBox:focus { border: 1px solid #41454B; }"
-        )
         grid.addWidget(self._field_label("DC ID"), 2, 0)
         grid.addWidget(self.mtproxy_dc, 2, 1)
         layout.addLayout(grid)
