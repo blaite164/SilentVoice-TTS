@@ -2869,8 +2869,15 @@ class MainWindow(QMainWindow):
         del_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_delete_online_item(iid))
         top_r.addWidget(del_btn)
         c_lay.addLayout(top_r)
+
+        # Keep the top buttons at their polished natural widths. The connect
+        # button below uses these same widths, so both rows align exactly.
         guide_btn.ensurePolished()
         del_btn.ensurePolished()
+        guide_width = guide_btn.sizeHint().width()
+        delete_width = del_btn.sizeHint().width()
+        guide_btn.setFixedWidth(guide_width)
+        del_btn.setFixedWidth(delete_width)
 
         if not tg_installed:
             inst_r = QHBoxLayout()
@@ -2949,7 +2956,7 @@ class MainWindow(QMainWindow):
 
             conn_btn = QPushButton(tr("tg.card.connect", "🔗 Підключити Telegram"))
             conn_btn.setProperty("class", "primaryBtn")
-            conn_btn.setFixedWidth(guide_btn.sizeHint().width() + top_r.spacing() + del_btn.sizeHint().width())
+            conn_btn.setFixedWidth(guide_width + top_r.spacing() + delete_width)
             conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             conn_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_silero_connect_dialog(iid))
             conn_r.addWidget(conn_btn)
