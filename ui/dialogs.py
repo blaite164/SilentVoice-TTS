@@ -4220,7 +4220,7 @@ class _SettingsComboBox(QComboBox):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
             "QComboBox { background-color: #1B1F2D; color: #F8FAFC; border: 1px solid #3E4766; "
-            "border-radius: 8px; padding: 6px 8px; min-height: 28px; font-size: 13px; }"
+            "border-radius: 8px; padding: 6px 8px; font-size: 13px; }"
             "QComboBox:focus { border: 1px solid #3E4766; }"
             "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; "
             "border-left: 1px solid #323A54; border-top-right-radius: 8px; border-bottom-right-radius: 8px; "
@@ -4350,7 +4350,7 @@ class Socks5SettingsDialog(QDialog):
             self.mtproxy_dc.addItem(str(dc_id), dc_id)
         saved_dc = int(config.get("mtproxy_dc_id", 0) or 0)
         self.mtproxy_dc.setCurrentIndex(max(0, self.mtproxy_dc.findData(saved_dc)))
-        self.mtproxy_dc.setFixedHeight(36)
+        self.mtproxy_dc.setFixedHeight(self.socks_host.sizeHint().height())
         self.mtproxy_dc.setFixedWidth(196)
         grid.addWidget(self._field_label("DC ID"), 2, 0)
         grid.addWidget(self.mtproxy_dc, 2, 1)
