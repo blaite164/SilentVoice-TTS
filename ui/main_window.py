@@ -1173,9 +1173,12 @@ class MainWindow(QMainWindow):
         self._download_ui_state: Dict[str, Tuple[int, str]] = {}
         self._api_debounce_timers: Dict[str, QTimer] = {}
         self._online_status_labels: Dict[str, QLabel] = {}
+        self._online_model_combos: Dict[str, QComboBox] = {}
+        self._online_catalog_connected: Dict[str, bool] = {}
         self._ai_debounce_timers: Dict[str, QTimer] = {}
         self._ai_status_labels: Dict[str, QLabel] = {}
         self._ai_model_combos: Dict[str, QComboBox] = {}
+        self._ai_provider_connected: Dict[str, bool] = {}
         self._ollama_connections: Dict[str, bool] = {}
         self._ollama_model_pull_active: Dict[str, str] = {}
         self._ollama_start_in_progress = False
@@ -2359,6 +2362,7 @@ class MainWindow(QMainWindow):
                 item.widget().deleteLater()
 
         self._online_status_labels.clear()
+        self._online_model_combos.clear()
         for k in list(self._engine_cards_ui.keys()):
             if k not in ENGINE_SPECS:
                 self._engine_cards_ui.pop(k, None)
@@ -2480,12 +2484,10 @@ class MainWindow(QMainWindow):
 
             # Нижній рядок блоку: Поле вводу API ключа (приховане) + кнопка "Показати"
             key_r = QHBoxLayout()
-            key_r.setSpacing(8)
+            key_r.setSpacing(2)
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-            key_lbl.setFixedWidth(78)
-            key_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             key_r.addWidget(key_lbl)
 
             key_edit = QLineEdit(saved_key)
@@ -2516,12 +2518,10 @@ class MainWindow(QMainWindow):
             if prov_key == "fish_audio":
                 fish_paid = bool(item.get("paid_enabled", False))
                 fish_r = QHBoxLayout()
-                fish_r.setSpacing(8)
+                fish_r.setSpacing(2)
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                 ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                ref_lbl.setFixedWidth(78)
-                ref_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 ref_tip = tr(
                     "ui_148",
                     "Необов’язкове поле. Вставте reference_id з fish.audio, якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
@@ -2540,8 +2540,6 @@ class MainWindow(QMainWindow):
 
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                model_lbl.setFixedWidth(78)
-                model_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 fish_r.addWidget(model_lbl)
 
                 model_combo = QComboBox()
@@ -2555,8 +2553,15 @@ class MainWindow(QMainWindow):
                         ("speech-1.6", "speech-1.6"),
                         ("speech-1.5", "speech-1.5"),
                     ])
-                for m_val, m_disp in fish_models:
+                fish_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
+                available_fish_models = {
+                    str(model).strip() for model in (item.get("available_models") or []) if str(model).strip()
+                }
+                for m_val, m_disp in fish_models if fish_connected else []:
+                    if m_val not in available_fish_models:
+                        continue
                     model_combo.addItem(m_disp, m_val)
+                model_combo.setEnabled(model_combo.count() > 0)
                 cur_m = str(item.get("model", "s2.1-pro-free")).strip() or "s2.1-pro-free"
                 if not fish_paid and cur_m != "s2.1-pro-free":
                     cur_m = "s2.1-pro-free"
@@ -2569,6 +2574,7 @@ class MainWindow(QMainWindow):
                     )
                 )
                 fish_r.addWidget(model_combo)
+                self._online_model_combos[item_id] = model_combo
 
                 fetch_btn = QPushButton(tr("ui_139", "🔄 Оновити голоси"))
                 fetch_btn.setStyleSheet(_compact_inline_btn_css)
@@ -2615,24 +2621,23 @@ class MainWindow(QMainWindow):
             if prov_key == "google":
                 paid_enabled = bool(item.get("paid_enabled", False))
                 g_row = QHBoxLayout()
-                g_row.setSpacing(8)
+                g_row.setSpacing(2)
 
                 g_mod_lbl = QLabel(tr("ui_150", "Модель:"))
                 g_mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                g_mod_lbl.setFixedWidth(78)
-                g_mod_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 g_row.addWidget(g_mod_lbl)
 
                 g_mod_combo = QComboBox()
                 g_mod_combo.setMinimumWidth(180)
-                g_mod_combo.addItem(tr("ui_159", "Усі доступні"), "all")
-
+                google_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
                 custom_v = list(item.get("custom_voices") or [])
                 base_models = ["Chirp 3: HD", "WaveNet", "Standard", "Neural2", "Polyglot", "Studio"]
-                if paid_enabled:
+                if google_connected and paid_enabled:
                     base_models.extend(["Chirp HD", "Journey", "News", "Casual"])
+                if google_connected:
+                    g_mod_combo.addItem(tr("ui_159", "Усі доступні"), "all")
                 seen_models = set(base_models)
-                for cv in custom_v:
+                for cv in custom_v if google_connected else []:
                     m_name = str(cv.get("model", "")).strip()
                     if not m_name:
                         continue
@@ -2642,8 +2647,10 @@ class MainWindow(QMainWindow):
                         seen_models.add(m_name)
                         base_models.append(m_name)
 
-                for m_name in base_models:
-                    g_mod_combo.addItem(m_name, m_name)
+                if google_connected:
+                    for m_name in base_models:
+                        g_mod_combo.addItem(m_name, m_name)
+                g_mod_combo.setEnabled(g_mod_combo.count() > 0)
 
                 cur_gm = str(item.get("model_filter", "all")).strip() or "all"
                 gm_idx = g_mod_combo.findData(cur_gm)
@@ -2656,6 +2663,7 @@ class MainWindow(QMainWindow):
 
                 g_mod_combo.currentIndexChanged.connect(_on_g_model_changed)
                 g_row.addWidget(g_mod_combo)
+                self._online_model_combos[item_id] = g_mod_combo
 
                 g_fetch_btn = QPushButton(tr("ui_160", "🔄 Знайти голоси (API)"))
                 g_fetch_btn.setStyleSheet(_compact_inline_btn_css)
@@ -2712,13 +2720,11 @@ class MainWindow(QMainWindow):
 
             if prov_key in ("elevenlabs", "openai", "gemini_tts"):
                 api_row = QHBoxLayout()
-                api_row.setSpacing(8)
+                api_row.setSpacing(2)
 
                 if prov_key == "elevenlabs":
                     el_ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                     el_ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                    el_ref_lbl.setFixedWidth(78)
-                    el_ref_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     el_ref_tip = tr(
                         "ui_el_ref_tip",
                         "Необов’язкове поле. Вставте Voice ID з elevenlabs.io (три крапки → Copy Voice ID), якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
@@ -2737,42 +2743,31 @@ class MainWindow(QMainWindow):
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                m_lbl.setFixedWidth(78)
-                m_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 api_row.addWidget(m_lbl)
 
                 m_combo = QComboBox()
                 m_combo.setMinimumWidth(180)
-                if prov_key == "elevenlabs":
-                    default_models = ["eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2"]
-                elif prov_key == "gemini_tts":
-                    default_models = [
-                        "gemini-3.8-flash-lite-tts",
-                        "gemini-3.8-flash-tts",
-                        "gemini-3.1-flash-tts-preview",
-                        "gemini-2.5-pro-preview-tts",
-                        "gemini-2.5-flash-preview-tts",
-                    ]
-                else:
-                    default_models = ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"]
+                models_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
                 disc_models = list(item.get("available_models") or [])
-                all_models = disc_models if disc_models else default_models
+                all_models = disc_models if models_connected else []
                 for m_val in all_models:
                     m_combo.addItem(m_val, m_val)
+                m_combo.setEnabled(m_combo.count() > 0)
                 if prov_key == "elevenlabs" and "eleven_flash_v2_5" in all_models:
                     default_pick = "eleven_flash_v2_5"
                 else:
-                    default_pick = all_models[0]
+                    default_pick = all_models[0] if all_models else ""
                 cur_m = str(item.get("model", "")).strip() or default_pick
                 m_idx = m_combo.findData(cur_m)
                 if m_idx >= 0:
                     m_combo.setCurrentIndex(m_idx)
                 m_combo.currentIndexChanged.connect(
-                    lambda _idx, iid=item_id, cb=m_combo, dflt=all_models[0]: self._on_online_item_field_changed(
+                    lambda _idx, iid=item_id, cb=m_combo, dflt=(all_models[0] if all_models else ""): self._on_online_item_field_changed(
                         iid, "model", str(cb.currentData() or dflt)
                     )
                 )
                 api_row.addWidget(m_combo)
+                self._online_model_combos[item_id] = m_combo
 
                 u_fetch_btn = QPushButton(tr("ui_139", "🔄 Оновити голоси"))
                 u_fetch_btn.setStyleSheet(_compact_inline_btn_css)
@@ -3433,12 +3428,20 @@ class MainWindow(QMainWindow):
 
     def _on_online_item_key_changed(self, item_id: str, new_key: str) -> None:
         clean_key = new_key.strip()
+        self._online_catalog_connected[item_id] = False
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
         for x in items:
             if str(x.get("id")) == item_id:
                 x["api_key"] = clean_key
+                x["available_models"] = []
                 break
         config.set("online_items", items)
+        combo = self._online_model_combos.get(item_id)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.clear()
+            combo.blockSignals(False)
+            combo.setEnabled(False)
 
         if len(clean_key) >= 12:
             st_lbl = self._online_status_labels.get(item_id)
@@ -3455,6 +3458,10 @@ class MainWindow(QMainWindow):
             t.timeout.connect(lambda iid=item_id: self._start_fetch_provider_catalog(iid, None, silent=True))
             self._api_debounce_timers[item_id] = t
             t.start(900)
+        else:
+            st_lbl = self._online_status_labels.get(item_id)
+            if st_lbl is not None:
+                st_lbl.setText(tr("ui_228", "⚪ Введіть API ключ — список моделей підтягнеться автоматично"))
 
     def _on_online_item_field_changed(self, item_id: str, field: str, value: Any) -> None:
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
@@ -3521,6 +3528,19 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Google Cloud TTS API", tr("ui_175", "Спочатку введіть API ключ Google Cloud TTS."))
             return
 
+        self._online_catalog_connected[item_id] = False
+        for current in items:
+            if str(current.get("id")) == item_id:
+                current["available_models"] = []
+                break
+        config.set("online_items", items)
+        combo = self._online_model_combos.get(item_id)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.clear()
+            combo.blockSignals(False)
+            combo.setEnabled(False)
+
         btn.setEnabled(False)
         btn.setText(tr("ui_176", "⏳ Пошук..."))
 
@@ -3542,10 +3562,25 @@ class MainWindow(QMainWindow):
                 pass
 
         if err:
+            self._online_catalog_connected[item_id] = False
+            items = list(config.get("online_items", []))
+            for current in items:
+                if str(current.get("id")) == item_id:
+                    current["available_models"] = []
+                    break
+            config.set("online_items", items)
+            combo = self._online_model_combos.get(item_id)
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.clear()
+                combo.blockSignals(False)
+                combo.setEnabled(False)
             QMessageBox.warning(self, "Google Cloud TTS API", tr("ui_f_005", "Не вдалося завантажити голоси:\n{err}", err=err))
             return
         voice_list = list(voices) if isinstance(voices, list) else []
+        self._online_catalog_connected[item_id] = True
         if not voice_list:
+            self._rebuild_online_cards()
             QMessageBox.information(self, "Google Cloud TTS API", tr("ui_174", "Список голосів порожній."))
             return
 
@@ -3677,7 +3712,7 @@ class MainWindow(QMainWindow):
             if not item_id or not prov:
                 continue
             needs_fish_lang_refresh = (prov == "fish_audio" and item.get("voices_lang") != cur_lang)
-            if item.get("custom_voices") and not needs_fish_lang_refresh:
+            if self._online_catalog_connected.get(item_id, False) and item.get("custom_voices") and not needs_fish_lang_refresh:
                 continue
             if prov == "edge":
                 if bool(item.get("installed", False)):
@@ -3696,6 +3731,19 @@ class MainWindow(QMainWindow):
             if not silent:
                 QMessageBox.warning(self, tr("ui_191", "Пошук голосів"), tr("ui_192", "Спочатку введіть API ключ."))
             return
+
+        self._online_catalog_connected[item_id] = False
+        for current in items:
+            if str(current.get("id")) == item_id:
+                current["available_models"] = []
+                break
+        config.set("online_items", items)
+        combo = self._online_model_combos.get(item_id)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.clear()
+            combo.blockSignals(False)
+            combo.setEnabled(False)
 
         if isinstance(btn, QPushButton):
             try:
@@ -3730,6 +3778,19 @@ class MainWindow(QMainWindow):
                 pass
 
         if err:
+            self._online_catalog_connected[item_id] = False
+            items = list(config.get("online_items", []))
+            for item in items:
+                if str(item.get("id")) == item_id:
+                    item["available_models"] = []
+                    break
+            config.set("online_items", items)
+            combo = self._online_model_combos.get(item_id)
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.clear()
+                combo.blockSignals(False)
+                combo.setEnabled(False)
             st_lbl = self._online_status_labels.get(item_id)
             if st_lbl is not None:
                 try:
@@ -3742,10 +3803,7 @@ class MainWindow(QMainWindow):
         cat = catalog if isinstance(catalog, dict) else {}
         voice_list = list(cat.get("voices") or [])
         models_list = list(cat.get("models") or [])
-        if not voice_list:
-            if not silent:
-                QMessageBox.information(self, tr("ui_191", "Пошук голосів"), tr("ui_174", "Список голосів порожній."))
-            return
+        self._online_catalog_connected[item_id] = True
 
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
         cur_lang = str(config.get("app_language", "uk")).strip().lower() or "uk"
@@ -3753,10 +3811,9 @@ class MainWindow(QMainWindow):
         for x in items:
             if str(x.get("id")) == item_id:
                 x["custom_voices"] = voice_list
-                if models_list:
-                    x["available_models"] = models_list
-                    if str(x.get("provider", "")) == "gemini_tts" and not str(x.get("model", "")).strip():
-                        x["model"] = models_list[0]
+                x["available_models"] = models_list
+                if models_list and str(x.get("provider", "")) == "gemini_tts" and not str(x.get("model", "")).strip():
+                    x["model"] = models_list[0]
                 prov = str(x.get("provider", ""))
                 if prov == "fish_audio":
                     x["voices_lang"] = cur_lang
@@ -3764,6 +3821,11 @@ class MainWindow(QMainWindow):
         config.set("online_items", items)
         self._rebuild_online_cards()
         self._sync_tts_page_selectors()
+
+        if not voice_list:
+            if not silent:
+                QMessageBox.information(self, tr("ui_191", "Пошук голосів"), tr("ui_174", "Список голосів порожній."))
+            return
 
         if not silent:
             matched_count = len(tts_manager.get_voices_for_engine(f"online:{item_id}"))
@@ -5036,13 +5098,15 @@ class MainWindow(QMainWindow):
                 for item in items:
                     try:
                         if str(item.get("managed_backend", "")) == "lmstudio":
-                            start_lmstudio_model(str(item.get("model", "")))
-                            continue
-                        raw_url = str(item.get("base_url", "")).strip()
-                        port = urlparse(raw_url).port if raw_url else None
-                        start_llama_cpp_server(str(item["model_path"]), port=port)
+                            _, models = start_lmstudio_model(str(item.get("model", "")))
+                        else:
+                            raw_url = str(item.get("base_url", "")).strip()
+                            port = urlparse(raw_url).port if raw_url else None
+                            _, models = start_llama_cpp_server(str(item["model_path"]), port=port)
+                        self.ai_models_fetched.emit(str(item.get("id", "")), models, "", None, True)
                     except Exception as exc:
                         print(f"[LocalLLM] Could not restart saved local model: {exc}", file=sys.stderr, flush=True)
+                        self.ai_models_fetched.emit(str(item.get("id", "")), [], str(exc), None, True)
             finally:
                 self.local_llm_restore_finished.emit()
 
@@ -5193,11 +5257,9 @@ class MainWindow(QMainWindow):
 
             if spec.get("needs_key", True):
                 key_r = QHBoxLayout()
-                key_r.setSpacing(8)
+                key_r.setSpacing(2)
                 key_lbl = QLabel(tr("ui_143", "API ключ:"))
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                key_lbl.setFixedWidth(78)
-                key_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 key_r.addWidget(key_lbl)
 
                 key_edit = QLineEdit(saved_key)
@@ -5208,6 +5270,9 @@ class MainWindow(QMainWindow):
                     cleaned = val.strip()
                     self._on_ai_item_field_changed(iid, "api_key", cleaned)
                     if len(cleaned) >= 12:
+                        st_lbl = self._ai_status_labels.get(iid)
+                        if st_lbl is not None:
+                            st_lbl.setText(tr("ui_171", "⏳ Автоматичний пошук голосів і моделей через API..."))
                         t = self._ai_debounce_timers.get(iid)
                         if t is None:
                             t = QTimer(self)
@@ -5215,6 +5280,10 @@ class MainWindow(QMainWindow):
                             t.timeout.connect(lambda i=iid: self._start_fetch_ai_models(i, None, silent=True))
                             self._ai_debounce_timers[iid] = t
                         t.start(900)
+                    else:
+                        st_lbl = self._ai_status_labels.get(iid)
+                        if st_lbl is not None:
+                            st_lbl.setText(tr("ui_228", "⚪ Введіть API ключ — список моделей підтягнеться автоматично"))
 
                 key_edit.textChanged.connect(_on_ai_key_changed)
                 key_r.addWidget(key_edit, 1)
@@ -5285,7 +5354,7 @@ class MainWindow(QMainWindow):
                 is_managed_local = managed_backend in ("lmstudio", "llama_cpp")
                 if not is_managed_local:
                     url_r = QHBoxLayout()
-                    url_r.setSpacing(8)
+                    url_r.setSpacing(2)
                     url_lbl = QLabel(tr("ui_local_api_url", "Адреса сервера:"))
                     url_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
                     url_r.addWidget(url_lbl)
@@ -5319,11 +5388,9 @@ class MainWindow(QMainWindow):
                     c_lay.addWidget(local_key_edit)
 
             mod_r = QHBoxLayout()
-            mod_r.setSpacing(8)
+            mod_r.setSpacing(2)
             mod_lbl = QLabel(tr("ui_150", "Модель:"))
             mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-            mod_lbl.setFixedWidth(78)
-            mod_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             mod_r.addWidget(mod_lbl)
 
             # Ollama's model selector is editable. Use the native Qt combo here:
@@ -5350,10 +5417,11 @@ class MainWindow(QMainWindow):
                     for cand in [*OLLAMA_RECOMMENDED_MODELS, *avail_models]:
                         if cand and cand not in model_choices:
                             model_choices.append(cand)
-            else:
-                for cand in [saved_model, str(spec["default_model"]), *avail_models]:
-                    if cand and cand not in model_choices:
-                        model_choices.append(cand)
+            elif (
+                self._ai_provider_connected.get(item_id, False)
+                and (not spec.get("needs_key", True) or bool(saved_key.strip()))
+            ):
+                model_choices = list(avail_models)
             if prov_key == "ollama":
                 installed_models = set(avail_models)
                 installed_model_keys = {normalize_ollama_model_name(model_name) for model_name in installed_models}
@@ -5384,6 +5452,7 @@ class MainWindow(QMainWindow):
                     mod_combo.setCurrentIndex(mod_combo.findData(wanted_model))
                 else:
                     mod_combo.setCurrentText(wanted_model)
+            mod_combo.setEnabled(bool(model_choices))
             mod_combo.currentTextChanged.connect(
                 lambda _text, iid=item_id, cb=mod_combo: self._on_ai_item_field_changed(
                     iid, "model", self._selected_ai_model(cb)
@@ -5911,6 +5980,7 @@ class MainWindow(QMainWindow):
             "ai_primary_id": next_primary,
             "ai_fallback_id": next_fallback,
         })
+        self._ai_provider_connected[item_id] = True
         self._populate_ai_add_combo()
         self._rebuild_ai_cards()
         self._refresh_ai_status_banner()
@@ -5990,8 +6060,18 @@ class MainWindow(QMainWindow):
         for x in items:
             if str(x.get("id")) == item_id:
                 x[field] = value
+                if field in ("api_key", "base_url"):
+                    x["available_models"] = []
                 break
         config.set("ai_items", items)
+        if field in ("api_key", "base_url"):
+            self._ai_provider_connected[item_id] = False
+            combo = self._ai_model_combos.get(item_id)
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.clear()
+                combo.blockSignals(False)
+                combo.setEnabled(False)
         self._refresh_ai_test_button(item_id)
 
     def _auto_sync_all_ai_providers(self) -> None:
@@ -6015,6 +6095,15 @@ class MainWindow(QMainWindow):
         spec = AI_PROVIDERS.get(prov, AI_PROVIDERS["groq"])
         api_key = str(item.get("api_key", "")).strip()
         base_url = str(item.get("base_url", "")).strip()
+        self._ai_provider_connected[item_id] = False
+        item["available_models"] = []
+        config.set("ai_items", items)
+        combo = self._ai_model_combos.get(item_id)
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.clear()
+            combo.blockSignals(False)
+            combo.setEnabled(False)
         if spec.get("needs_key", True) and not api_key:
             if not silent:
                 QMessageBox.warning(self, tr("ui_229", "Пошук AI моделей"), tr("ui_192", "Спочатку введіть API ключ."))
@@ -6059,6 +6148,19 @@ class MainWindow(QMainWindow):
                 {},
             )
             failed_provider = str(failed_item.get("provider", ""))
+            self._ai_provider_connected[item_id] = False
+            items = list(config.get("ai_items", []))
+            for current in items:
+                if str(current.get("id")) == item_id:
+                    current["available_models"] = []
+                    break
+            config.set("ai_items", items)
+            combo = self._ai_model_combos.get(item_id)
+            if combo is not None:
+                combo.blockSignals(True)
+                combo.clear()
+                combo.blockSignals(False)
+                combo.setEnabled(False)
             if failed_provider == "ollama":
                 self._ollama_connections[item_id] = False
                 items = list(config.get("ai_items", []))
@@ -6144,6 +6246,7 @@ class MainWindow(QMainWindow):
             active_key = normalize_ollama_model_name(active_pull)
             model_list = [m for m in model_list if normalize_ollama_model_name(m) != active_key]
         items: List[Dict[str, Any]] = list(config.get("ai_items", []))
+        self._ai_provider_connected[item_id] = True
         saved_model = ""
         default_model = ""
         for x in items:
@@ -6154,6 +6257,9 @@ class MainWindow(QMainWindow):
                     self._ollama_connections[item_id] = True
                 default_model = str(AI_PROVIDERS.get(prov, AI_PROVIDERS["groq"])["default_model"])
                 saved_model = str(x.get("model", "")).strip() or default_model
+                if prov != "ollama" and model_list and saved_model not in model_list:
+                    saved_model = model_list[0]
+                    x["model"] = saved_model
                 ollama_choice_keys = {
                     normalize_ollama_model_name(name)
                     for name in (*OLLAMA_RECOMMENDED_MODELS, *model_list)
@@ -6173,8 +6279,11 @@ class MainWindow(QMainWindow):
                 cur_txt = self._selected_ai_model(combo) or saved_model
                 choices: List[str] = []
                 provider = str(next((x.get("provider", "") for x in items if str(x.get("id")) == item_id), ""))
-                candidates = ([*([cur_txt] if any(normalize_ollama_model_name(cur_txt) == normalize_ollama_model_name(name) for name in (*OLLAMA_RECOMMENDED_MODELS, *model_list)) else []), *OLLAMA_RECOMMENDED_MODELS, *model_list] if provider == "ollama"
-                              else [cur_txt, default_model, *model_list])
+                candidates = (
+                    [*([cur_txt] if any(normalize_ollama_model_name(cur_txt) == normalize_ollama_model_name(name) for name in (*OLLAMA_RECOMMENDED_MODELS, *model_list)) else []), *OLLAMA_RECOMMENDED_MODELS, *model_list]
+                    if provider == "ollama"
+                    else list(model_list)
+                )
                 for cand in candidates:
                     if cand and (
                         normalize_ollama_model_name(cand) not in {normalize_ollama_model_name(choice) for choice in choices}
@@ -6198,8 +6307,9 @@ class MainWindow(QMainWindow):
                     combo.setCurrentIndex(combo.findData(selected_model))
                 else:
                     combo.addItems(choices)
-                    if cur_txt:
+                    if cur_txt and choices:
                         combo.setCurrentText(cur_txt if cur_txt in choices else choices[0])
+                combo.setEnabled(bool(choices))
                 combo.blockSignals(False)
                 if provider == "ollama":
                     self._refresh_ollama_model_button(item_id)
