@@ -2503,7 +2503,7 @@ class MainWindow(QMainWindow):
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
             key_edit = QLineEdit(saved_key)
-            key_edit.setMinimumWidth(0)
+            key_edit.setMinimumWidth(120)
             key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             key_edit.setEchoMode(QLineEdit.EchoMode.Password)
             key_edit.setPlaceholderText(tr("ui_144", "Вставте ваш API ключ сюди..."))
@@ -2544,20 +2544,18 @@ class MainWindow(QMainWindow):
                 ref_lbl.setToolTip(ref_tip)
 
                 ref_edit = QLineEdit(str(item.get("reference_id", "")))
-                ref_edit.setMinimumWidth(0)
+                ref_edit.setMinimumWidth(120)
                 ref_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 ref_edit.setPlaceholderText(tr("ui_149", "Необов’язково"))
                 ref_edit.setToolTip(ref_tip)
                 ref_edit.textChanged.connect(
                     lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                 )
-                online_form.addRow(ref_lbl, ref_edit)
-
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
                 model_combo = QComboBox()
-                model_combo.setMinimumWidth(0)
+                model_combo.setMinimumWidth(120)
                 model_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 fish_models = [("s2.1-pro-free", "s2.1-pro-free")]
                 if fish_paid:
@@ -2623,6 +2621,14 @@ class MainWindow(QMainWindow):
                 )
                 fish_r.addWidget(fish_paid_btn)
 
+                fish_id_r = QHBoxLayout()
+                fish_id_r.setContentsMargins(0, 0, 0, 0)
+                fish_id_r.setSpacing(10)
+                fish_id_r.addWidget(ref_edit, 1)
+                fish_id_r.addSpacing(
+                    fetch_btn.sizeHint().width() + fish_paid_btn.sizeHint().width() + fish_r.spacing()
+                )
+                online_form.addRow(ref_lbl, fish_id_r)
                 online_form.addRow(model_lbl, fish_r)
 
                 fish_hint = QLabel(
@@ -2643,7 +2649,7 @@ class MainWindow(QMainWindow):
                 g_mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
                 g_mod_combo = QComboBox()
-                g_mod_combo.setMinimumWidth(0)
+                g_mod_combo.setMinimumWidth(120)
                 g_mod_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 google_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
                 custom_v = list(item.get("custom_voices") or [])
@@ -2748,20 +2754,19 @@ class MainWindow(QMainWindow):
                     el_ref_lbl.setToolTip(el_ref_tip)
 
                     el_ref_edit = QLineEdit(str(item.get("reference_id", "")))
-                    el_ref_edit.setMinimumWidth(0)
+                    el_ref_edit.setMinimumWidth(120)
                     el_ref_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                     el_ref_edit.setPlaceholderText(tr("ui_el_ref_ph", "Необов’язково"))
                     el_ref_edit.setToolTip(el_ref_tip)
                     el_ref_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                     )
-                    online_form.addRow(el_ref_lbl, el_ref_edit)
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
                 m_combo = QComboBox()
-                m_combo.setMinimumWidth(0)
+                m_combo.setMinimumWidth(120)
                 m_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 models_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
                 disc_models = list(item.get("available_models") or [])
@@ -2794,6 +2799,13 @@ class MainWindow(QMainWindow):
                     )
                 )
                 api_row.addWidget(u_fetch_btn)
+                if prov_key == "elevenlabs":
+                    el_ref_r = QHBoxLayout()
+                    el_ref_r.setContentsMargins(0, 0, 0, 0)
+                    el_ref_r.setSpacing(10)
+                    el_ref_r.addWidget(el_ref_edit, 1)
+                    el_ref_r.addSpacing(u_fetch_btn.sizeHint().width())
+                    online_form.addRow(el_ref_lbl, el_ref_r)
                 online_form.addRow(m_lbl, api_row)
 
                 if prov_key == "elevenlabs":
@@ -5288,7 +5300,7 @@ class MainWindow(QMainWindow):
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
                 key_edit = QLineEdit(saved_key)
-                key_edit.setMinimumWidth(0)
+                key_edit.setMinimumWidth(120)
                 key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 key_edit.setEchoMode(QLineEdit.EchoMode.Password)
                 key_edit.setPlaceholderText(tr("ui_144", "Вставте ваш API ключ сюди..."))
@@ -5384,7 +5396,7 @@ class MainWindow(QMainWindow):
                     url_lbl = QLabel(tr("ui_local_api_url", "Адреса сервера:"))
                     url_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
                     url_edit = QLineEdit(str(item.get("base_url", spec.get("default_base_url", ""))))
-                    url_edit.setMinimumWidth(0)
+                    url_edit.setMinimumWidth(120)
                     url_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                     url_edit.setPlaceholderText(str(spec.get("default_base_url", "http://localhost:1234/v1")))
                     url_edit.setToolTip(tr("ui_local_api_url_tip", "Адреса локального API-сервера з його налаштувань."))
@@ -5397,7 +5409,7 @@ class MainWindow(QMainWindow):
                     key_checkbox = QCheckBox(tr("ui_local_api_key", "Сервер просить ключ доступу"))
                     key_checkbox.setChecked(bool(saved_key))
                     local_key_edit = QLineEdit(saved_key)
-                    local_key_edit.setMinimumWidth(0)
+                    local_key_edit.setMinimumWidth(120)
                     local_key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                     local_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
                     local_key_edit.setPlaceholderText(tr("ui_local_api_key_ph", "Вставте ключ доступу, якщо сервер його вимагає"))
@@ -5424,7 +5436,7 @@ class MainWindow(QMainWindow):
             # VoiceComboBox custom-paints its arrow, which makes the small drop-down
             # hit area awkward next to the line editor.
             mod_combo = ModelComboBox() if prov_key == "ollama" else QComboBox()
-            mod_combo.setMinimumWidth(0)
+            mod_combo.setMinimumWidth(120)
             mod_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             mod_combo.setEditable(prov_key == "ollama")
             if prov_key == "ollama":
