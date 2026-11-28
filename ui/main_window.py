@@ -9352,7 +9352,9 @@ class MainWindow(QMainWindow):
         sys_lay.setSpacing(8)
 
         sys_hdr = QHBoxLayout()
-        sys_hdr.addWidget(QLabel(tr("ui_400", "<b>⚙️ Робота програми у Windows:</b>")))
+        sys_title = QLabel(tr("ui_400", "<b>⚙️ Робота програми у Windows:</b>"))
+        sys_title.setProperty("class", "cardHeader")
+        sys_hdr.addWidget(sys_title)
         sys_hdr.addWidget(
             HelpButton(
                 tr("ui_401", "Робота у фоновому режимі та права Адміністратора"),
@@ -9435,7 +9437,9 @@ class MainWindow(QMainWindow):
         transfer_lay = QVBoxLayout(transfer_card)
         transfer_lay.setContentsMargins(16, 12, 16, 12)
         transfer_lay.setSpacing(8)
-        transfer_lay.addWidget(QLabel(f"<b>{tr('transfer.section.title', '📦 Перенесення налаштувань')}</b>"))
+        transfer_title = QLabel(tr("transfer.section.title", "📦 Перенесення налаштувань"))
+        transfer_title.setProperty("class", "cardHeader")
+        transfer_lay.addWidget(transfer_title)
         transfer_desc = QLabel(tr(
             "transfer.section.description",
             "Створи профіль, щоб перенести вибрані налаштування на інший комп’ютер або відновити їх із резервної копії.",
@@ -9466,7 +9470,9 @@ class MainWindow(QMainWindow):
         update_lay.setSpacing(8)
 
         update_top = QHBoxLayout()
-        update_top.addWidget(QLabel(f"<b>{tr('update.section.title', '🔄 Оновлення програми')}</b>"))
+        update_title = QLabel(tr("update.section.title", "🔄 Оновлення програми"))
+        update_title.setProperty("class", "cardHeader")
+        update_top.addWidget(update_title)
         update_top.addStretch(1)
         ver_badge = QLabel(tr("update.current_version", "Поточна версія: <b>v{version}</b>", version=APP_VERSION))
         ver_badge.setStyleSheet("color: #A5B4FC; font-size: 12.5px;")
