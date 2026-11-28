@@ -645,7 +645,7 @@ class TelegramSileroManager:
     def get_limits(self) -> Optional[Dict[str, str]]:
         return self._run_coro(self._async_get_limits(), timeout=65.0)
 
-    def synthesize(self, text: str, voice_code: str = "", timeout_sec: float = 60.0) -> Tuple[bytes, str]:
+    def synthesize(self, text: str, voice_code: str = "", timeout_sec: float = 30.0) -> Tuple[bytes, str]:
         return self._run_coro(
             self._async_synthesize_cancellable(text, voice_code=voice_code, timeout_sec=timeout_sec),
             timeout=max(45.0, float(timeout_sec) + 35.0),
@@ -668,7 +668,7 @@ class TelegramSileroManager:
         self,
         text: str,
         voice_code: str = "",
-        timeout_sec: float = 60.0,
+        timeout_sec: float = 30.0,
     ) -> Tuple[bytes, str]:
         task = asyncio.create_task(self._async_synthesize(text, voice_code=voice_code, timeout_sec=timeout_sec))
         self._active_synth_task = task
@@ -1257,7 +1257,7 @@ class TelegramSileroManager:
         self,
         text: str,
         voice_code: str = "",
-        timeout_sec: float = 60.0,
+        timeout_sec: float = 30.0,
     ) -> Tuple[bytes, str]:
         clean_text = (text or "").strip()
         if not clean_text:

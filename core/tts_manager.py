@@ -4695,7 +4695,7 @@ class TTSEngineManager(QObject):
         audio_bytes, _mime = telegram_silero.synthesize(
             text=text,
             voice_code=voice_id,
-            timeout_sec=60.0,
+            timeout_sec=30.0,
         )
         data, sr = sf.read(io.BytesIO(audio_bytes), dtype="float32")
         if data.ndim > 1:
