@@ -2937,8 +2937,8 @@ class MainWindow(QMainWindow):
         proxy_index = proxy_combo.findData(proxy_mode)
         proxy_combo.setCurrentIndex(proxy_index if proxy_index >= 0 else 0)
         proxy_combo.currentIndexChanged.connect(
-            lambda _index, iid=item_id, cb=proxy_combo: self._on_online_item_field_changed(
-                iid, "proxy_mode", str(cb.currentData() or "none")
+            lambda _index, iid=item_id, cb=proxy_combo: self._on_silero_proxy_mode_changed(
+                iid, str(cb.currentData() or "none")
             )
         )
         proxy_r.addWidget(proxy_combo)
@@ -3446,7 +3446,7 @@ class MainWindow(QMainWindow):
             new_entry["installed"] = False
         elif prov_key == "silero_bot":
             new_entry["saved_voices"] = []
-            new_entry["proxy_mode"] = "none"
+            new_entry["proxy_mode"] = "socks5" if bool(config.get("use_socks5_proxy", False)) else "none"
 
         items.append(new_entry)
         config.set("online_items", items)
@@ -3523,6 +3523,30 @@ class MainWindow(QMainWindow):
                 x[field] = value
                 break
         config.set("online_items", items)
+
+    def _on_silero_proxy_mode_changed(self, item_id: str, mode: str) -> None:
+        """Застосовує вибір проксі Silero та відкриває потрібні глобальні налаштування."""
+        mode = str(mode or "none").strip().lower()
+        if mode not in ("none", "socks5", "mtproxy"):
+            mode = "none"
+        self._on_online_item_field_changed(item_id, "proxy_mode", mode)
+
+        if mode == "none":
+            self._on_socks5_toggled(False)
+            return
+        if mode == "mtproxy":
+            host = str(config.get("mtproxy_host", "") or "").strip()
+            secret = str(config.get("mtproxy_secret", "") or "").strip()
+            try:
+                port = int(config.get("mtproxy_port", 8888) or 8888)
+            except (TypeError, ValueError):
+                port = 0
+            if not host or not secret or not 1 <= port <= 65535:
+                self._open_socks5_settings_dialog()
+            return
+
+        self._silero_socks5_settings_pending = True
+        self._on_socks5_toggled(True)
 
     def _on_fetch_fish_audio_voices(self, item_id: str, btn: QPushButton) -> None:
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
@@ -10366,6 +10390,10 @@ class MainWindow(QMainWindow):
         self.socks5_status_changed.emit(ok, msg)
 
     def _on_socks5_probe_done(self, ok: bool, msg: str) -> None:
+        if bool(getattr(self, "_silero_socks5_settings_pending", False)):
+            self._silero_socks5_settings_pending = False
+            if not ok and bool(config.get("use_socks5_proxy", False)):
+                self._open_socks5_settings_dialog()
         if not bool(config.get("use_socks5_proxy", False)):
             self._set_socks5_status_ui(tr("ui_430", "Статус: вимкнено"), "#94A3B8")
             return
