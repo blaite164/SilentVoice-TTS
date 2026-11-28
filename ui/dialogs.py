@@ -6630,6 +6630,16 @@ class AppUpdateDialog(QDialog):
         self.status_lbl.setStyleSheet("font-size: 13.5px; color: #E2E8F0; padding: 4px 0;")
         lay.addWidget(self.status_lbl)
 
+        self.notes_translation_status = QLabel(
+            tr("update.dlg.translating_notes", "⏳ Перекладаємо опис оновлення…")
+        )
+        self.notes_translation_status.setStyleSheet(
+            "QLabel { color: #FFE08A; background-color: #3A2D12; border: 1px solid #8C6925; "
+            "border-radius: 8px; font-size: 13px; font-weight: 700; padding: 7px 10px; }"
+        )
+        self.notes_translation_status.setVisible(False)
+        lay.addWidget(self.notes_translation_status)
+
         self.notes_edit = QTextEdit()
         self.notes_edit.setReadOnly(True)
         self.notes_edit.setMinimumHeight(240)
@@ -6640,15 +6650,6 @@ class AppUpdateDialog(QDialog):
             )
         )
         lay.addWidget(self.notes_edit, 1)
-
-        self.notes_translation_status = QLabel(
-            tr("update.dlg.translating_notes", "⏳ Перекладаємо опис оновлення…")
-        )
-        self.notes_translation_status.setStyleSheet(
-            "color: #FBBF24; font-size: 12px; padding: 2px 4px;"
-        )
-        self.notes_translation_status.setVisible(False)
-        lay.addWidget(self.notes_translation_status)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
