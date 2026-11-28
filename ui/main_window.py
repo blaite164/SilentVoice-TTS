@@ -1489,6 +1489,7 @@ class MainWindow(QMainWindow):
         # Зрозумілий блок швидких дій унизу бокової панелі
         action_card = QFrame()
         action_card.setProperty("class", "card")
+        action_card.setObjectName("sbActionCard")
         self._sb_action_card = action_card
         ac_lay = QVBoxLayout(action_card)
         ac_lay.setContentsMargins(7, 9, 7, 9)
@@ -1598,7 +1599,11 @@ class MainWindow(QMainWindow):
             self.sidebar_lang_combo.setFixedHeight(26)
             self.sidebar_gender_combo.setFixedWidth(38)
             self.sidebar_gender_combo.setFixedHeight(26)
-            self._sb_ac_lay.setContentsMargins(2, 4, 2, 4)
+            # У вузькому режимі прибираємо фон і рамку блоку «Швидкі дії» — лишаються тільки кнопки
+            self._sb_action_card.setStyleSheet(
+                "QFrame#sbActionCard { background: transparent; border: none; }"
+            )
+            self._sb_ac_lay.setContentsMargins(0, 0, 0, 0)
             self._sb_ac_lay.setSpacing(4)
             self._sb_ac_title.setVisible(False)
             self._sb_ac_help_btn.setVisible(False)
@@ -1629,6 +1634,7 @@ class MainWindow(QMainWindow):
             self.sidebar_gender_combo.setMinimumWidth(0)
             self.sidebar_gender_combo.setMaximumWidth(16777215)
             self.sidebar_gender_combo.setFixedHeight(32)
+            self._sb_action_card.setStyleSheet("")
             self._sb_ac_lay.setContentsMargins(7, 6 if short_h else 9, 7, 6 if short_h else 9)
             self._sb_ac_lay.setSpacing(4 if short_h else 6)
             self._sb_ac_title.setVisible(not short_h)
@@ -8899,7 +8905,14 @@ class MainWindow(QMainWindow):
         ch1_vol_lbl = QLabel(tr("ui_379", "Гучність для інших (%):"))
         grid.addWidget(ch1_vol_lbl, 2, 0)
         self.prim_vol_slider = self._make_slider_row(
-            grid, 2, 1, 0, 200, int(config.get("primary_volume", 100)), " %", self._on_audio_devices_changed
+            grid,
+            2,
+            1,
+            0,
+            200,
+            int(config.get("primary_volume", 100)),
+            " %",
+            lambda: self._on_audio_volume_changed("primary_volume", self.prim_vol_slider.value()),
         )
 
         grid.addWidget(_make_divider(), 3, 0, 1, 2)
@@ -8923,7 +8936,14 @@ class MainWindow(QMainWindow):
         ch2_vol_lbl = QLabel(tr("ui_387", "Гучність для себе (%):"))
         grid.addWidget(ch2_vol_lbl, 6, 0)
         self.sec_vol_slider = self._make_slider_row(
-            grid, 6, 1, 0, 200, int(config.get("secondary_volume", 85)), " %", self._on_audio_devices_changed
+            grid,
+            6,
+            1,
+            0,
+            200,
+            int(config.get("secondary_volume", 85)),
+            " %",
+            lambda: self._on_audio_volume_changed("secondary_volume", self.sec_vol_slider.value()),
         )
 
         grid.addWidget(_make_divider(), 7, 0, 1, 2)
@@ -8964,7 +8984,14 @@ class MainWindow(QMainWindow):
         mic_vol_lbl = QLabel(tr("ui_397", "Гучність мікрофона (%):"))
         grid.addWidget(mic_vol_lbl, 10, 0)
         self.mic_vol_slider = self._make_slider_row(
-            grid, 10, 1, 0, 200, int(config.get("mic_passthrough_volume", 100)), " %", self._on_audio_devices_changed
+            grid,
+            10,
+            1,
+            0,
+            200,
+            int(config.get("mic_passthrough_volume", 100)),
+            " %",
+            lambda: self._on_audio_volume_changed("mic_passthrough_volume", self.mic_vol_slider.value()),
         )
 
         grid.addWidget(_make_divider(), 11, 0, 1, 2)
@@ -9183,7 +9210,9 @@ class MainWindow(QMainWindow):
         self.vban_address_edit.editingFinished.connect(_save_vban_settings)
         self.vban_port_spin.valueChanged.connect(_save_vban_settings)
         self.vban_stream_edit.editingFinished.connect(_save_vban_settings)
-        self.vban_vol_slider.valueChanged.connect(_save_vban_settings)
+        self.vban_vol_slider.valueChanged.connect(
+            lambda v: self._on_audio_volume_changed("vban_volume", int(v))
+        )
         _sync_vban_health_monitor()
 
         prev_stop_ev = getattr(self, "_vban_test_stop_event", None)
@@ -9223,7 +9252,14 @@ class MainWindow(QMainWindow):
                 sync_collapsible_parent_layout(self.vban_body)
             def _worker() -> None:
                 try:
-                    send_vban_test(address, port, stream_name, stop_event)
+                    init_gain = max(0.0, min(2.0, float(config.get("vban_volume", 100)) / 100.0))
+                    send_vban_test(
+                        address,
+                        port,
+                        stream_name,
+                        stop_event,
+                        gain=init_gain,
+                    )
                     message = tr("audio.vban.stopped", "Тест зупинено.")
                 except Exception as exc:
                     message = tr("audio.vban.failed", "Не вдалося надіслати: {error}", error=str(exc))
@@ -10153,6 +10189,11 @@ class MainWindow(QMainWindow):
         self.secondary_dev_combo.blockSignals(False)
         self.mic_dev_combo.blockSignals(False)
         audio_router.sync_mic_passthrough()
+
+    def _on_audio_volume_changed(self, key: str, value: int) -> None:
+        """Миттєво оновлює гучність у пам'яті для аудіопотоків без фризів диска й PortAudio."""
+        config.set(key, max(0, min(200, int(value))), auto_save=False)
+        config.schedule_save(0.22)
 
     def _on_audio_devices_changed(self) -> None:
         prim_val = str(self.primary_dev_combo.currentData() or "__off__")
