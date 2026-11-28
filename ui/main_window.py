@@ -2489,15 +2489,15 @@ class MainWindow(QMainWindow):
 
             online_form = QFormLayout()
             online_form.setContentsMargins(0, 0, 0, 0)
-            online_form.setHorizontalSpacing(10)
-            online_form.setVerticalSpacing(10)
+            online_form.setHorizontalSpacing(8)
+            online_form.setVerticalSpacing(8)
             online_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             c_lay.addLayout(online_form)
 
             # Нижній рядок блоку: Поле вводу API ключа (приховане) + кнопка "Показати"
             key_r = QHBoxLayout()
             key_r.setContentsMargins(0, 0, 0, 0)
-            key_r.setSpacing(10)
+            key_r.setSpacing(8)
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -2533,7 +2533,7 @@ class MainWindow(QMainWindow):
                 fish_paid = bool(item.get("paid_enabled", False))
                 fish_r = QHBoxLayout()
                 fish_r.setContentsMargins(0, 0, 0, 0)
-                fish_r.setSpacing(10)
+                fish_r.setSpacing(8)
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                 ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -2637,7 +2637,7 @@ class MainWindow(QMainWindow):
                 paid_enabled = bool(item.get("paid_enabled", False))
                 g_row = QHBoxLayout()
                 g_row.setContentsMargins(0, 0, 0, 0)
-                g_row.setSpacing(10)
+                g_row.setSpacing(8)
 
                 g_mod_lbl = QLabel(tr("ui_150", "Модель:"))
                 g_mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -2736,7 +2736,7 @@ class MainWindow(QMainWindow):
             if prov_key in ("elevenlabs", "openai", "gemini_tts"):
                 api_row = QHBoxLayout()
                 api_row.setContentsMargins(0, 0, 0, 0)
-                api_row.setSpacing(10)
+                api_row.setSpacing(8)
 
                 if prov_key == "elevenlabs":
                     el_ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
@@ -5279,14 +5279,14 @@ class MainWindow(QMainWindow):
 
             ai_form = QFormLayout()
             ai_form.setContentsMargins(0, 0, 0, 0)
-            ai_form.setHorizontalSpacing(10)
-            ai_form.setVerticalSpacing(10)
+            ai_form.setHorizontalSpacing(8)
+            ai_form.setVerticalSpacing(8)
             ai_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
             if spec.get("needs_key", True):
                 key_r = QHBoxLayout()
                 key_r.setContentsMargins(0, 0, 0, 0)
-                key_r.setSpacing(10)
+                key_r.setSpacing(8)
                 key_lbl = QLabel(tr("ui_143", "API ключ:"))
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
@@ -5336,7 +5336,7 @@ class MainWindow(QMainWindow):
             elif prov_key == "ollama":
                 ollama_r = QHBoxLayout()
                 ollama_r.setContentsMargins(0, 0, 0, 0)
-                ollama_r.setSpacing(10)
+                ollama_r.setSpacing(8)
                 ollama_status = QLabel(tr("ui_ollama_local", "Локальний сервер: http://localhost:11434"))
                 ollama_status.setStyleSheet("color: #94A3B8; font-size: 12px;")
                 ollama_r.addWidget(ollama_status, 1)
@@ -5419,7 +5419,7 @@ class MainWindow(QMainWindow):
 
             mod_r = QHBoxLayout()
             mod_r.setContentsMargins(0, 0, 0, 0)
-            mod_r.setSpacing(10)
+            mod_r.setSpacing(8)
             mod_lbl = QLabel(tr("ui_150", "Модель:"))
             mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
