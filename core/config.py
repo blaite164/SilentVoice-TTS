@@ -207,6 +207,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "custom_proxy_url": "",
     "use_socks5_proxy": False,
     "socks5_proxy_url": "",
+    "mtproxy_host": "",
+    "mtproxy_port": 8888,
+    "mtproxy_secret": "",
+    "mtproxy_dc_id": 0,
 
     # 1. Активний (Головний) та Запасний TTS-движок і голос + індивідуальні налаштування DSP
     "active_engine": "",

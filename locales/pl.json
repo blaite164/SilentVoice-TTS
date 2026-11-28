@@ -1485,4 +1485,23 @@
   "rc.row.hotkey_add_tip": "Przypisz skrót do szybkiego wstawiania w tekst",
   "rc.dlg.whisper_info": "🤫 Wbudowany tryb szeptu OmniVoice. Wstaw raz, aby szeptać dalszy fragment; wstaw ponownie, aby wrócić do zwykłego głosu.",
   "dlg.qp.remove_audio_tip": "Usuń dołączony plik audio"
+,
+  "proxy.settings.title": "Ustawienia proxy",
+  "proxy.settings.optional": "(opcjonalnie)",
+  "proxy.settings.host": "Host",
+  "proxy.settings.port": "Port",
+  "proxy.settings.login": "Login",
+  "proxy.settings.password": "Hasło",
+  "proxy.settings.key": "Klucz",
+  "proxy.settings.auto": "Auto",
+  "proxy.settings.test": "Test",
+  "proxy.settings.saved": "Ustawienia zapisane.",
+  "proxy.settings.port_invalid": "Port musi być od 1 do 65535.",
+  "proxy.settings.secret_invalid": "Nieprawidłowy format klucza MTProxy.",
+  "proxy.settings.testing": "Testowanie…",
+  "proxy.settings.host_port_required": "Podaj host i prawidłowy port.",
+  "proxy.settings.mtproxy_required": "Podaj host, port i klucz MTProxy.",
+  "proxy.settings.test_failed": "Połączenie nie powiodło się.",
+  "proxy.settings.test_success": "Połączenie udane.",
+  "tg.card.proxy_mtproxy": "MTProxy (z ustawień)"
 }

@@ -1485,4 +1485,23 @@
   "rc.row.hotkey_add_tip": "Attribuer un raccourci d’insertion rapide",
   "rc.dlg.whisper_info": "🤫 Mode chuchotement intégré d’OmniVoice. Insérez-le une fois pour chuchoter la suite ; une seconde fois pour revenir à la voix normale.",
   "dlg.qp.remove_audio_tip": "Supprimer le fichier audio joint"
+,
+  "proxy.settings.title": "Paramètres du proxy",
+  "proxy.settings.optional": "(facultatif)",
+  "proxy.settings.host": "Hôte",
+  "proxy.settings.port": "Port",
+  "proxy.settings.login": "Identifiant",
+  "proxy.settings.password": "Mot de passe",
+  "proxy.settings.key": "Clé",
+  "proxy.settings.auto": "Auto",
+  "proxy.settings.test": "Tester",
+  "proxy.settings.saved": "Paramètres enregistrés.",
+  "proxy.settings.port_invalid": "Le port doit être compris entre 1 et 65535.",
+  "proxy.settings.secret_invalid": "Format de clé MTProxy invalide.",
+  "proxy.settings.testing": "Test en cours…",
+  "proxy.settings.host_port_required": "Saisissez un hôte et un port valide.",
+  "proxy.settings.mtproxy_required": "Saisissez l’hôte, le port et la clé MTProxy.",
+  "proxy.settings.test_failed": "Échec de la connexion.",
+  "proxy.settings.test_success": "Connexion réussie.",
+  "tg.card.proxy_mtproxy": "MTProxy (paramètres)"
 }

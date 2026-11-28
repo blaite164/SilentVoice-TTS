@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import random
 import shutil
+import socket
 import threading
 import time
 import traceback
@@ -19,6 +20,7 @@ import weakref
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import quote, unquote, urlsplit
 
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QConicalGradient, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
@@ -39,6 +41,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QRadioButton,
@@ -4151,6 +4154,289 @@ class ProxySettingsDialog(QDialog):
         config.set("use_download_bypass", self.chk_bypass.isChecked())
         config.set("custom_proxy_url", self.proxy_edit.text().strip())
         self.accept()
+
+
+class _SecretField(QLineEdit):
+    def __init__(self, placeholder: str = "") -> None:
+        super().__init__()
+        self.edit = self
+        self.setEchoMode(QLineEdit.EchoMode.Password)
+        if placeholder:
+            self.setPlaceholderText(placeholder)
+        self._eye_action = self.addAction(self._eye_icon(), QLineEdit.ActionPosition.TrailingPosition)
+        self._eye_action.triggered.connect(self._toggle_visibility)
+
+    @staticmethod
+    def _eye_icon() -> QIcon:
+        pixmap = QPixmap(18, 18)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor("#AEB2B8"), 1.7))
+        eye = QPainterPath()
+        eye.moveTo(1.5, 9)
+        eye.cubicTo(5.0, 3.8, 13.0, 3.8, 16.5, 9)
+        eye.cubicTo(13.0, 14.2, 5.0, 14.2, 1.5, 9)
+        painter.drawPath(eye)
+        painter.drawEllipse(QRectF(7, 6.5, 4, 5))
+        painter.end()
+        return QIcon(pixmap)
+
+    def _toggle_visibility(self) -> None:
+        self.setEchoMode(
+            QLineEdit.EchoMode.Normal if self.echoMode() == QLineEdit.EchoMode.Password else QLineEdit.EchoMode.Password
+        )
+
+
+class Socks5SettingsDialog(QDialog):
+    """Налаштування SOCKS5 і MTProxy для мережевих підключень."""
+
+    test_finished = Signal(str, bool, str)
+    socks5_saved = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("proxy.settings.title", "Налаштування проксі"))
+        self.setMinimumWidth(730)
+        self.setStyleSheet(
+            DIALOG_STYLESHEET
+            + "QFrame#proxyCard { background-color: #17191D; border: 1px solid #2C2F34; border-radius: 14px; }"
+            + "QLabel#proxySectionTitle { font-size: 16px; font-weight: 700; color: #F1F3F5; border: none; }"
+            + "QLabel.proxyFieldLabel { color: #AEB2B8; border: none; }"
+            + "QLineEdit { background-color: #222529; border: 1px solid #41454B; border-radius: 10px; padding: 8px 12px; min-height: 30px; }"
+        )
+        self.test_finished.connect(self._on_test_finished)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 18, 20, 18)
+        root.setSpacing(16)
+
+        self.socks5_card = self._make_card(root, "SOCKS5")
+        self._build_socks5_card(self.socks5_card)
+        self.mtproxy_card = self._make_card(root, "MTProxy")
+        self._build_mtproxy_card(self.mtproxy_card)
+        self._update_test_buttons()
+
+    def _make_card(self, parent_layout: QVBoxLayout, title: str) -> QFrame:
+        card = QFrame()
+        card.setObjectName("proxyCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 16, 20, 14)
+        layout.setSpacing(12)
+        heading = QLabel(title)
+        heading.setObjectName("proxySectionTitle")
+        layout.addWidget(heading)
+        parent_layout.addWidget(card)
+        return card
+
+    @staticmethod
+    def _field_label(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setProperty("class", "proxyFieldLabel")
+        return label
+
+    def _build_socks5_card(self, card: QFrame) -> None:
+        layout = card.layout()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(12)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        self.socks_host = QLineEdit()
+        self.socks_port = QLineEdit()
+        self.socks_login = QLineEdit()
+        self.socks_login.setPlaceholderText(tr("proxy.settings.optional", "(необов’язково)"))
+        self.socks_password = self._secret_field(tr("proxy.settings.optional", "(необов’язково)"))
+        for row, left_label, left_edit, right_label, right_edit in (
+            (0, tr("proxy.settings.host", "Хост"), self.socks_host, tr("proxy.settings.port", "Порт"), self.socks_port),
+            (1, tr("proxy.settings.login", "Логін"), self.socks_login, tr("proxy.settings.password", "Пароль"), self.socks_password),
+        ):
+            grid.addWidget(self._field_label(left_label), row, 0)
+            grid.addWidget(left_edit, row, 1)
+            grid.addWidget(self._field_label(right_label), row, 2)
+            grid.addWidget(right_edit, row, 3)
+        layout.addLayout(grid)
+        self.socks_test = self._button(tr("proxy.settings.test", "Тест"))
+        self.socks_save = self._button(tr("dlg_041", "Зберегти"), primary=True)
+        self.socks_test.clicked.connect(lambda: self._start_test("socks5"))
+        self.socks_save.clicked.connect(self._save_socks5)
+        for edit in (self.socks_host, self.socks_port, self.socks_login, self.socks_password.edit):
+            edit.textChanged.connect(self._update_test_buttons)
+        self._add_actions(layout, self.socks_test, self.socks_save)
+        self._load_socks5()
+
+    def _build_mtproxy_card(self, card: QFrame) -> None:
+        layout = card.layout()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(12)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        self.mtproxy_host = QLineEdit(str(config.get("mtproxy_host", "")))
+        saved_port = int(config.get("mtproxy_port", 8888) or 8888)
+        self.mtproxy_port = QLineEdit("" if saved_port == 8888 else str(saved_port))
+        grid.addWidget(self._field_label(tr("proxy.settings.host", "Хост")), 0, 0)
+        grid.addWidget(self.mtproxy_host, 0, 1)
+        grid.addWidget(self._field_label(tr("proxy.settings.port", "Порт")), 0, 2)
+        grid.addWidget(self.mtproxy_port, 0, 3)
+        self.mtproxy_secret = self._secret_field()
+        grid.addWidget(self._field_label(tr("proxy.settings.key", "Ключ")), 1, 0)
+        grid.addWidget(self.mtproxy_secret, 1, 1, 1, 3)
+        self.mtproxy_dc = QComboBox()
+        self.mtproxy_dc.addItem(tr("proxy.settings.auto", "Авто"), 0)
+        for dc_id in range(1, 6):
+            self.mtproxy_dc.addItem(str(dc_id), dc_id)
+        saved_dc = int(config.get("mtproxy_dc_id", 0) or 0)
+        self.mtproxy_dc.setCurrentIndex(max(0, self.mtproxy_dc.findData(saved_dc)))
+        grid.addWidget(self._field_label("DC ID"), 2, 0)
+        grid.addWidget(self.mtproxy_dc, 2, 1)
+        layout.addLayout(grid)
+        self.mtproxy_test = self._button(tr("proxy.settings.test", "Тест"))
+        self.mtproxy_save = self._button(tr("dlg_041", "Зберегти"), primary=True)
+        self.mtproxy_test.clicked.connect(lambda: self._start_test("mtproxy"))
+        self.mtproxy_save.clicked.connect(self._save_mtproxy)
+        for edit in (self.mtproxy_host, self.mtproxy_port, self.mtproxy_secret.edit):
+            edit.textChanged.connect(self._update_test_buttons)
+        self._add_actions(layout, self.mtproxy_test, self.mtproxy_save)
+        self.mtproxy_secret.edit.setText(str(config.get("mtproxy_secret", "")))
+        self._update_test_buttons()
+
+    def _secret_field(self, placeholder: str = "") -> _SecretField:
+        return _SecretField(placeholder)
+
+    @staticmethod
+    def _button(text: str, primary: bool = False) -> QPushButton:
+        button = QPushButton(text)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        if primary:
+            button.setObjectName("primaryBtn")
+        return button
+
+    @staticmethod
+    def _add_actions(layout: QVBoxLayout, test: QPushButton, save: QPushButton) -> None:
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(test)
+        row.addWidget(save)
+        layout.addLayout(row)
+
+    def _load_socks5(self) -> None:
+        raw = str(config.get("socks5_proxy_url", "")).strip()
+        if not raw:
+            return
+        try:
+            parsed = urlsplit(raw if "://" in raw else f"socks5://{raw}")
+            self.socks_host.setText(parsed.hostname or "")
+            self.socks_port.setText(str(parsed.port or ""))
+            self.socks_login.setText(unquote(parsed.username or ""))
+            self.socks_password.edit.setText(unquote(parsed.password or ""))
+        except Exception:
+            self.socks_host.setText(raw)
+        self._update_test_buttons()
+
+    def _update_test_buttons(self, *_args: Any) -> None:
+        self.socks_test.setEnabled(bool(
+            self.socks_host.text().strip() or self.socks_port.text().strip()
+            or self.socks_login.text().strip() or self.socks_password.edit.text()
+        ))
+        self.mtproxy_test.setEnabled(bool(
+            self.mtproxy_host.text().strip() or self.mtproxy_secret.edit.text()
+        ))
+
+    def _socks5_url(self) -> str:
+        host = self.socks_host.text().strip()
+        if not host:
+            return ""
+        port = self.socks_port.text().strip() or "1080"
+        host_part = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        auth = ""
+        username = self.socks_login.text().strip()
+        password = self.socks_password.edit.text()
+        if username:
+            auth = quote(username, safe="")
+            if password:
+                auth += ":" + quote(password, safe="")
+            auth += "@"
+        return f"socks5://{auth}{host_part}:{port}"
+
+    def _save_socks5(self) -> None:
+        port_text = self.socks_port.text().strip()
+        if port_text and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
+            QMessageBox.warning(self, "SOCKS5", tr("proxy.settings.port_invalid", "Порт має бути від 1 до 65535."))
+            return
+        config.set("socks5_proxy_url", self._socks5_url())
+        from core.proxy_helper import invalidate_socks5_cache
+        invalidate_socks5_cache()
+        self.socks5_saved.emit()
+        QMessageBox.information(self, "SOCKS5", tr("proxy.settings.saved", "Налаштування збережено."))
+
+    def _save_mtproxy(self) -> None:
+        host = self.mtproxy_host.text().strip()
+        port_text = self.mtproxy_port.text().strip() or "8888"
+        secret = self.mtproxy_secret.edit.text().strip()
+        if host and (not port_text.isdigit() or not 1 <= int(port_text) <= 65535):
+            QMessageBox.warning(self, "MTProxy", tr("proxy.settings.port_invalid", "Порт має бути від 1 до 65535."))
+            return
+        if secret and (len(secret) < 24 or (len(secret) >= 32 and len(secret) % 2)):
+            QMessageBox.warning(self, "MTProxy", tr("proxy.settings.secret_invalid", "Неправильний формат ключа MTProxy."))
+            return
+        config.set("mtproxy_host", host)
+        config.set("mtproxy_port", int(port_text))
+        config.set("mtproxy_secret", secret)
+        config.set("mtproxy_dc_id", int(self.mtproxy_dc.currentData() or 0))
+        QMessageBox.information(self, "MTProxy", tr("proxy.settings.saved", "Налаштування збережено."))
+
+    def _start_test(self, mode: str) -> None:
+        button = self.socks_test if mode == "socks5" else self.mtproxy_test
+        button.setEnabled(False)
+        button.setText(tr("proxy.settings.testing", "Тестування…"))
+        if mode == "socks5":
+            host = self.socks_host.text().strip()
+            port = self.socks_port.text().strip() or "1080"
+            url = self._socks5_url()
+            if not host or not port.isdigit() or not 1 <= int(port) <= 65535:
+                self.test_finished.emit(mode, False, tr("proxy.settings.host_port_required", "Вкажіть хост і коректний порт."))
+                return
+            worker = lambda: self._test_socks5(url)
+        else:
+            host = self.mtproxy_host.text().strip()
+            port = self.mtproxy_port.text().strip() or "8888"
+            secret = self.mtproxy_secret.edit.text().strip()
+            if not host or not port.isdigit() or not 1 <= int(port) <= 65535 or not secret:
+                self.test_finished.emit(mode, False, tr("proxy.settings.mtproxy_required", "Вкажіть хост, порт і ключ MTProxy."))
+                return
+            worker = lambda: self._test_mtproxy(host, int(port), secret)
+        threading.Thread(target=lambda: self.test_finished.emit(mode, *worker()), daemon=True).start()
+
+    @staticmethod
+    def _test_socks5(url: str) -> tuple[bool, str]:
+        try:
+            from core.proxy_helper import _probe_socks5
+            ok = _probe_socks5(url, timeout=(2.0, 3.0))
+            return ok, "" if ok else tr("proxy.settings.test_failed", "З’єднання не вдалося.")
+        except Exception as exc:
+            return False, str(exc)
+
+    @staticmethod
+    def _test_mtproxy(host: str, port: int, secret: str) -> tuple[bool, str]:
+        if len(secret) < 24 or (len(secret) >= 32 and len(secret) % 2):
+            return False, tr("proxy.settings.secret_invalid", "Неправильний формат ключа MTProxy.")
+        try:
+            with socket.create_connection((host, port), timeout=4.0):
+                return True, ""
+        except Exception as exc:
+            return False, str(exc)
+
+    def _on_test_finished(self, mode: str, success: bool, details: str) -> None:
+        button = self.socks_test if mode == "socks5" else self.mtproxy_test
+        button.setEnabled(True)
+        button.setText(tr("proxy.settings.test", "Тест"))
+        title = "SOCKS5" if mode == "socks5" else "MTProxy"
+        message = (
+            tr("proxy.settings.test_success", "З’єднання успішне.")
+            if success
+            else details or tr("proxy.settings.test_failed", "З’єднання не вдалося.")
+        )
+        (QMessageBox.information if success else QMessageBox.warning)(self, title, message)
 
 
 class ErrorPopupDialog(QDialog):

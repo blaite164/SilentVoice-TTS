@@ -155,6 +155,7 @@ from ui.dialogs import (
     ProxySettingsDialog,
     QuickPhraseDialog,
     Qwen3QuantChoiceDialog,
+    Socks5SettingsDialog,
     SettingsTransferDialog,
     TelegramAuthDialog,
     VoiceSamplesDialog,
@@ -1243,8 +1244,6 @@ class MainWindow(QMainWindow):
         self._ollama_download_widgets: Dict[str, Dict[str, QWidget]] = {}
         self._socks5_checkboxes: List[QCheckBox] = []
         self._socks5_status_labels: List[QLabel] = []
-        self._socks5_url_edits: List[QLineEdit] = []
-        self._socks5_refresh_btns: List[QPushButton] = []
         self._silero_limits: Optional[Dict[str, str]] = None
         self._silero_current_voice: Optional[Dict[str, str]] = None
         self._silero_error: str = ""
@@ -3029,6 +3028,7 @@ class MainWindow(QMainWindow):
         pm_combo.addItem(tr("tg.card.proxy_auto", "Авто (з налаштувань)"), "auto")
         pm_combo.addItem(tr("tg.card.proxy_none", "Без проксі"), "none")
         pm_combo.addItem("SOCKS5", "socks5")
+        pm_combo.addItem(tr("tg.card.proxy_mtproxy", "MTProxy (з налаштувань)"), "mtproxy")
         cur_pm = str(item.get("proxy_mode", "auto") or "auto").strip().lower()
         pm_idx = pm_combo.findData(cur_pm)
         if pm_idx >= 0:
@@ -9848,8 +9848,6 @@ class MainWindow(QMainWindow):
             self._ollama_download_widgets.clear()
             self._socks5_checkboxes.clear()
             self._socks5_status_labels.clear()
-            self._socks5_url_edits.clear()
-            self._socks5_refresh_btns.clear()
             self._primary_dsp_speed_slider = None
             self._primary_dsp_speed_label = None
 
@@ -10302,31 +10300,7 @@ class MainWindow(QMainWindow):
         top_row.addWidget(chk)
         self._socks5_checkboxes.append(chk)
 
-        url_edit = QLineEdit(str(config.get("socks5_proxy_url", "")))
-        url_edit.setPlaceholderText(tr("ui_423", "Автопошук на ПК (або ip:port)"))
-        url_edit.setFixedWidth(165)
-        url_edit.setFixedHeight(26)
-        url_edit.setStyleSheet("font-size: 11.5px; padding: 2px 6px;")
-        url_edit.setToolTip(
-            tr("ui_424", "Залиште порожнім — програма знайде запущений локальний сервіс (V2Ray, Nekoray, Nekobox, Clash, Tor).\n"
-            "Або впишіть свій SOCKS5 вручну, наприклад: 127.0.0.1:10808 чи логін:пароль@ip:port")
-        )
-        url_edit.setVisible(enabled)
-        url_edit.editingFinished.connect(lambda e=url_edit: self._on_socks5_url_edited(e.text()))
-        top_row.addWidget(url_edit)
-        self._socks5_url_edits.append(url_edit)
-
-        chk.toggled.connect(lambda checked, e=url_edit: self._on_socks5_toggled(checked, e.text()))
-
-        refresh_btn = QPushButton("🔄")
-        refresh_btn.setFixedSize(28, 26)
-        refresh_btn.setStyleSheet("padding: 0px; font-size: 12px;")
-        refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        refresh_btn.setToolTip(tr("ui_426", "Перевірити підключення до SOCKS5"))
-        refresh_btn.setVisible(enabled)
-        refresh_btn.clicked.connect(lambda _=False, e=url_edit: self._on_socks5_refresh_clicked(e.text()))
-        top_row.addWidget(refresh_btn)
-        self._socks5_refresh_btns.append(refresh_btn)
+        chk.toggled.connect(self._on_socks5_toggled)
 
         init_status = tr("ui_429", "🟡 Пошук проксі...") if enabled else ""
         status_lbl = ElidedLabel(init_status)
@@ -10351,7 +10325,28 @@ class MainWindow(QMainWindow):
             )
         )
 
+        settings_btn = QPushButton("⚙️")
+        settings_btn.setFixedSize(30, 28)
+        settings_btn.setStyleSheet(
+            "QPushButton { padding: 0px; font-size: 15px; border: 1px solid transparent; background: transparent; }"
+            "QPushButton:hover { background-color: rgba(96, 165, 250, 0.16); border: 1px solid #52627D; border-radius: 6px; }"
+            "QPushButton:pressed { background-color: rgba(96, 165, 250, 0.28); }"
+        )
+        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings_btn.setToolTip(tr("ui_435", "Відкрити налаштування"))
+        settings_btn.clicked.connect(self._open_socks5_settings_dialog)
+        top_row.addWidget(settings_btn)
+
         return bar
+
+    def _open_socks5_settings_dialog(self) -> None:
+        dlg = Socks5SettingsDialog(self)
+        dlg.socks5_saved.connect(self._on_socks5_settings_saved)
+        dlg.exec()
+
+    def _on_socks5_settings_saved(self) -> None:
+        if bool(config.get("use_socks5_proxy", False)):
+            self._start_socks5_probe()
 
     def _set_socks5_status_ui(self, text: str, color: str) -> None:
         for lbl in self._socks5_status_labels:
@@ -10366,34 +10361,19 @@ class MainWindow(QMainWindow):
         if str(config.get("socks5_proxy_url", "")) != val:
             config.set("socks5_proxy_url", val)
             invalidate_socks5_cache()
-        for edit in self._socks5_url_edits:
-            if edit.text() != val:
-                edit.blockSignals(True)
-                edit.setText(val)
-                edit.blockSignals(False)
-
     def _on_socks5_toggled(self, checked: bool, raw_url: Optional[str] = None) -> None:
-        self._sync_socks5_url_value(raw_url)
+        if raw_url is not None:
+            self._sync_socks5_url_value(raw_url)
         config.set("use_socks5_proxy", bool(checked))
         for chk in self._socks5_checkboxes:
             if chk.isChecked() != checked:
                 chk.blockSignals(True)
                 chk.setChecked(checked)
                 chk.blockSignals(False)
-        for edit in self._socks5_url_edits:
-            edit.setVisible(bool(checked))
-        for btn in self._socks5_refresh_btns:
-            btn.setVisible(bool(checked))
         if not checked:
             self._set_socks5_status_ui("", "#94A3B8")
             return
         self._start_socks5_probe()
-
-    def _on_socks5_url_edited(self, raw_text: str) -> None:
-        prev = str(config.get("socks5_proxy_url", ""))
-        self._sync_socks5_url_value(raw_text)
-        if prev != raw_text.strip() and bool(config.get("use_socks5_proxy", False)):
-            self._start_socks5_probe()
 
     def _on_socks5_refresh_clicked(self, raw_url: Optional[str] = None) -> None:
         self._sync_socks5_url_value(raw_url)

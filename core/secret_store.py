@@ -25,6 +25,7 @@ TOP_LEVEL_SECRET_KEYS = frozenset({
     "twitch_token",
     "custom_proxy_url",
     "socks5_proxy_url",
+    "mtproxy_secret",
 })
 
 # Імена вкладених полів у словниках (online_items, ai_items тощо)

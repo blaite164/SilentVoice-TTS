@@ -1485,4 +1485,23 @@
   "rc.row.hotkey_add_tip": "Tastenkürzel zum schnellen Einfügen zuweisen",
   "rc.dlg.whisper_info": "🤫 Integrierter OmniVoice-Flüstermodus. Einmal einfügen, um ab dort zu flüstern; erneut einfügen für normale Stimme.",
   "dlg.qp.remove_audio_tip": "Angehängte Audiodatei entfernen"
+,
+  "proxy.settings.title": "Proxy-Einstellungen",
+  "proxy.settings.optional": "(optional)",
+  "proxy.settings.host": "Host",
+  "proxy.settings.port": "Port",
+  "proxy.settings.login": "Anmeldename",
+  "proxy.settings.password": "Passwort",
+  "proxy.settings.key": "Schlüssel",
+  "proxy.settings.auto": "Auto",
+  "proxy.settings.test": "Test",
+  "proxy.settings.saved": "Einstellungen gespeichert.",
+  "proxy.settings.port_invalid": "Der Port muss zwischen 1 und 65535 liegen.",
+  "proxy.settings.secret_invalid": "Ungültiges MTProxy-Schlüsselformat.",
+  "proxy.settings.testing": "Wird getestet…",
+  "proxy.settings.host_port_required": "Host und gültigen Port eingeben.",
+  "proxy.settings.mtproxy_required": "MTProxy-Host, Port und Schlüssel eingeben.",
+  "proxy.settings.test_failed": "Verbindung fehlgeschlagen.",
+  "proxy.settings.test_success": "Verbindung erfolgreich.",
+  "tg.card.proxy_mtproxy": "MTProxy (aus Einstellungen)"
 }

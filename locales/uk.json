@@ -1485,4 +1485,23 @@
   "rc.row.hotkey_add_tip": "Призначити бінд для швидкої вставки в текст",
   "rc.dlg.whisper_info": "🤫 Вбудований режим шепоту OmniVoice. Вставте в текст 1 раз — фраза далі звучатиме пошепки; вставте вдруге — повернеться звичайний голос.",
   "dlg.qp.remove_audio_tip": "Видалити прикріплений аудіофайл"
+,
+  "proxy.settings.title": "Налаштування проксі",
+  "proxy.settings.optional": "(необов’язково)",
+  "proxy.settings.host": "Хост",
+  "proxy.settings.port": "Порт",
+  "proxy.settings.login": "Логін",
+  "proxy.settings.password": "Пароль",
+  "proxy.settings.key": "Ключ",
+  "proxy.settings.auto": "Авто",
+  "proxy.settings.test": "Тест",
+  "proxy.settings.saved": "Налаштування збережено.",
+  "proxy.settings.port_invalid": "Порт має бути від 1 до 65535.",
+  "proxy.settings.secret_invalid": "Неправильний формат ключа MTProxy.",
+  "proxy.settings.testing": "Перевірка…",
+  "proxy.settings.host_port_required": "Вкажіть хост і коректний порт.",
+  "proxy.settings.mtproxy_required": "Вкажіть хост, порт і ключ MTProxy.",
+  "proxy.settings.test_failed": "З’єднання не вдалося.",
+  "proxy.settings.test_success": "З’єднання успішне.",
+  "tg.card.proxy_mtproxy": "MTProxy (з налаштувань)"
 }

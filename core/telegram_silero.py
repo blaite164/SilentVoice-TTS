@@ -182,6 +182,16 @@ def _parse_proxy_for_telethon(proxy_mode: str = "auto", custom_proxy_url: str = 
     mode = str(proxy_mode or "auto").strip().lower()
     if mode == "none":
         return None
+    if mode == "mtproxy":
+        host = str(config.get("mtproxy_host", "") or "").strip()
+        secret = str(config.get("mtproxy_secret", "") or "").strip()
+        try:
+            port = int(config.get("mtproxy_port", 8888) or 8888)
+        except (TypeError, ValueError):
+            return None
+        if host and secret and 1 <= port <= 65535:
+            return ("mtproxy", host, port, secret)
+        return None
 
     raw_url = ""
     if mode == "socks5":
@@ -810,11 +820,23 @@ class TelegramSileroManager:
             "retry_delay": 1,
             "request_retries": 3,
         }
-        if proxy_tuple is not None:
+        if proxy_tuple is not None and proxy_tuple[0] == "mtproxy":
+            from telethon import connection
+            kwargs["connection"] = connection.ConnectionTcpMTProxyRandomizedIntermediate
+            kwargs["proxy"] = proxy_tuple[1:]
+        elif proxy_tuple is not None:
             kwargs["proxy"] = proxy_tuple
 
         session_obj = self._load_telethon_session()
         client = TelegramClient(session_obj, int(api_id), api_hash, **kwargs)
+        if proxy_tuple is not None and proxy_tuple[0] == "mtproxy":
+            dc_id = int(config.get("mtproxy_dc_id", 0) or 0)
+            # A saved auth key belongs to one DC. Apply a manual DC only when
+            # creating a fresh session; otherwise keep Telethon's authenticated DC.
+            if 1 <= dc_id <= 5 and not getattr(client.session, "auth_key", None):
+                server = str(getattr(client.session, "server_address", "") or "149.154.167.51")
+                port = int(getattr(client.session, "port", 443) or 443)
+                client.session.set_dc(dc_id, server, port)
         await asyncio.wait_for(client.connect(), timeout=35.0)
         return client
 
