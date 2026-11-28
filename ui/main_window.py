@@ -7262,16 +7262,6 @@ class MainWindow(QMainWindow):
         self.input_mode_combo.currentIndexChanged.connect(self._on_input_mode_changed)
         m_lay.addWidget(self.input_mode_combo)
 
-        self.chk_continuous_chat = WrappingCheckBox(
-            tr("ui_293", "💬 Режим спілкування: не закривати вікно набору після Enter (написав → відправив → одразу пишеш далі)")
-        )
-        self.chk_continuous_chat.setToolTip(
-            tr("ui_294", "Коли увімкнено, після відправки фрази (Enter) вікно залишається активним для наступного речення, доки ви знову не натиснете комбінацію клавіш або Esc")
-        )
-        self.chk_continuous_chat.setChecked(bool(config.get("continuous_chat_mode", False)))
-        self.chk_continuous_chat.toggled.connect(self._on_continuous_chat_toggled)
-        m_lay.addWidget(self.chk_continuous_chat)
-
         lay.addWidget(mode_card)
 
         # Ігровий режим (автозахист від зависання в бою + чернетка)
@@ -7670,6 +7660,16 @@ class MainWindow(QMainWindow):
         )
         ex_lay.addStretch(1)
         ex_col.addLayout(ex_lay)
+
+        self.chk_continuous_chat = WrappingCheckBox(
+            tr("ui_293", "💬 Режим спілкування: не закривати вікно набору після Enter (написав → відправив → одразу пишеш далі)")
+        )
+        self.chk_continuous_chat.setToolTip(
+            tr("ui_294", "Коли увімкнено, після відправки фрази (Enter) вікно залишається активним для наступного речення, доки ви знову не натиснете комбінацію клавіш або Esc")
+        )
+        self.chk_continuous_chat.setChecked(bool(config.get("continuous_chat_mode", False)))
+        self.chk_continuous_chat.toggled.connect(self._on_continuous_chat_toggled)
+        ex_col.addWidget(self.chk_continuous_chat)
 
         draft_row = QHBoxLayout()
         draft_row.setSpacing(8)
