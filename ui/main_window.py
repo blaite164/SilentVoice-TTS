@@ -8922,7 +8922,7 @@ class MainWindow(QMainWindow):
 
         def _make_divider() -> QFrame:
             line = QFrame()
-            line.setFixedHeight(1)
+            line.setFixedHeight(2)
             line.setStyleSheet("background-color: #323B52; margin-top: 2px; margin-bottom: 2px;")
             return line
 
