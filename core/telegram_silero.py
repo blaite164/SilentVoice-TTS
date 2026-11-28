@@ -498,7 +498,6 @@ class TelegramSileroManager:
                     "phone": str(item.get("tg_phone", "") or "").strip(),
                     "proxy_mode": str(item.get("proxy_mode", "auto") or "auto").strip().lower(),
                     "proxy_url": str(item.get("proxy_url", "") or "").strip(),
-                    "timeout_sec": float(item.get("timeout_sec", 60) or 60),
                 }
         return {}
 

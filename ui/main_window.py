@@ -3050,17 +3050,6 @@ class MainWindow(QMainWindow):
         cfg_r.addWidget(pm_combo)
         cfg_r.addWidget(purl_edit, 1)
 
-        to_lbl = QLabel(tr("tg.card.timeout", "Таймаут (с):"))
-        to_lbl.setStyleSheet("color: #CBD5E1; font-size: 12.5px;")
-        cfg_r.addWidget(to_lbl)
-
-        to_spin = QSpinBox()
-        to_spin.setRange(10, 300)
-        to_spin.setValue(int(item.get("timeout_sec", 60) or 60))
-        to_spin.valueChanged.connect(
-            lambda val, iid=item_id: self._on_online_item_field_changed(iid, "timeout_sec", int(val))
-        )
-        cfg_r.addWidget(to_spin)
         if cur_pm != "socks5":
             cfg_r.addStretch(1)
         c_lay.addLayout(cfg_r)
@@ -3471,7 +3460,6 @@ class MainWindow(QMainWindow):
         elif prov_key == "silero_bot":
             new_entry["proxy_mode"] = "auto"
             new_entry["proxy_url"] = ""
-            new_entry["timeout_sec"] = 60
             new_entry["saved_voices"] = []
 
         items.append(new_entry)
