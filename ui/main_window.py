@@ -2951,6 +2951,12 @@ class MainWindow(QMainWindow):
             conn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             conn_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_silero_connect_dialog(iid))
             conn_r.addWidget(conn_btn)
+            QTimer.singleShot(
+                0,
+                lambda btn=conn_btn, guide=guide_btn, delete=del_btn, gap=top_r.spacing(): btn.setFixedWidth(
+                    guide.width() + gap + delete.width()
+                ),
+            )
         c_lay.addLayout(conn_r)
 
         if self._silero_error:
