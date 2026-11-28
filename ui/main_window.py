@@ -2573,7 +2573,7 @@ class MainWindow(QMainWindow):
                         iid, "model", str(cb.currentData() or "s2.1-pro-free")
                     )
                 )
-                fish_r.addWidget(model_combo)
+                fish_r.addWidget(model_combo, 1)
                 self._online_model_combos[item_id] = model_combo
 
                 fetch_btn = QPushButton(tr("ui_139", "🔄 Оновити голоси"))
@@ -2662,7 +2662,7 @@ class MainWindow(QMainWindow):
                     self._sync_tts_page_selectors()
 
                 g_mod_combo.currentIndexChanged.connect(_on_g_model_changed)
-                g_row.addWidget(g_mod_combo)
+                g_row.addWidget(g_mod_combo, 1)
                 self._online_model_combos[item_id] = g_mod_combo
 
                 g_fetch_btn = QPushButton(tr("ui_160", "🔄 Знайти голоси (API)"))
@@ -2766,7 +2766,7 @@ class MainWindow(QMainWindow):
                         iid, "model", str(cb.currentData() or dflt)
                     )
                 )
-                api_row.addWidget(m_combo)
+                api_row.addWidget(m_combo, 1)
                 self._online_model_combos[item_id] = m_combo
 
                 u_fetch_btn = QPushButton(tr("ui_139", "🔄 Оновити голоси"))
