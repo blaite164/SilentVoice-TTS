@@ -7272,67 +7272,6 @@ class MainWindow(QMainWindow):
         self.chk_continuous_chat.toggled.connect(self._on_continuous_chat_toggled)
         m_lay.addWidget(self.chk_continuous_chat)
 
-        sound_row = QHBoxLayout()
-        sound_row.setContentsMargins(0, 0, 0, 0)
-        sound_row.setSpacing(18)
-
-        self.chk_sound_feedback = WrappingCheckBox(
-            tr("ui_295", "Звуковий сигнал при початку набору тексту")
-        )
-        self.chk_sound_feedback.setToolTip(
-            tr("ui_296", "Вмикає або вимикає сигнал у навушниках на початку набору тексту")
-        )
-        self.chk_sound_feedback.setChecked(bool(config.get("sound_feedback", True)))
-        sound_row.addWidget(self.chk_sound_feedback)
-
-        self.chk_cancel_sound = WrappingCheckBox(
-            tr("input.cancel_sound_chk", "Звуковий сигнал при скасуванні вводу")
-        )
-        self.chk_cancel_sound.setToolTip(
-            tr("input.cancel_sound_tooltip", "Вмикає або вимикає сигнал у навушниках при скасуванні або виході з режиму набору (Esc або повторне натискання хоткею)")
-        )
-        self.chk_cancel_sound.setChecked(bool(config.get("cancel_sound_enabled", True)))
-        sound_row.addWidget(self.chk_cancel_sound)
-        sound_row.addStretch(1)
-        m_lay.addLayout(sound_row)
-
-        fb_vol_row = QWidget()
-        fb_grid = QGridLayout(fb_vol_row)
-        fb_grid.setContentsMargins(0, 2, 0, 0)
-        fb_grid.setHorizontalSpacing(8)
-        fb_grid.setColumnStretch(1, 1)
-        fb_grid.addWidget(
-            QLabel(tr("input.sound_feedback_volume_lbl", "Гучність звукових сигналів (початок / скасування):")),
-            0,
-            0,
-        )
-        self.sld_feedback_vol = self._make_slider_row(
-            fb_grid,
-            0,
-            1,
-            0,
-            200,
-            int(config.get("sound_feedback_volume", 100)),
-            "%",
-            lambda: config.set("sound_feedback_volume", int(self.sld_feedback_vol.value())),
-        )
-        btn_test_beep = QPushButton("▶")
-        btn_test_beep.setFixedSize(28, 26)
-        btn_test_beep.setStyleSheet("padding: 0px; font-size: 12px;")
-        btn_test_beep.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_test_beep.setToolTip(tr("input.sound_feedback_test_tip", "Перевірити гучність звукового сигналу"))
-        btn_test_beep.clicked.connect(
-            lambda: audio_router.play_feedback_beep("start" if config.get("sound_feedback", True) else "cancel")
-        )
-        fb_grid.addWidget(btn_test_beep, 0, 2)
-        m_lay.addWidget(fb_vol_row)
-
-        def _sync_feedback_vol_row() -> None:
-            fb_vol_row.setEnabled(self.chk_sound_feedback.isChecked() or self.chk_cancel_sound.isChecked())
-
-        self.chk_sound_feedback.toggled.connect(lambda v: (config.set("sound_feedback", v), _sync_feedback_vol_row()))
-        self.chk_cancel_sound.toggled.connect(lambda v: (config.set("cancel_sound_enabled", v), _sync_feedback_vol_row()))
-        _sync_feedback_vol_row()
         lay.addWidget(mode_card)
 
         # Ігровий режим (автозахист від зависання в бою + чернетка)
@@ -9156,6 +9095,70 @@ class MainWindow(QMainWindow):
         self.mic_vol_slider = self._make_slider_row(
             grid, 10, 1, 0, 200, int(config.get("mic_passthrough_volume", 100)), " %", self._on_audio_devices_changed
         )
+
+        grid.addWidget(_make_divider(), 11, 0, 1, 2)
+
+        sound_row = QHBoxLayout()
+        sound_row.setContentsMargins(0, 0, 0, 0)
+        sound_row.setSpacing(18)
+
+        self.chk_sound_feedback = WrappingCheckBox(
+            tr("ui_295", "Звуковий сигнал при початку набору тексту")
+        )
+        self.chk_sound_feedback.setToolTip(
+            tr("ui_296", "Вмикає або вимикає сигнал у навушниках на початку набору тексту")
+        )
+        self.chk_sound_feedback.setChecked(bool(config.get("sound_feedback", True)))
+        sound_row.addWidget(self.chk_sound_feedback)
+
+        self.chk_cancel_sound = WrappingCheckBox(
+            tr("input.cancel_sound_chk", "Звуковий сигнал при скасуванні вводу")
+        )
+        self.chk_cancel_sound.setToolTip(
+            tr("input.cancel_sound_tooltip", "Вмикає або вимикає сигнал у навушниках при скасуванні або виході з режиму набору (Esc або повторне натискання хоткею)")
+        )
+        self.chk_cancel_sound.setChecked(bool(config.get("cancel_sound_enabled", True)))
+        sound_row.addWidget(self.chk_cancel_sound)
+        sound_row.addStretch(1)
+        grid.addLayout(sound_row, 12, 0, 1, 2)
+
+        fb_vol_row = QWidget()
+        fb_grid = QGridLayout(fb_vol_row)
+        fb_grid.setContentsMargins(0, 2, 0, 0)
+        fb_grid.setHorizontalSpacing(8)
+        fb_grid.setColumnStretch(1, 1)
+        fb_grid.addWidget(
+            QLabel(tr("input.sound_feedback_volume_lbl", "Гучність звукових сигналів (початок / скасування):")),
+            0,
+            0,
+        )
+        self.sld_feedback_vol = self._make_slider_row(
+            fb_grid,
+            0,
+            1,
+            0,
+            200,
+            int(config.get("sound_feedback_volume", 100)),
+            "%",
+            lambda: config.set("sound_feedback_volume", int(self.sld_feedback_vol.value())),
+        )
+        btn_test_beep = QPushButton("▶")
+        btn_test_beep.setFixedSize(28, 26)
+        btn_test_beep.setStyleSheet("padding: 0px; font-size: 12px;")
+        btn_test_beep.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_test_beep.setToolTip(tr("input.sound_feedback_test_tip", "Перевірити гучність звукового сигналу"))
+        btn_test_beep.clicked.connect(
+            lambda: audio_router.play_feedback_beep("start" if config.get("sound_feedback", True) else "cancel")
+        )
+        fb_grid.addWidget(btn_test_beep, 0, 2)
+        grid.addWidget(fb_vol_row, 13, 0, 1, 2)
+
+        def _sync_feedback_vol_row() -> None:
+            fb_vol_row.setEnabled(self.chk_sound_feedback.isChecked() or self.chk_cancel_sound.isChecked())
+
+        self.chk_sound_feedback.toggled.connect(lambda v: (config.set("sound_feedback", v), _sync_feedback_vol_row()))
+        self.chk_cancel_sound.toggled.connect(lambda v: (config.set("cancel_sound_enabled", v), _sync_feedback_vol_row()))
+        _sync_feedback_vol_row()
 
         out_lay.addLayout(grid)
         lay.addWidget(out_card)
