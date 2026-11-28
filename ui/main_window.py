@@ -2873,6 +2873,7 @@ class MainWindow(QMainWindow):
         """Будує картку налаштувань та керування @silero_voice_bot (аналогічно TtsSileroCard з TTSBard)."""
         from core.telegram_silero import SESSION_FILE, is_telethon_installed, telegram_silero
 
+        card = c_lay.parentWidget()
         tg_installed = is_telethon_installed()
         tg_status = telegram_silero.get_cached_status()
         connected = bool(tg_status.get("connected", False))
