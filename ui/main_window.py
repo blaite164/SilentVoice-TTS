@@ -2484,6 +2484,7 @@ class MainWindow(QMainWindow):
 
             # Нижній рядок блоку: Поле вводу API ключа (приховане) + кнопка "Показати"
             key_r = QHBoxLayout()
+            key_r.setContentsMargins(0, 0, 0, 0)
             key_r.setSpacing(2)
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
@@ -2518,6 +2519,7 @@ class MainWindow(QMainWindow):
             if prov_key == "fish_audio":
                 fish_paid = bool(item.get("paid_enabled", False))
                 fish_r = QHBoxLayout()
+                fish_r.setContentsMargins(0, 0, 0, 0)
                 fish_r.setSpacing(2)
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
@@ -2621,6 +2623,7 @@ class MainWindow(QMainWindow):
             if prov_key == "google":
                 paid_enabled = bool(item.get("paid_enabled", False))
                 g_row = QHBoxLayout()
+                g_row.setContentsMargins(0, 0, 0, 0)
                 g_row.setSpacing(2)
 
                 g_mod_lbl = QLabel(tr("ui_150", "Модель:"))
@@ -2720,6 +2723,7 @@ class MainWindow(QMainWindow):
 
             if prov_key in ("elevenlabs", "openai", "gemini_tts"):
                 api_row = QHBoxLayout()
+                api_row.setContentsMargins(0, 0, 0, 0)
                 api_row.setSpacing(2)
 
                 if prov_key == "elevenlabs":
@@ -5257,6 +5261,7 @@ class MainWindow(QMainWindow):
 
             if spec.get("needs_key", True):
                 key_r = QHBoxLayout()
+                key_r.setContentsMargins(0, 0, 0, 0)
                 key_r.setSpacing(2)
                 key_lbl = QLabel(tr("ui_143", "API ключ:"))
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -5354,6 +5359,7 @@ class MainWindow(QMainWindow):
                 is_managed_local = managed_backend in ("lmstudio", "llama_cpp")
                 if not is_managed_local:
                     url_r = QHBoxLayout()
+                    url_r.setContentsMargins(0, 0, 0, 0)
                     url_r.setSpacing(2)
                     url_lbl = QLabel(tr("ui_local_api_url", "Адреса сервера:"))
                     url_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
@@ -5388,6 +5394,7 @@ class MainWindow(QMainWindow):
                     c_lay.addWidget(local_key_edit)
 
             mod_r = QHBoxLayout()
+            mod_r.setContentsMargins(0, 0, 0, 0)
             mod_r.setSpacing(2)
             mod_lbl = QLabel(tr("ui_150", "Модель:"))
             mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
