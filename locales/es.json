@@ -1504,4 +1504,7 @@
   "proxy.settings.test_failed": "No se pudo conectar.",
   "proxy.settings.test_success": "Conexión correcta.",
   "tg.card.proxy_mtproxy": "MTProxy (de ajustes)"
+,
+  "proxy.settings.show_secret": "Mostrar contraseña",
+  "proxy.settings.hide_secret": "Ocultar contraseña"
 }

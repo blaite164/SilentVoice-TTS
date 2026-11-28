@@ -4163,29 +4163,40 @@ class _SecretField(QLineEdit):
         self.setEchoMode(QLineEdit.EchoMode.Password)
         if placeholder:
             self.setPlaceholderText(placeholder)
-        self._eye_action = self.addAction(self._eye_icon(), QLineEdit.ActionPosition.TrailingPosition)
+        self._eye_action = self.addAction(self._eye_icon(False), QLineEdit.ActionPosition.TrailingPosition)
+        self._eye_action.setCheckable(True)
         self._eye_action.triggered.connect(self._toggle_visibility)
+        self._update_eye_tooltip(False)
 
     @staticmethod
-    def _eye_icon() -> QIcon:
-        pixmap = QPixmap(18, 18)
+    def _eye_icon(visible: bool) -> QIcon:
+        pixmap = QPixmap(20, 20)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#AEB2B8"), 1.7))
+        painter.setPen(QPen(QColor("#B8BEC7"), 1.8))
         eye = QPainterPath()
-        eye.moveTo(1.5, 9)
-        eye.cubicTo(5.0, 3.8, 13.0, 3.8, 16.5, 9)
-        eye.cubicTo(13.0, 14.2, 5.0, 14.2, 1.5, 9)
+        eye.moveTo(1.5, 10)
+        eye.cubicTo(5.5, 4.2, 14.5, 4.2, 18.5, 10)
+        eye.cubicTo(14.5, 15.8, 5.5, 15.8, 1.5, 10)
         painter.drawPath(eye)
-        painter.drawEllipse(QRectF(7, 6.5, 4, 5))
+        painter.drawEllipse(QRectF(7.5, 7.5, 5, 5))
+        if not visible:
+            painter.drawLine(3.5, 16.5, 16.5, 3.5)
         painter.end()
         return QIcon(pixmap)
 
-    def _toggle_visibility(self) -> None:
+    def _toggle_visibility(self, visible: bool) -> None:
         self.setEchoMode(
-            QLineEdit.EchoMode.Normal if self.echoMode() == QLineEdit.EchoMode.Password else QLineEdit.EchoMode.Password
+            QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
         )
+        self._eye_action.setIcon(self._eye_icon(visible))
+        self._update_eye_tooltip(visible)
+
+    def _update_eye_tooltip(self, visible: bool) -> None:
+        key = "proxy.settings.hide_secret" if visible else "proxy.settings.show_secret"
+        fallback = "Приховати пароль" if visible else "Показати пароль"
+        self._eye_action.setToolTip(tr(key, fallback))
 
 
 class Socks5SettingsDialog(QDialog):
@@ -4287,6 +4298,12 @@ class Socks5SettingsDialog(QDialog):
             self.mtproxy_dc.addItem(str(dc_id), dc_id)
         saved_dc = int(config.get("mtproxy_dc_id", 0) or 0)
         self.mtproxy_dc.setCurrentIndex(max(0, self.mtproxy_dc.findData(saved_dc)))
+        self.mtproxy_dc.setFixedWidth(196)
+        self.mtproxy_dc.setStyleSheet(
+            "QComboBox { background-color: #222529; color: #F1F3F5; border: 1px solid #41454B; "
+            "border-radius: 10px; padding: 8px 12px; min-height: 30px; }"
+            "QComboBox:focus { border: 1px solid #41454B; }"
+        )
         grid.addWidget(self._field_label("DC ID"), 2, 0)
         grid.addWidget(self.mtproxy_dc, 2, 1)
         layout.addLayout(grid)

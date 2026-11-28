@@ -1504,4 +1504,7 @@
   "proxy.settings.test_failed": "З’єднання не вдалося.",
   "proxy.settings.test_success": "З’єднання успішне.",
   "tg.card.proxy_mtproxy": "MTProxy (з налаштувань)"
+,
+  "proxy.settings.show_secret": "Показати пароль",
+  "proxy.settings.hide_secret": "Приховати пароль"
 }
