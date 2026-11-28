@@ -8615,6 +8615,7 @@ class MainWindow(QMainWindow):
 
         is_custom = mode == "custom" or mode.startswith("custom:")
         self.obs_custom_hint_lbl.setVisible(is_custom)
+        self.obs_tpl_open_btn.setVisible(is_custom)
         self.obs_tpl_reload_btn.setVisible(is_custom)
         can_reset = mode in ("custom", f"custom:{BLAITE_CUSTOM_TEST_NAME}")
         self.obs_tpl_reset_btn.setVisible(can_reset)
