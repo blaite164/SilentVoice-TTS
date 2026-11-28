@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox as QtDoubleSpinBox,
     QFileDialog,
     QFrame,
+    QFormLayout,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -2486,6 +2487,13 @@ class MainWindow(QMainWindow):
 
             c_lay.addLayout(top_r)
 
+            online_form = QFormLayout()
+            online_form.setContentsMargins(0, 0, 0, 0)
+            online_form.setHorizontalSpacing(2)
+            online_form.setVerticalSpacing(4)
+            online_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            c_lay.addLayout(online_form)
+
             # Нижній рядок блоку: Поле вводу API ключа (приховане) + кнопка "Показати"
             key_r = QHBoxLayout()
             key_r.setContentsMargins(0, 0, 0, 0)
@@ -2493,8 +2501,6 @@ class MainWindow(QMainWindow):
 
             key_lbl = QLabel(tr("ui_143", "API ключ:"))
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-            key_lbl.setFixedWidth(78)
-            key_r.addWidget(key_lbl)
 
             key_edit = QLineEdit(saved_key)
             key_edit.setEchoMode(QLineEdit.EchoMode.Password)
@@ -2517,7 +2523,7 @@ class MainWindow(QMainWindow):
             show_btn.clicked.connect(_toggle_echo)
             key_r.addWidget(show_btn)
 
-            c_lay.addLayout(key_r)
+            online_form.addRow(key_lbl, key_r)
 
             _compact_inline_btn_css = "padding: 7px 8px;"
 
@@ -2529,13 +2535,11 @@ class MainWindow(QMainWindow):
 
                 ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                 ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                ref_lbl.setFixedWidth(78)
                 ref_tip = tr(
                     "ui_148",
                     "Необов’язкове поле. Вставте reference_id з fish.audio, якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
                 )
                 ref_lbl.setToolTip(ref_tip)
-                fish_r.addWidget(ref_lbl)
 
                 ref_edit = QLineEdit(str(item.get("reference_id", "")))
                 ref_edit.setMinimumWidth(110)
@@ -2544,12 +2548,10 @@ class MainWindow(QMainWindow):
                 ref_edit.textChanged.connect(
                     lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                 )
-                fish_r.addWidget(ref_edit, 1)
+                online_form.addRow(ref_lbl, ref_edit)
 
                 model_lbl = QLabel(tr("ui_150", "Модель:"))
                 model_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                model_lbl.setFixedWidth(78)
-                fish_r.addWidget(model_lbl)
 
                 model_combo = QComboBox()
                 model_combo.setMinimumWidth(180)
@@ -2617,7 +2619,7 @@ class MainWindow(QMainWindow):
                 )
                 fish_r.addWidget(fish_paid_btn)
 
-                c_lay.addLayout(fish_r)
+                online_form.addRow(model_lbl, fish_r)
 
                 fish_hint = QLabel(
                     tr("ui_158", "💡 Поле «ID голосу» можна не заповнювати — "
@@ -2635,8 +2637,6 @@ class MainWindow(QMainWindow):
 
                 g_mod_lbl = QLabel(tr("ui_150", "Модель:"))
                 g_mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                g_mod_lbl.setFixedWidth(78)
-                g_row.addWidget(g_mod_lbl)
 
                 g_mod_combo = QComboBox()
                 g_mod_combo.setMinimumWidth(180)
@@ -2712,7 +2712,7 @@ class MainWindow(QMainWindow):
                 g_row.addWidget(paid_btn)
                 g_row.addStretch(1)
 
-                c_lay.addLayout(g_row)
+                online_form.addRow(g_mod_lbl, g_row)
 
                 if bool(saved_key.strip()) and len(custom_v) > 0:
                     from core.tts_manager import GOOGLE_FREE_SAFE_LIMITS, load_google_month_usage_map
@@ -2737,13 +2737,11 @@ class MainWindow(QMainWindow):
                 if prov_key == "elevenlabs":
                     el_ref_lbl = QLabel(tr("ui_147", "ID голосу:"))
                     el_ref_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                    el_ref_lbl.setFixedWidth(78)
                     el_ref_tip = tr(
                         "ui_el_ref_tip",
                         "Необов’язкове поле. Вставте Voice ID з elevenlabs.io (три крапки → Copy Voice ID), якщо хочете використати конкретний голос. Якщо залишити порожнім, використається голос із верхнього списку «Голос».",
                     )
                     el_ref_lbl.setToolTip(el_ref_tip)
-                    api_row.addWidget(el_ref_lbl)
 
                     el_ref_edit = QLineEdit(str(item.get("reference_id", "")))
                     el_ref_edit.setMinimumWidth(110)
@@ -2752,12 +2750,10 @@ class MainWindow(QMainWindow):
                     el_ref_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_online_item_field_changed(iid, "reference_id", val.strip())
                     )
-                    api_row.addWidget(el_ref_edit, 1)
+                    online_form.addRow(el_ref_lbl, el_ref_edit)
 
                 m_lbl = QLabel(tr("ui_150", "Модель:"))
                 m_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                m_lbl.setFixedWidth(78)
-                api_row.addWidget(m_lbl)
 
                 m_combo = QComboBox()
                 m_combo.setMinimumWidth(180)
@@ -2794,7 +2790,7 @@ class MainWindow(QMainWindow):
                 api_row.addWidget(u_fetch_btn)
                 if prov_key != "elevenlabs":
                     api_row.addStretch(1)
-                c_lay.addLayout(api_row)
+                online_form.addRow(m_lbl, api_row)
 
                 if prov_key == "elevenlabs":
                     el_hint = QLabel(
@@ -5274,14 +5270,18 @@ class MainWindow(QMainWindow):
             top_r.addWidget(del_btn)
             c_lay.addLayout(top_r)
 
+            ai_form = QFormLayout()
+            ai_form.setContentsMargins(0, 0, 0, 0)
+            ai_form.setHorizontalSpacing(2)
+            ai_form.setVerticalSpacing(4)
+            ai_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
             if spec.get("needs_key", True):
                 key_r = QHBoxLayout()
                 key_r.setContentsMargins(0, 0, 0, 0)
                 key_r.setSpacing(2)
                 key_lbl = QLabel(tr("ui_143", "API ключ:"))
                 key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                key_lbl.setFixedWidth(78)
-                key_r.addWidget(key_lbl)
 
                 key_edit = QLineEdit(saved_key)
                 key_edit.setEchoMode(QLineEdit.EchoMode.Password)
@@ -5323,7 +5323,7 @@ class MainWindow(QMainWindow):
 
                 show_btn.clicked.connect(_toggle_ai_echo)
                 key_r.addWidget(show_btn)
-                c_lay.addLayout(key_r)
+                ai_form.addRow(key_lbl, key_r)
             elif prov_key == "ollama":
                 ollama_r = QHBoxLayout()
                 ollama_r.setSpacing(8)
@@ -5374,20 +5374,15 @@ class MainWindow(QMainWindow):
                 managed_backend = str(item.get("managed_backend", "")).strip()
                 is_managed_local = managed_backend in ("lmstudio", "llama_cpp")
                 if not is_managed_local:
-                    url_r = QHBoxLayout()
-                    url_r.setContentsMargins(0, 0, 0, 0)
-                    url_r.setSpacing(2)
                     url_lbl = QLabel(tr("ui_local_api_url", "Адреса сервера:"))
                     url_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-                    url_r.addWidget(url_lbl)
                     url_edit = QLineEdit(str(item.get("base_url", spec.get("default_base_url", ""))))
                     url_edit.setPlaceholderText(str(spec.get("default_base_url", "http://localhost:1234/v1")))
                     url_edit.setToolTip(tr("ui_local_api_url_tip", "Адреса локального API-сервера з його налаштувань."))
                     url_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_ai_item_field_changed(iid, "base_url", val.strip())
                     )
-                    url_r.addWidget(url_edit, 1)
-                    c_lay.addLayout(url_r)
+                    ai_form.addRow(url_lbl, url_edit)
 
                 if not is_managed_local or saved_key:
                     key_checkbox = QCheckBox(tr("ui_local_api_key", "Сервер просить ключ доступу"))
@@ -5407,15 +5402,13 @@ class MainWindow(QMainWindow):
                             edit.clear()
 
                     key_checkbox.toggled.connect(_toggle_local_api_key)
-                    c_lay.addWidget(local_key_edit)
+                    ai_form.addRow(key_checkbox, local_key_edit)
 
             mod_r = QHBoxLayout()
             mod_r.setContentsMargins(0, 0, 0, 0)
             mod_r.setSpacing(2)
             mod_lbl = QLabel(tr("ui_150", "Модель:"))
             mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-            mod_lbl.setFixedWidth(78)
-            mod_r.addWidget(mod_lbl)
 
             # Ollama's model selector is editable. Use the native Qt combo here:
             # VoiceComboBox custom-paints its arrow, which makes the small drop-down
@@ -5514,7 +5507,8 @@ class MainWindow(QMainWindow):
                 )
                 self._refresh_ollama_model_button(item_id)
                 self._refresh_ai_test_button(item_id)
-            c_lay.addLayout(mod_r)
+            ai_form.addRow(mod_lbl, mod_r)
+            c_lay.addLayout(ai_form)
 
             if prov_key == "ollama" and not self._ollama_connections.get(item_id, False):
                 st_text = tr("ui_ollama_disconnected", "⚪ Ollama не підключена — список моделей з’явиться після підключення")
