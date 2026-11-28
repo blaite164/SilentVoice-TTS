@@ -2919,32 +2919,6 @@ class MainWindow(QMainWindow):
         top_r.addWidget(del_btn)
         c_lay.addLayout(top_r)
 
-        proxy_r = QHBoxLayout()
-        proxy_r.setSpacing(8)
-        proxy_lbl = QLabel(tr("tg.card.proxy", "Проксі:"))
-        proxy_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-        proxy_r.addWidget(proxy_lbl)
-        proxy_combo = QComboBox()
-        proxy_combo.setMinimumHeight(36)
-        proxy_combo.setMinimumWidth(190)
-        proxy_combo.addItem(tr("tg.card.proxy_none", "Ні"), "none")
-        proxy_combo.addItem("SOCKS5", "socks5")
-        proxy_combo.addItem("MTProxy", "mtproxy")
-        proxy_mode = str(item.get("proxy_mode", "none") or "none").strip().lower()
-        if proxy_mode == "auto":
-            proxy_mode = "none"
-            self._on_online_item_field_changed(item_id, "proxy_mode", proxy_mode)
-        proxy_index = proxy_combo.findData(proxy_mode)
-        proxy_combo.setCurrentIndex(proxy_index if proxy_index >= 0 else 0)
-        proxy_combo.currentIndexChanged.connect(
-            lambda _index, iid=item_id, cb=proxy_combo: self._on_silero_proxy_mode_changed(
-                iid, str(cb.currentData() or "none")
-            )
-        )
-        proxy_r.addWidget(proxy_combo)
-        proxy_r.addStretch(1)
-        c_lay.addLayout(proxy_r)
-
         guide_btn.ensurePolished()
         del_btn.ensurePolished()
         guide_width = guide_btn.sizeHint().width()
@@ -3040,6 +3014,31 @@ class MainWindow(QMainWindow):
             err_lbl.setWordWrap(True)
             err_lbl.setStyleSheet("color: #FCA5A5; font-size: 12px;")
             c_lay.addWidget(err_lbl)
+
+        proxy_r = QHBoxLayout()
+        proxy_r.setSpacing(8)
+        proxy_lbl = QLabel(tr("tg.card.proxy", "Проксі:"))
+        proxy_lbl.setStyleSheet("color: #CBD5E1; font-size: 12.5px;")
+        proxy_r.addWidget(proxy_lbl)
+        proxy_combo = QComboBox()
+        proxy_combo.setMinimumWidth(145)
+        proxy_combo.addItem(tr("tg.card.proxy_none", "Ні"), "none")
+        proxy_combo.addItem("SOCKS5", "socks5")
+        proxy_combo.addItem("MTProxy", "mtproxy")
+        proxy_mode = str(item.get("proxy_mode", "none") or "none").strip().lower()
+        if proxy_mode == "auto":
+            proxy_mode = "none"
+            self._on_online_item_field_changed(item_id, "proxy_mode", proxy_mode)
+        proxy_index = proxy_combo.findData(proxy_mode)
+        proxy_combo.setCurrentIndex(proxy_index if proxy_index >= 0 else 0)
+        proxy_combo.currentIndexChanged.connect(
+            lambda _index, iid=item_id, cb=proxy_combo: self._on_silero_proxy_mode_changed(
+                iid, str(cb.currentData() or "none")
+            )
+        )
+        proxy_r.addWidget(proxy_combo)
+        proxy_r.addStretch(1)
+        c_lay.addLayout(proxy_r)
 
         if not connected:
             return
