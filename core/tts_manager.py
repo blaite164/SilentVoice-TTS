@@ -839,6 +839,9 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+# Публічні моделі Fish Audio TTS API; безкоштовна стоїть першою як типовий вибір.
+FISH_AUDIO_API_MODELS = ["s2.1-pro-free", "drama-3", "s2.1-pro", "s2-pro", "s1"]
+
 GOOGLE_USAGE_FILE = DATA_DIR / "google_tts_usage.json"
 _google_usage_lock = threading.Lock()
 
@@ -4890,8 +4893,6 @@ class TTSEngineManager(QObject):
             ref_id = str(item.get("reference_id", "")).strip()
 
         model_ver = str(item.get("model", "s2.1-pro-free")).strip() or "s2.1-pro-free"
-        if not bool(item.get("paid_enabled", False)):
-            model_ver = "s2.1-pro-free"
         url = "https://api.fish.audio/v1/tts"
         headers = {
             "Authorization": f"Bearer {clean_key}",
@@ -5434,7 +5435,7 @@ class TTSEngineManager(QObject):
         if prov == "fish_audio":
             return {
                 "voices": cls.fetch_fish_audio_voices(api_key),
-                "models": ["s2.1-pro-free", "s2.1-pro", "s2-pro", "s1", "speech-1.6", "speech-1.5"],
+                "models": list(FISH_AUDIO_API_MODELS),
             }
         if prov == "edge":
             return {"voices": cls.fetch_edge_tts_voices(), "models": []}

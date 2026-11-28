@@ -116,6 +116,7 @@ from core.proxy_helper import ensure_socks5_proxy_ready, invalidate_socks5_cache
 from core.tts_manager import (
     ENGINE_SPECS,
     FFMPEG_ENGINE_ID,
+    FISH_AUDIO_API_MODELS,
     ONLINE_PROVIDERS,
     _resolve_dsp_key_and_defaults,
     get_engine_dsp_settings,
@@ -2578,7 +2579,6 @@ class MainWindow(QMainWindow):
             _compact_inline_btn_css = "padding: 7px 8px;"
 
             if prov_key == "fish_audio":
-                fish_paid = bool(item.get("paid_enabled", False))
                 fish_r = QHBoxLayout()
                 fish_r.setContentsMargins(0, 0, 0, 0)
                 fish_r.setSpacing(8)
@@ -2607,27 +2607,13 @@ class MainWindow(QMainWindow):
                 model_combo = QComboBox()
                 model_combo.setMinimumWidth(100)
                 model_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-                fish_models = [("s2.1-pro-free", "s2.1-pro-free")]
-                if fish_paid:
-                    fish_models.extend([
-                        ("s2.1-pro", "s2.1-pro"),
-                        ("s2-pro", "s2-pro"),
-                        ("s1", "s1"),
-                        ("speech-1.6", "speech-1.6"),
-                        ("speech-1.5", "speech-1.5"),
-                    ])
-                fish_connected = self._online_catalog_connected.get(item_id, False) and bool(saved_key.strip())
-                available_fish_models = {
-                    str(model).strip() for model in (item.get("available_models") or []) if str(model).strip()
-                }
-                for m_val, m_disp in fish_models if fish_connected else []:
-                    if m_val not in available_fish_models:
-                        continue
-                    model_combo.addItem(m_disp, m_val)
+                for m_val in FISH_AUDIO_API_MODELS:
+                    model_combo.addItem(m_val, m_val)
                 model_combo.setEnabled(model_combo.count() > 0)
                 cur_m = str(item.get("model", "s2.1-pro-free")).strip() or "s2.1-pro-free"
-                if not fish_paid and cur_m != "s2.1-pro-free":
+                if cur_m not in FISH_AUDIO_API_MODELS:
                     cur_m = "s2.1-pro-free"
+                    self._on_online_item_field_changed(item_id, "model", cur_m)
                 m_idx = model_combo.findData(cur_m)
                 if m_idx >= 0:
                     model_combo.setCurrentIndex(m_idx)
@@ -2650,26 +2636,6 @@ class MainWindow(QMainWindow):
                 )
                 fish_r.addWidget(fetch_btn)
 
-                fish_paid_btn = QPushButton(
-                    tr("ui_156", "✅ Платний режим (s2.1-pro)") if fish_paid else tr("ui_157", "💳 Перейти на платно")
-                )
-                fish_paid_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                if fish_paid:
-                    fish_paid_btn.setStyleSheet(
-                        "QPushButton { background-color: #7C2D12; color: #FED7AA; border: 1px solid #EA580C; "
-                        "border-radius: 8px; padding: 7px 8px; font-weight: 600; }"
-                        "QPushButton:hover { background-color: #9A3412; }"
-                    )
-                else:
-                    fish_paid_btn.setStyleSheet(
-                        "QPushButton { background-color: #1E293B; color: #FBBF24; border: 1px solid #B45309; "
-                        "border-radius: 8px; padding: 7px 8px; font-weight: 600; }"
-                        "QPushButton:hover { background-color: #334155; }"
-                    )
-                fish_paid_btn.clicked.connect(
-                    lambda checked=False, iid=item_id: self._on_toggle_fish_paid_mode(iid)
-                )
-                fish_r.addWidget(fish_paid_btn)
 
                 online_form.addRow(ref_lbl, fish_r)
 
@@ -3446,6 +3412,9 @@ class MainWindow(QMainWindow):
         elif prov_key == "silero_bot":
             new_entry["saved_voices"] = []
             new_entry["proxy_mode"] = "socks5" if bool(config.get("use_socks5_proxy", False)) else "none"
+        elif prov_key == "fish_audio":
+            new_entry["model"] = "s2.1-pro-free"
+            new_entry["available_models"] = list(FISH_AUDIO_API_MODELS)
 
         items.append(new_entry)
         config.set("online_items", items)
@@ -3736,48 +3705,6 @@ class MainWindow(QMainWindow):
         if item.get("paid_enabled") and has_key:
             self._start_fetch_provider_catalog(item_id, fetch_btn, silent=True)
 
-    def _on_toggle_fish_paid_mode(self, item_id: str) -> None:
-        items: List[Dict[str, Any]] = list(config.get("online_items", []))
-        item = next((x for x in items if str(x.get("id")) == item_id), None)
-        if not item:
-            return
-
-        currently_paid = bool(item.get("paid_enabled", False))
-        if not currently_paid:
-            box = QMessageBox(self)
-            box.setIcon(QMessageBox.Icon.Warning)
-            box.setWindowTitle(tr("ui_185", "Увімкнути платні моделі Fish Audio?"))
-            box.setText(tr("ui_186", "Ви збираєтесь увімкнути платні моделі Fish Audio (s2.1-pro, s2-pro тощо)."))
-            box.setInformativeText(
-                tr("ui_187", "⚠️ Застереження: безкоштовною для API є лише модель s2.1-pro-free.\n\n"
-                "За використання s2.1-pro / s2-pro кошти списуються з балансу вашого акаунту Fish Audio "
-                "або прив'язаної картки згідно з тарифами сервісу.\n\n"
-                "Ви точно хочете відкрити платні моделі?")
-            )
-            yes_btn = box.addButton(tr("ui_188", "Так, увімкнути платні моделі"), QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(tr("dlg_026", "Скасувати"), QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() != yes_btn:
-                return
-            item["paid_enabled"] = True
-        else:
-            ans = QMessageBox.question(
-                self,
-                tr("ui_189", "Повернутися до безкоштовної моделі?"),
-                tr("ui_190", "Вимкнути платні моделі та залишити лише безкоштовну s2.1-pro-free?"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            
-            if ans != QMessageBox.StandardButton.Yes:
-                return
-            item["paid_enabled"] = False
-            item["model"] = "s2.1-pro-free"
-
-        config.set("online_items", items)
-        self._rebuild_online_cards()
-        self._sync_tts_page_selectors()
-
     def _auto_sync_all_online_providers(self) -> None:
         """Автоматично підтягує доступні голоси й моделі для всіх підключених онлайн TTS API."""
         cur_lang = str(config.get("app_language", "uk")).strip().lower() or "uk"
@@ -3856,17 +3783,22 @@ class MainWindow(QMainWindow):
         if err:
             self._online_catalog_connected[item_id] = False
             items = list(config.get("online_items", []))
+            provider = ""
             for item in items:
                 if str(item.get("id")) == item_id:
-                    item["available_models"] = []
+                    provider = str(item.get("provider", ""))
+                    item["available_models"] = list(FISH_AUDIO_API_MODELS) if provider == "fish_audio" else []
                     break
             config.set("online_items", items)
             combo = self._online_model_combos.get(item_id)
             if combo is not None:
-                combo.blockSignals(True)
-                combo.clear()
-                combo.blockSignals(False)
-                combo.setEnabled(False)
+                if provider == "fish_audio":
+                    combo.setEnabled(True)
+                else:
+                    combo.blockSignals(True)
+                    combo.clear()
+                    combo.blockSignals(False)
+                    combo.setEnabled(False)
             st_lbl = self._online_status_labels.get(item_id)
             if st_lbl is not None:
                 try:
