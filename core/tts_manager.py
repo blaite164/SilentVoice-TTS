@@ -2874,6 +2874,7 @@ class TTSEngineManager(QObject):
             str(chat_user or "").strip().lower(),
             str(chat_msg_id or "").strip(),
         )
+        self.status_changed.emit(tr("tts.status.queued", "⏳ У черзі на озвучення..."))
         self._queue.put(payload)
 
     def speak_quick_phrase(self, qp: Dict[str, Any]) -> None:
@@ -3911,7 +3912,11 @@ class TTSEngineManager(QObject):
                 from core.telegram_silero import SynthesisCancelledError
 
                 if self._cancel_batch or isinstance(exc, (SynthesisCancelledError, Qwen3SynthesisCancelledError, OmniVoiceSynthesisCancelledError)):
-                    self.status_changed.emit(tr("tts.status.stopped", "Зупинено"))
+                    # `stop_current()` already reports the stop. A new request
+                    # may have arrived while the canceled engine was unwinding;
+                    # don't let this stale status overwrite its queued status.
+                    if self._queue.empty():
+                        self.status_changed.emit(tr("tts.status.stopped", "Зупинено"))
                     continue
                 raw_err = format_exception_message(exc)
                 translated_err = translate_error_message(raw_err) or raw_err
