@@ -717,9 +717,31 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 lbl.linkHovered.emit("")
                 self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
 
+                # Hovering anywhere on the pill (near the text) also triggers the '?' cursor
+                from PySide6.QtCore import QEvent, QPointF
+                from PySide6.QtGui import QEnterEvent, QMouseEvent
+
+                app.sendEvent(lbl, QEnterEvent(QPointF(4.0, 4.0), QPointF(4.0, 4.0), QPointF(4.0, 4.0)))
+                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.BitmapCursor)
+                app.sendEvent(lbl, QEvent(QEvent.Type.Leave))
+                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
+
                 with patch.object(win, slot_name) as mock_open:
                     lbl.linkActivated.emit(href)
                     mock_open.assert_called_once()
+                    lbl.resize(160, 34)
+                    app.sendEvent(
+                        lbl,
+                        QMouseEvent(
+                            QEvent.Type.MouseButtonRelease,
+                            QPointF(4.0, 4.0),
+                            QPointF(4.0, 4.0),
+                            Qt.MouseButton.LeftButton,
+                            Qt.MouseButton.NoButton,
+                            Qt.KeyboardModifier.NoModifier,
+                        ),
+                    )
+                    self.assertEqual(mock_open.call_count, 2)
         finally:
             win.close()
             win.deleteLater()

@@ -9500,7 +9500,31 @@ class MainWindow(QMainWindow):
             return cur
 
         def _make_credit_pill(prefix: str, nick: str, href: str, slot_name: str) -> QLabel:
-            lbl = QLabel(
+            class _CreditPillLabel(QLabel):
+                def __init__(self, text: str) -> None:
+                    super().__init__(text)
+                    self._link_fired = False
+
+                def enterEvent(self, event) -> None:
+                    super().enterEvent(event)
+                    self.setCursor(_get_question_cursor())
+
+                def leaveEvent(self, event) -> None:
+                    super().leaveEvent(event)
+                    self.setCursor(Qt.CursorShape.ArrowCursor)
+
+                def mouseReleaseEvent(self, event) -> None:
+                    self._link_fired = False
+                    super().mouseReleaseEvent(event)
+                    if (
+                        not self._link_fired
+                        and event.button() == Qt.MouseButton.LeftButton
+                        and self.rect().contains(event.position().toPoint())
+                    ):
+                        getattr(main_win, slot_name)()
+
+            main_win = self
+            lbl = _CreditPillLabel(
                 f"{prefix}: "
                 f"<a href=\"{href}\" style=\"color: #EEF2FF; text-decoration: none;\"><b>{nick}</b></a>"
             )
@@ -9509,12 +9533,19 @@ class MainWindow(QMainWindow):
             lbl.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
             lbl.setOpenExternalLinks(False)
             lbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            lbl.linkHovered.connect(
-                lambda link, w=lbl: w.setCursor(
-                    _get_question_cursor() if link else Qt.CursorShape.ArrowCursor
-                )
-            )
-            lbl.linkActivated.connect(lambda _href="", name=slot_name: getattr(self, name)())
+
+            def _on_link_hover(link: str, w: _CreditPillLabel = lbl) -> None:
+                if link or w.underMouse():
+                    w.setCursor(_get_question_cursor())
+                else:
+                    w.setCursor(Qt.CursorShape.ArrowCursor)
+
+            def _on_link_activate(_href: str = "", w: _CreditPillLabel = lbl) -> None:
+                w._link_fired = True
+                getattr(main_win, slot_name)()
+
+            lbl.linkHovered.connect(_on_link_hover)
+            lbl.linkActivated.connect(_on_link_activate)
             return lbl
 
         creator_lbl = _make_credit_pill(
