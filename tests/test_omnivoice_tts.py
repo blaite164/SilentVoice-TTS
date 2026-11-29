@@ -873,6 +873,56 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
         sock_resp.close.assert_called_once()
         resp_mock.close.assert_not_called()
 
+    def test_reaction_only_segments_require_matching_whisper_result(self) -> None:
+        from core import omnivoice_tts as ov
+
+        for reaction_id, tag, transcript in (
+            ("rc_laughter", "[laughter]", "laughing"),
+            ("rc_sigh", "[sigh]", "sighing"),
+            ("rc_surprise_wa", "[surprise-wa]", "wow"),
+            ("rc_surprise_oh", "[surprise-oh]", "oh"),
+            ("rc_surprise_ah", "[surprise-ah]", "ah"),
+            ("rc_question_en", "[question-en]", "hmm"),
+            ("rc_confirmation_en", "[confirmation-en]", "yeah"),
+            ("rc_dissatisfaction_hnn", "[dissatisfaction-hnn]", "hmph"),
+        ):
+            self.assertEqual(ov._reaction_only_tag_id(tag), reaction_id)
+            self.assertTrue(ov._reaction_transcript_matches(reaction_id, transcript))
+
+        samples = np.random.default_rng(11).uniform(-0.12, 0.12, 24000).astype(np.float32)
+        with (
+            mock.patch.object(ov, "is_omnivoice_whisper_installed", return_value=True),
+            mock.patch.object(ov, "transcribe_wav_with_whisper_cpp", return_value="laughing") as transcribe,
+        ):
+            ok_laugh, _, reason_laugh = ov._assess_omnivoice_segment_quality(
+                samples,
+                24000,
+                "[laughter]",
+                lang="uk",
+                is_whisper=False,
+                ref_wav=Path("clone.wav"),
+                verify_asr=True,
+            )
+            transcribe.assert_called_once()
+        self.assertTrue(ok_laugh)
+        self.assertIn("asr_reaction_ok", reason_laugh)
+
+        with (
+            mock.patch.object(ov, "is_omnivoice_whisper_installed", return_value=True),
+            mock.patch.object(ov, "transcribe_wav_with_whisper_cpp", return_value="hello"),
+        ):
+            ok_wrong, _, reason_wrong = ov._assess_omnivoice_segment_quality(
+                samples,
+                24000,
+                "[laughter]",
+                lang="uk",
+                is_whisper=False,
+                ref_wav=Path("clone.wav"),
+                verify_asr=True,
+            )
+        self.assertFalse(ok_wrong)
+        self.assertIn("asr_reaction_mismatch", reason_wrong)
+
     def test_speak_qwen3_streaming_chunk_strips_omnivoice_tags_without_name_error(self) -> None:
         """OmniVoice streaming callback cleanly imports and applies strip_omnivoice_tags for subtitles/OBS."""
         from PySide6.QtWidgets import QApplication
