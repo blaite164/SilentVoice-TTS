@@ -1184,16 +1184,11 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(create_app_icon())
         saved_x = config.get("main_window_x")
         saved_y = config.get("main_window_y")
-        try:
-            saved_w = int(config.get("main_window_width", 0) or 0)
-            saved_h = int(config.get("main_window_height", 0) or 0)
-        except (TypeError, ValueError):
-            saved_w, saved_h = 0, 0
 
         screen_obj = QGuiApplication.primaryScreen()
         if saved_x is not None and saved_y is not None:
             try:
-                saved_rect = QRect(int(saved_x), int(saved_y), max(540, saved_w or 800), max(380, saved_h or 700))
+                saved_rect = QRect(int(saved_x), int(saved_y), 800, 700)
                 screen_obj = find_screen_for_rect(saved_rect) or screen_obj
             except (TypeError, ValueError):
                 pass
@@ -1205,10 +1200,6 @@ class MainWindow(QMainWindow):
             init_h = min(740, max(380, avail_geo.height() - 48))
         else:
             init_w, init_h = calculate_default_window_width(1920), 740
-        if saved_w > 0:
-            init_w = min(saved_w, max(540, avail_geo.width() - 24)) if screen_obj is not None else max(540, saved_w)
-        if saved_h > 0:
-            init_h = min(saved_h, max(380, avail_geo.height() - 48)) if screen_obj is not None else max(380, saved_h)
         self.resize(init_w, init_h)
         self.setMinimumSize(540, 380)
         if screen_obj is not None:
@@ -10686,8 +10677,8 @@ class MainWindow(QMainWindow):
     def _save_main_window_geometry(self) -> None:
         geom = self.normalGeometry() if (self.isMinimized() or self.isMaximized()) else self.geometry()
         config.update({
-            "main_window_width": int(geom.width()),
-            "main_window_height": int(geom.height()),
+            "main_window_width": 0,
+            "main_window_height": 0,
             "main_window_x": int(geom.x()),
             "main_window_y": int(geom.y()),
         })

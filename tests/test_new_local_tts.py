@@ -810,6 +810,54 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             mock_stop.assert_not_called()
             mock_reset.assert_called_once()
 
+    def test_main_window_always_opens_with_default_size(self) -> None:
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QApplication
+        from ui.main_window import MainWindow, calculate_default_window_width
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+
+        base_get = config.get
+
+        def _fake_get(key, default=None):
+            if key == "main_window_width":
+                return 987
+            if key == "main_window_height":
+                return 512
+            if key in ("main_window_x", "main_window_y"):
+                return None
+            return base_get(key, default)
+
+        with patch.object(config, "get", side_effect=_fake_get), patch.object(config, "update") as mock_update:
+            win = MainWindow()
+            try:
+                screen_obj = QGuiApplication.primaryScreen()
+                if screen_obj is not None:
+                    avail_geo = screen_obj.availableGeometry()
+                    screen_w = int(screen_obj.geometry().width() or avail_geo.width())
+                    expected_w = min(calculate_default_window_width(screen_w), max(540, avail_geo.width() - 24))
+                    expected_h = min(740, max(380, avail_geo.height() - 48))
+                else:
+                    expected_w = calculate_default_window_width(1920)
+                    expected_h = 740
+
+                self.assertEqual(win.width(), expected_w)
+                self.assertEqual(win.height(), expected_h)
+
+                win.resize(900, 500)
+                mock_update.reset_mock()
+                win._save_main_window_geometry()
+                mock_update.assert_called_once()
+                saved_payload = mock_update.call_args[0][0]
+                self.assertEqual(saved_payload["main_window_width"], 0)
+                self.assertEqual(saved_payload["main_window_height"], 0)
+                self.assertIn("main_window_x", saved_payload)
+                self.assertIn("main_window_y", saved_payload)
+            finally:
+                win.close()
+                win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
