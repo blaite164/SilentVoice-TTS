@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import json
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -1903,20 +1904,45 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(2, 2, 4, 2)
         lay.setSpacing(10)
 
-        lay.addWidget(
-            make_header_with_help(
-                tr("ui_087", "🎙️ Голос та Озвучка"),
-                tr("ui_114", "Налаштування голосу (TTS)"),
-                tr(
-                    "ui_115",
-                    "<b>Як влаштований вибір голосів:</b><br>"
-                    "Угорі у блоці <b>«Ваш активний голос»</b> показуються лише готові до роботи голоси.<br><br>"
-                    "• <b>Локальні-голоси</b> — офлайн-голоси (працюють без інтернету). Завантажуються у 1 клік, можна попередньо прослухати.<br>"
-                    "• <b>Онлайн-голоси</b> — безкоштовний Edge-TTS або сервіси за API-ключем (OpenAI, ElevenLabs, Google Cloud, Fish Audio) чи Telegram-бот.<br><br>"
-                    "<i>Найпростіший старт без налаштувань — безкоштовний Edge-TTS або локальний голос Piper / Silero.</i>",
-                ),
-            )
+        header = make_header_with_help(
+            tr("ui_087", "🎙️ Голос та Озвучка"),
+            tr("ui_114", "Налаштування голосу (TTS)"),
+            tr(
+                "ui_115",
+                "<b>Як влаштований вибір голосів:</b><br>"
+                "Угорі у блоці <b>«Ваш активний голос»</b> показуються лише готові до роботи голоси.<br><br>"
+                "• <b>Локальні-голоси</b> — офлайн-голоси (працюють без інтернету). Завантажуються у 1 клік, можна попередньо прослухати.<br>"
+                "• <b>Онлайн-голоси</b> — безкоштовний Edge-TTS або сервіси за API-ключем (OpenAI, ElevenLabs, Google Cloud, Fish Audio) чи Telegram-бот.<br><br>"
+                "<i>Найпростіший старт без налаштувань — безкоштовний Edge-TTS або локальний голос Piper / Silero.</i>",
+            ),
         )
+        seed_controls = QWidget()
+        seed_row = QHBoxLayout(seed_controls)
+        seed_row.setContentsMargins(0, 0, 0, 0)
+        seed_row.setSpacing(5)
+        seed_label = QLabel(tr("tts.seed.label", "Seed:"))
+        seed_label.setToolTip(
+            tr("tts.seed.tooltip", "Seed для тестування OmniVoice. Зміна застосовується до наступного озвучення.")
+        )
+        seed_row.addWidget(seed_label)
+        self.tts_seed_spin = QSpinBox()
+        self.tts_seed_spin.setRange(0, 999999)
+        self.tts_seed_spin.setValue(int(config.get("omnivoice_design_seed", 42) or 0))
+        self.tts_seed_spin.setFixedWidth(92)
+        self.tts_seed_spin.setToolTip(seed_label.toolTip())
+        self.tts_seed_spin.valueChanged.connect(self._on_tts_seed_changed)
+        seed_row.addWidget(self.tts_seed_spin)
+        self.tts_seed_random_btn = QPushButton("🎲")
+        self.tts_seed_random_btn.setFixedSize(34, 32)
+        self.tts_seed_random_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tts_seed_random_btn.setToolTip(
+            tr("tts.seed.random_tooltip", "Встановити випадковий seed для тесту OmniVoice")
+        )
+        self.tts_seed_random_btn.clicked.connect(self._randomize_tts_seed)
+        seed_row.addWidget(self.tts_seed_random_btn)
+        header_layout = header.layout()
+        header_layout.insertWidget(header_layout.count() - 1, seed_controls)
+        lay.addWidget(header)
 
         # Верхній блок активного голосу + швидка перевірка
         active_card = QFrame()
@@ -10124,6 +10150,16 @@ class MainWindow(QMainWindow):
         voices = tts_manager.get_voices_for_engine(eng_id)
         v_id = voices[0]["id"] if voices else ""
         self._select_engine_and_voice(eng_id, v_id)
+
+    def _on_tts_seed_changed(self, seed: int) -> None:
+        config.set("omnivoice_design_seed", int(seed))
+
+    def _randomize_tts_seed(self) -> None:
+        current = int(self.tts_seed_spin.value())
+        seed = secrets.randbelow(999999) + 1
+        if seed == current:
+            seed = (seed % 999999) + 1
+        self.tts_seed_spin.setValue(seed)
 
     def _on_tts_page_voice_changed(self) -> None:
         v_id = self.tts_voice_combo.currentData()
