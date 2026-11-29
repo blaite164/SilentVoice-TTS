@@ -40,8 +40,7 @@ LLAMA_TTS_SERVER_EXE = LLAMA_TTS_DIR / "llama-server.exe"
 LLAMA_TTS_READY_MARKER = LLAMA_TTS_DIR / "ready.marker"
 
 LLAMA_TTS_ENGINE_IDS: Tuple[str, ...] = ("qwen3_tts", "zonos3_mini", "kokoro_82m", "soprano_1_1")
-# ZONOS3-Mini генерується з RTF > 1.0 (повільніше реального часу), тому живий стримінг спричиняє заїкання через спустошення буфера
-LLAMA_STREAMING_ENGINE_IDS: Tuple[str, ...] = ("qwen3_tts",)
+LLAMA_STREAMING_ENGINE_IDS: Tuple[str, ...] = ("qwen3_tts", "zonos3_mini")
 
 QWEN3_TTS_DIR = ENGINES_DIR / "qwen3_tts"
 

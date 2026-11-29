@@ -214,26 +214,19 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             with patch.object(llama_tts, "has_hardware_gpu", return_value=False):
                 self.assertEqual(llama_tts.resolve_soprano_device(), "cpu")
 
-    def test_zonos3_uses_buffered_synthesis_and_resolves_speaker(self) -> None:
+    def test_zonos3_stream_plan_resolves_speaker(self) -> None:
         with (
             patch.object(tts_manager, "is_engine_installed", side_effect=lambda eid: eid == "zonos3_mini"),
             patch.object(tts_manager, "_current_lang", return_value="en"),
+            patch("core.tts_manager.get_engine_dsp_settings", return_value={}),
         ):
             plan = tts_manager._resolve_qwen3_stream_plan(
                 "Hello world", engine_override="zonos3_mini", voice_override="zonos3_en_imogen"
             )
-            self.assertIsNone(plan)
-            with patch("core.llama_tts.synthesize_llama_tts", return_value=(np.zeros(4410, dtype=np.float32), 44100)) as mock_synth:
-                samples, sr = tts_manager._synthesize_dispatch("zonos3_mini", "zonos3_en_imogen", "Hello world", 1.0)
-        self.assertEqual(sr, 44100)
-        self.assertEqual(len(samples), 4410)
-        mock_synth.assert_called_once_with(
-            "zonos3_mini",
-            "Hello world",
-            lang="en",
-            voice="Imogen_en-British_F_1",
-            speed=1.0,
-        )
+        self.assertIsNotNone(plan)
+        assert plan is not None
+        self.assertEqual(plan["primary_id"], "zonos3_mini")
+        self.assertEqual(plan["speaker"], "Imogen_en-British_F_1")
 
     def test_engine_specs_contain_new_gguf_models_only(self) -> None:
         for eid in ("kokoro_82m", "soprano_1_1", "zonos3_mini"):

@@ -3399,7 +3399,7 @@ class TTSEngineManager(QObject):
             return None
         eng_entry = next((a for a in available if a["id"] == engine_id), available[0])
         primary_id = eng_entry["id"]
-        if primary_id not in ("qwen3_tts", "omnivoice"):
+        if primary_id not in ("qwen3_tts", "zonos3_mini", "omnivoice"):
             return None
         if primary_id == "omnivoice":
             from core.omnivoice_tts import normalize_omnivoice_mode
@@ -3546,6 +3546,7 @@ class TTSEngineManager(QObject):
                 send_primary=send_primary,
                 vban_stream_override=vban_stream_override,
                 extra_gain_pct=extra_gain_pct,
+                adaptive_prebuffer=True,
                 on_first_chunk=_on_first_chunk,
                 on_generation_done=_on_generation_done,
             )

@@ -864,6 +864,104 @@ class PersistentStreamTests(unittest.TestCase):
             pump_thread.join(timeout=1.0)
             router.shutdown()
 
+    def test_play_stream_adaptive_prebuffer_fast_vs_slow_rtf(self) -> None:
+        import threading
+
+        streams: list[_FakeOutputStream] = []
+
+        def _make_stream(**kw):
+            st = _FakeOutputStream(**kw)
+            streams.append(st)
+            return st
+
+        router = DualAudioRouter()
+        overrides = {
+            "primary_output_device": "__off__",
+            "secondary_output_device": "Headphones",
+            "secondary_enabled": True,
+            "secondary_volume": 100,
+            "vban_enabled": False,
+        }
+        fake_devices = [{"index": 7, "name": "Headphones", "hostapi": "MME", "default_samplerate": 24000}]
+        stop_pump = threading.Event()
+
+        def _pump():
+            while not stop_pump.is_set():
+                if streams and streams[-1].active:
+                    streams[-1].pull(480)
+                time.sleep(0.005)
+
+        pump_thread = threading.Thread(target=_pump, daemon=True)
+        pump_thread.start()
+        try:
+            with (
+                patch.object(config, "get", side_effect=lambda k, d=None: overrides.get(k, d)),
+                patch.object(audio_router_mod, "get_output_devices", return_value=fake_devices),
+                patch.object(audio_router_mod.sd, "query_devices", return_value={"default_samplerate": 24000, "max_output_channels": 2}),
+                patch.object(audio_router_mod.sd, "OutputStream", side_effect=_make_stream),
+            ):
+                # 1) Fast GPU (RTF < 0.90): prebuffers >= 0.50s then starts streaming BEFORE tail chunk yields
+                tail_gate = threading.Event()
+                first_started_before_tail: list[bool] = []
+                c_head = np.full(2400, 0.2, dtype=np.float32)   # 0.10s
+                c_mid = np.full(12000, 0.2, dtype=np.float32)   # 0.50s (total 0.60s)
+                c_tail = np.full(4800, 0.2, dtype=np.float32)   # 0.20s
+
+                def _fast_gen():
+                    yield c_head, 24000
+                    yield c_mid, 24000
+                    tail_gate.wait(timeout=2.0)
+                    yield c_tail, 24000
+
+                def _on_first_fast(samples, sr, lat_ms):
+                    first_started_before_tail.append(not tail_gate.is_set())
+                    self.assertEqual(len(samples), 14400)
+                    tail_gate.set()
+
+                full_fast, sr_fast = router.play_stream(
+                    _fast_gen(),
+                    monitor_only=True,
+                    adaptive_prebuffer=True,
+                    on_first_chunk=_on_first_fast,
+                )
+                self.assertEqual(first_started_before_tail, [True])
+                self.assertEqual(sr_fast, 24000)
+                self.assertEqual(len(full_fast), 19200)
+
+                # 2) Slow GPU (RTF > 0.90): waits and buffers all chunks cleanly before playback begins
+                clock = {"t": 10.0}
+                slow_first_sizes: list[int] = []
+                c_s0 = np.full(2400, 0.2, dtype=np.float32)   # 0.10s
+                c_s1 = np.full(12000, 0.2, dtype=np.float32)  # 0.50s
+                c_s2 = np.full(7200, 0.2, dtype=np.float32)   # 0.30s
+
+                def _slow_gen():
+                    yield c_s0, 24000
+                    clock["t"] += 0.80  # 0.80s to produce 0.50s audio -> RTF 1.60 > 0.90
+                    yield c_s1, 24000
+                    clock["t"] += 0.50  # still RTF 1.625 > 0.90
+                    yield c_s2, 24000
+
+                real_mono = time.monotonic
+
+                def _fake_mono():
+                    return clock["t"] + (real_mono() * 0.0)
+
+                with patch.object(audio_router_mod.time, "monotonic", side_effect=_fake_mono):
+                    full_slow, sr_slow = router.play_stream(
+                        _slow_gen(),
+                        monitor_only=True,
+                        adaptive_prebuffer=True,
+                        on_first_chunk=lambda samples, sr, _lat: slow_first_sizes.append(len(samples)),
+                    )
+                self.assertEqual(sr_slow, 24000)
+                self.assertEqual(len(full_slow), 21600)
+                self.assertEqual(slow_first_sizes, [21600])
+        finally:
+            stop_pump.set()
+            pump_thread.join(timeout=1.0)
+            router.shutdown()
+
     def test_empty_primary_defaults_to_cable_input_or_off_never_windows_default(self) -> None:
         with_cable = [
             {"index": 6, "name": "CABLE Input (VB-Audio Virtual Cable)", "hostapi": "MME", "default_samplerate": 44100},

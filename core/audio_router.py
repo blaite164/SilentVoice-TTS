@@ -1484,6 +1484,9 @@ class DualAudioRouter:
     """
 
     _IDLE_STREAM_TIMEOUT = 15.0
+    _STREAM_MIN_PREBUFFER_SEC = 0.50
+    _STREAM_MIN_MEASURE_SEC = 0.45
+    _STREAM_MAX_LIVE_RTF = 0.90
 
     def __init__(self) -> None:
         self._stop_event = threading.Event()
@@ -2077,6 +2080,48 @@ class DualAudioRouter:
         print(f"[AudioRouter] Не вдалося відкрити аудіопристрій (index={device_idx})")
         return None
 
+    def _collect_adaptive_prebuffer(
+        self,
+        it: Iterator[Tuple[np.ndarray, int]],
+        first_chunk: np.ndarray,
+        stream_sr: int,
+        first_ready_t: float,
+        generation: Optional[int],
+    ) -> Tuple[np.ndarray, bool]:
+        """
+        Накопичує стартовий буфер і перевіряє реальний темп генерації (RTF після 1-го чанка).
+        - На швидкому ПК (RTF <= 0.90 після буфера >= 0.50 с) одразу запускає живий стримінг.
+        - На слабшому ПК (RTF > 0.90) дозбирує чанки до кінця генерації, щоб відтворити фразу плавно без заїкань.
+        """
+        prebuf: List[np.ndarray] = [first_chunk]
+        total_dur = len(first_chunk) / float(stream_sr)
+        post_first_dur = 0.0
+        while not self._should_stop():
+            if generation is not None and generation != self._generation:
+                return np.zeros(0, dtype=np.float32), False
+            try:
+                raw_chunk, chunk_sr = next(it)
+            except StopIteration:
+                combined = prebuf[0] if len(prebuf) == 1 else np.concatenate(prebuf, axis=0)
+                return combined, True
+            if raw_chunk is None or len(raw_chunk) == 0:
+                continue
+            arr = np.asarray(raw_chunk, dtype=np.float32)
+            csr = max(1, int(chunk_sr))
+            prebuf.append(arr)
+            dur_s = len(arr) / float(csr)
+            total_dur += dur_s
+            post_first_dur += dur_s
+            post_first_dt = max(0.0, time.monotonic() - first_ready_t)
+            if (
+                total_dur >= self._STREAM_MIN_PREBUFFER_SEC
+                and post_first_dur >= self._STREAM_MIN_MEASURE_SEC
+                and (post_first_dt / max(1e-6, post_first_dur)) <= self._STREAM_MAX_LIVE_RTF
+            ):
+                combined = prebuf[0] if len(prebuf) == 1 else np.concatenate(prebuf, axis=0)
+                return combined, False
+        return np.zeros(0, dtype=np.float32), False
+
     def play_stream(
         self,
         chunk_iter: Iterable[Tuple[np.ndarray, int]],
@@ -2086,12 +2131,14 @@ class DualAudioRouter:
         send_primary: bool = True,
         vban_stream_override: Optional[str] = None,
         extra_gain_pct: int = 100,
+        adaptive_prebuffer: bool = False,
         on_first_chunk: Optional[Callable[[np.ndarray, int, float], None]] = None,
         on_generation_done: Optional[Callable[[np.ndarray, int], None]] = None,
     ) -> Tuple[np.ndarray, int]:
         """
-        Потокове відтворення аудіо по мірі надходження PCM-чанків (наприклад, зі стримінгу Qwen3-TTS).
-        Починає грати одразу після приходу першого чанка, без очікування кінця генерації.
+        Потокове відтворення аудіо по мірі надходження PCM-чанків (наприклад, зі стримінгу Qwen3-TTS / ZONOS3-Mini).
+        При adaptive_prebuffer=True автоматично перевіряє, чи встигає генерація за реальним часом (RTF <= 0.90),
+        щоб на швидкому ПК грати одразу, а на слабшому буферизувати без заїкань.
         Повертає повний склеєний масив (samples, sr) для кешування.
         """
         if generation is not None and generation != self._generation:
@@ -2124,6 +2171,8 @@ class DualAudioRouter:
                     pass
             return np.zeros(0, dtype=np.float32), stream_sr
 
+        first_ready_t = time.monotonic()
+
         if generation is not None and generation != self._generation:
             close_fn = getattr(it, "close", None)
             if callable(close_fn):
@@ -2134,7 +2183,6 @@ class DualAudioRouter:
             return np.zeros(0, dtype=np.float32), stream_sr
 
         gain_pct = max(0, min(200, int(extra_gain_pct)))
-        collected_chunks: List[np.ndarray] = [first_samples]
         producer_error: List[Optional[BaseException]] = [None]
         producer_done = threading.Event()
         producer_stop = threading.Event()
@@ -2163,6 +2211,14 @@ class DualAudioRouter:
             vban_thread: Optional[threading.Thread] = None
 
             try:
+                if adaptive_prebuffer:
+                    first_samples, _ = self._collect_adaptive_prebuffer(
+                        it, first_samples, stream_sr, first_ready_t, generation
+                    )
+                    if len(first_samples) == 0 or self._should_stop():
+                        return np.zeros(0, dtype=np.float32), stream_sr
+
+                collected_chunks: List[np.ndarray] = [first_samples]
                 primary_name = str(config.get("primary_output_device", "")).strip()
                 primary_off = primary_name == "__off__"
                 primary_vol = int(config.get("primary_volume", 100))
@@ -2366,6 +2422,12 @@ class DualAudioRouter:
                 return full_audio, stream_sr
             finally:
                 producer_stop.set()
+                close_fn = getattr(it, "close", None)
+                if callable(close_fn):
+                    try:
+                        close_fn()
+                    except Exception:
+                        pass
                 for h in local_handles:
                     h.finish()
                 self._play_lock_owner = None
