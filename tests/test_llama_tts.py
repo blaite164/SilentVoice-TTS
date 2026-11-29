@@ -130,6 +130,7 @@ class LlamaTtsTests(unittest.TestCase):
             patch.object(tts_manager, "_current_lang", return_value="en"),
             patch.object(llama_tts, "is_qwen3_tts_installed", return_value=True),
             patch.object(tts_manager, "is_engine_installed", side_effect=lambda eid: eid == "qwen3_tts"),
+            patch("core.tts_manager.get_engine_dsp_settings", return_value={}),
         ):
             avail = tts_manager.get_available_active_engines()
             avail_ids = [a["id"] for a in avail]
@@ -315,6 +316,7 @@ class LlamaTtsTests(unittest.TestCase):
         tts_manager._running = True
         with (
             patch("core.llama_tts.synthesize_qwen3_tts_stream", return_value=iter([(c1, 24000), (c2, 24000)])),
+            patch("core.tts_manager.apply_engine_dsp", side_effect=lambda s, sr, *a, **kw: (s, sr)),
             patch("core.tts_manager.audio_router.play_stream", side_effect=_fake_play_stream),
             patch("core.tts_manager.obs_server.broadcast_speech"),
             patch.object(tts_manager, "_cache_store", side_effect=lambda *a: stored.append(a)),

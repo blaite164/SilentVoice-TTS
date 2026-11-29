@@ -1442,6 +1442,7 @@
   "rc.card.badge_active": "🟢 {n} active",
   "rc.card.badge_none": "⚪ None active",
   "rc.omnivoice.enable": "OmniVoice integration (built-in live reactions: laugh, sigh, wow…)",
+  "rc.omnivoice.need_engine_tip": "Available only when OmniVoice is selected as the main model",
   "rc.list.title": "Command list:",
   "rc.list.reset_btn": "↺ Defaults",
   "rc.list.reset_tip": "Restore default reaction commands",

@@ -1881,6 +1881,8 @@ class MainWindow(QMainWindow):
             btn.style().unpolish(btn)
             btn.style().polish(btn)
         self._update_sidebar_filters_visibility(index)
+        if index == 1 and hasattr(self, "history_list"):
+            self._refresh_history_list()
         # При переході на вкладку «Звук та Система» (index == 5) автоматично оновлюємо список
         # аудіопристроїв, щоб підключені вже після запуску навушники одразу відображалися у списку.
         if index == 5 and hasattr(self, "primary_dev_combo"):
@@ -9893,8 +9895,6 @@ class MainWindow(QMainWindow):
             obs_server.broadcast_style()
         except Exception:
             pass
-        # Відкладаємо перебудову на наступний тік циклу подій, щоб поточний сигнал QComboBox коректно завершився
-        QTimer.singleShot(0, lambda s=state: self._apply_ui_language_live(s))
         return True
 
     def _on_ui_lang_changed(self) -> None:
@@ -10789,6 +10789,7 @@ class MainWindow(QMainWindow):
         self.fallback_window.live_text_changed.connect(obs_server.broadcast_live_typing)
 
         tts_manager.speech_started.connect(self._on_speech_started)
+        tts_manager.history_updated.connect(self._refresh_history_list)
         from core.twitch_chat import twitch_chat
         tts_manager.phrase_spoken.connect(twitch_chat.send_message)
         self.twitch_chat_event_received.connect(self._on_twitch_chat_message)

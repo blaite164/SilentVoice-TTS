@@ -1442,6 +1442,7 @@
   "rc.card.badge_active": "🟢 {n} активных",
   "rc.card.badge_none": "⚪ Нет активных",
   "rc.omnivoice.enable": "Интеграция с OmniVoice (встроенные живые реакции: смех, вздох, вау…)",
+  "rc.omnivoice.need_engine_tip": "Доступно только когда основной моделью выбран OmniVoice",
   "rc.list.title": "Список команд:",
   "rc.list.reset_btn": "↺ Стандартные",
   "rc.list.reset_tip": "Восстановить стандартный набор реакций",

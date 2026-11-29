@@ -619,7 +619,7 @@ class ReactionCommandsCard(QFrame):
         self.omnivoice_chk = WrappingCheckBox(
             tr("rc.omnivoice.enable", "Інтеграція з OmniVoice (вбудовані живі реакції: сміх, зітхання, вау…)")
         )
-        self.omnivoice_chk.setChecked(bool(config.get("reaction_omnivoice_enabled", True)))
+        self._sync_omnivoice_checkbox_state()
         self.omnivoice_chk.toggled.connect(self._on_omnivoice_toggled)
         body_lay.addWidget(self.omnivoice_chk)
 
@@ -696,7 +696,31 @@ class ReactionCommandsCard(QFrame):
         config.set("reaction_picker_style", style)
         self.style_changed_preview.emit(style)
 
+    @staticmethod
+    def _is_omnivoice_active_engine() -> bool:
+        return str(config.get("active_engine", "") or "").strip() == "omnivoice"
+
+    def _sync_omnivoice_checkbox_state(self) -> bool:
+        is_ov_engine = self._is_omnivoice_active_engine()
+        ov_effective = is_ov_engine and bool(config.get("reaction_omnivoice_enabled", True))
+        self.omnivoice_chk.blockSignals(True)
+        self.omnivoice_chk.setEnabled(is_ov_engine)
+        self.omnivoice_chk.setChecked(ov_effective)
+        self.omnivoice_chk.blockSignals(False)
+        self.omnivoice_chk.setToolTip(
+            ""
+            if is_ov_engine
+            else tr(
+                "rc.omnivoice.need_engine_tip",
+                "Доступно лише коли головною моделлю обрано OmniVoice",
+            )
+        )
+        return ov_effective
+
     def _on_omnivoice_toggled(self, checked: bool) -> None:
+        if checked and not self._is_omnivoice_active_engine():
+            self._sync_omnivoice_checkbox_state()
+            return
         config.set("reaction_omnivoice_enabled", bool(checked))
         self.rebuild_list()
         self.commands_changed.emit()
@@ -761,7 +785,7 @@ class ReactionCommandsCard(QFrame):
             None,
             keyboard_hook=self._hook,
             existing_commands=existing,
-            omnivoice_enabled=self.omnivoice_chk.isChecked(),
+            omnivoice_enabled=self._is_omnivoice_active_engine() and self.omnivoice_chk.isChecked(),
             parent=self.window(),
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -802,7 +826,7 @@ class ReactionCommandsCard(QFrame):
             items[idx],
             keyboard_hook=self._hook,
             existing_commands=existing,
-            omnivoice_enabled=self.omnivoice_chk.isChecked(),
+            omnivoice_enabled=self._is_omnivoice_active_engine() and self.omnivoice_chk.isChecked(),
             parent=self.window(),
         )
         if dlg.exec() == QDialog.DialogCode.Accepted:
@@ -837,11 +861,8 @@ class ReactionCommandsCard(QFrame):
 
     def rebuild_list(self) -> None:
         items = self._get_items()
-        ov_enabled = bool(config.get("reaction_omnivoice_enabled", True))
+        ov_enabled = self._sync_omnivoice_checkbox_state()
         whisper_visible = is_omnivoice_whisper_command_visible(config.data)
-        self.omnivoice_chk.blockSignals(True)
-        self.omnivoice_chk.setChecked(ov_enabled)
-        self.omnivoice_chk.blockSignals(False)
 
         self.cmd_list.clear()
         active_count = 0

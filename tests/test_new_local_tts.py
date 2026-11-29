@@ -214,7 +214,7 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             with patch.object(llama_tts, "has_hardware_gpu", return_value=False):
                 self.assertEqual(llama_tts.resolve_soprano_device(), "cpu")
 
-    def test_zonos3_stream_plan_resolves_speaker(self) -> None:
+    def test_zonos3_uses_buffered_synthesis_and_resolves_speaker(self) -> None:
         with (
             patch.object(tts_manager, "is_engine_installed", side_effect=lambda eid: eid == "zonos3_mini"),
             patch.object(tts_manager, "_current_lang", return_value="en"),
@@ -222,10 +222,18 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             plan = tts_manager._resolve_qwen3_stream_plan(
                 "Hello world", engine_override="zonos3_mini", voice_override="zonos3_en_imogen"
             )
-        self.assertIsNotNone(plan)
-        assert plan is not None
-        self.assertEqual(plan["primary_id"], "zonos3_mini")
-        self.assertEqual(plan["speaker"], "Imogen_en-British_F_1")
+            self.assertIsNone(plan)
+            with patch("core.llama_tts.synthesize_llama_tts", return_value=(np.zeros(4410, dtype=np.float32), 44100)) as mock_synth:
+                samples, sr = tts_manager._synthesize_dispatch("zonos3_mini", "zonos3_en_imogen", "Hello world", 1.0)
+        self.assertEqual(sr, 44100)
+        self.assertEqual(len(samples), 4410)
+        mock_synth.assert_called_once_with(
+            "zonos3_mini",
+            "Hello world",
+            lang="en",
+            voice="Imogen_en-British_F_1",
+            speed=1.0,
+        )
 
     def test_engine_specs_contain_new_gguf_models_only(self) -> None:
         for eid in ("kokoro_82m", "soprano_1_1", "zonos3_mini"):
@@ -854,6 +862,51 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 self.assertEqual(saved_payload["main_window_height"], 0)
                 self.assertIn("main_window_x", saved_payload)
                 self.assertIn("main_window_y", saved_payload)
+            finally:
+                win.close()
+                win.deleteLater()
+
+    def test_main_window_history_updates_on_speak_and_page_switch(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ui.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+
+        recents: list[str] = ["Стартова фраза"]
+        base_get = config.get
+
+        def _fake_get(key, default=None):
+            if key == "recent_phrases":
+                return list(recents)
+            return base_get(key, default)
+
+        def _fake_add_recent(text: str):
+            clean = text.strip()
+            if clean in recents:
+                recents.remove(clean)
+            recents.insert(0, clean)
+            return list(recents)
+
+        with (
+            patch.object(config, "get", side_effect=_fake_get),
+            patch.object(config, "add_recent_phrase", side_effect=_fake_add_recent),
+            patch.object(tts_manager._queue, "put") as mock_put,
+        ):
+            win = MainWindow()
+            try:
+                self.assertEqual(win.history_list.count(), 1)
+
+                tts_manager.speak("Друга фраза з тесту")
+                app.processEvents()
+                mock_put.assert_called_once()
+                self.assertEqual(win.history_list.count(), 2)
+                self.assertEqual(win.history_list.item(0).data(0x0100), "Друга фраза з тесту")
+
+                recents.insert(0, "Оновлено ззовні")
+                win.switch_page(1)
+                self.assertEqual(win.history_list.count(), 3)
+                self.assertEqual(win.history_list.item(0).data(0x0100), "Оновлено ззовні")
             finally:
                 win.close()
                 win.deleteLater()

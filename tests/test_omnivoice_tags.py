@@ -1039,6 +1039,51 @@ class OverlayTagHintPaintTests(unittest.TestCase):
                     scroll.close()
                     scroll.deleteLater()
 
+    def test_omnivoice_checkbox_disabled_unless_omnivoice_is_main_engine(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from core.config import config
+        from ui.reaction_commands import ReactionCommandsCard
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        cur_cfg: dict = {
+            "app_language": "uk",
+            "active_engine": "qwen3_tts",
+            "reaction_omnivoice_enabled": True,
+            "reaction_commands": get_default_reaction_commands("uk"),
+            "reaction_whisper_seeded": True,
+        }
+        with (
+            patch.object(config, "_data", cur_cfg),
+            patch.object(config, "get", side_effect=lambda k, d=None: cur_cfg.get(k, d)),
+            patch.object(config, "set", side_effect=lambda k, v, auto_save=True: cur_cfg.__setitem__(k, v)),
+        ):
+            card = ReactionCommandsCard()
+            try:
+                self.assertFalse(card.omnivoice_chk.isEnabled())
+                self.assertFalse(card.omnivoice_chk.isChecked())
+                card._on_omnivoice_toggled(True)
+                self.assertFalse(card.omnivoice_chk.isEnabled())
+                self.assertFalse(card.omnivoice_chk.isChecked())
+
+                cur_cfg["active_engine"] = "omnivoice"
+                card.rebuild_list()
+                self.assertTrue(card.omnivoice_chk.isEnabled())
+                self.assertTrue(card.omnivoice_chk.isChecked())
+
+                card._on_omnivoice_toggled(False)
+                self.assertFalse(cur_cfg["reaction_omnivoice_enabled"])
+                self.assertTrue(card.omnivoice_chk.isEnabled())
+                self.assertFalse(card.omnivoice_chk.isChecked())
+
+                cur_cfg["active_engine"] = "piper"
+                card.rebuild_list()
+                self.assertFalse(card.omnivoice_chk.isEnabled())
+                self.assertFalse(card.omnivoice_chk.isChecked())
+            finally:
+                card.close()
+                card.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1770,6 +1770,7 @@ class TTSEngineManager(QObject):
     download_failed = Signal(str, str)               # (engine_id, error_text)
     download_cancelled = Signal(str)                 # (engine_id)
     model_status_changed = Signal(str, bool)         # (engine_id, is_installed)
+    history_updated = Signal()                       # Оновлено список недавніх фраз
 
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
@@ -2860,6 +2861,7 @@ class TTSEngineManager(QObject):
             self._last_spoken_mirror_twitch = bool(mirror_twitch)
         if save_history and clean:
             config.add_recent_phrase(clean)
+            self.history_updated.emit()
         payload = (
             f"__FILE__{resolved_audio}||{clean}" if resolved_audio else clean,
             False,
@@ -3397,7 +3399,7 @@ class TTSEngineManager(QObject):
             return None
         eng_entry = next((a for a in available if a["id"] == engine_id), available[0])
         primary_id = eng_entry["id"]
-        if primary_id not in ("qwen3_tts", "zonos3_mini", "omnivoice"):
+        if primary_id not in ("qwen3_tts", "omnivoice"):
             return None
         if primary_id == "omnivoice":
             from core.omnivoice_tts import normalize_omnivoice_mode

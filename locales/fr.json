@@ -1442,6 +1442,7 @@
   "rc.card.badge_active": "🟢 {n} actives",
   "rc.card.badge_none": "⚪ Aucune active",
   "rc.omnivoice.enable": "Intégration OmniVoice (réactions intégrées : rire, soupir, waouh…)",
+  "rc.omnivoice.need_engine_tip": "Disponible uniquement lorsque OmniVoice est sélectionné comme modèle principal",
   "rc.list.title": "Liste des commandes :",
   "rc.list.reset_btn": "↺ Par défaut",
   "rc.list.reset_tip": "Restaurer les réactions par défaut",
