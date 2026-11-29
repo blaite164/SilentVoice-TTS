@@ -703,6 +703,35 @@ class SecurityHardeningTests(unittest.TestCase):
 
 
 class WarmupAndDspOptimizationTests(unittest.TestCase):
+    def test_dsp_warmup_does_not_import_noisereduce_or_torch(self) -> None:
+        import builtins
+        from types import ModuleType
+
+        from core.tts_manager import TTSEngineManager
+
+        imported: list[str] = []
+        original_import = builtins.__import__
+
+        def _guarded_import(name, *args, **kwargs):
+            imported.append(name)
+            if name in ("scipy.ndimage", "scipy.signal"):
+                return ModuleType(name)
+            if name == "noisereduce" or name.startswith("torch"):
+                raise AssertionError(f"Heavy denoising dependency imported during warmup: {name}")
+            return original_import(name, *args, **kwargs)
+
+        with (
+            patch("builtins.__import__", side_effect=_guarded_import),
+            patch(
+                "core.tts_manager.get_engine_dsp_settings",
+                return_value={"denoise_enabled": True},
+            ),
+        ):
+            TTSEngineManager._prewarm_dsp_libs("test_engine", "test_voice")
+
+        self.assertNotIn("noisereduce", imported)
+        self.assertFalse(any(name.startswith("torch") for name in imported))
+
     def test_vectorized_noise_gate_attenuates_silence_and_preserves_speech(self) -> None:
         from core.tts_manager import _fx_noise_gate
 

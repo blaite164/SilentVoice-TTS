@@ -2037,8 +2037,6 @@ class TTSEngineManager(QObject):
         )
         if any_fx and ("scipy.signal" not in sys.modules or "scipy.ndimage" not in sys.modules):
             return True
-        if bool(dsp.get("denoise_enabled", False)) and "noisereduce" not in sys.modules:
-            return True
         return False
 
     @staticmethod
@@ -2056,8 +2054,8 @@ class TTSEngineManager(QObject):
                 if any_fx:
                     import scipy.ndimage  # noqa: F401
                     import scipy.signal  # noqa: F401
-                if bool(dsp.get("denoise_enabled", False)):
-                    import noisereduce  # noqa: F401
+                # noisereduce imports PyTorch on some installations. Keep that
+                # heavy dependency lazy until denoising is actually used.
         except Exception:
             pass
 
