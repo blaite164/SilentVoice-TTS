@@ -1991,7 +1991,7 @@ class MainWindow(QMainWindow):
     def _on_test_voice_clicked(self) -> None:
         txt = self.test_voice_input.text().strip() or self._get_default_test_phrase()
         txt = self.test_voice_reaction_controller.expand_for_submit(txt)
-        tts_manager.speak(txt)
+        tts_manager.speak(txt, save_history=False, skip_spellcheck=True)
 
     def _on_save_tts_audio_clicked(self) -> None:
         txt = self.test_voice_input.text().strip() if hasattr(self, "test_voice_input") else ""
