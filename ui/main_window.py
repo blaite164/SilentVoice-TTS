@@ -9889,33 +9889,6 @@ class MainWindow(QMainWindow):
             self,
             tr("transfer.import.done_title", "Settings imported"),
             tr("transfer.import.done_message", "The profile was saved. Restart SilentVoice to apply all imported settings, including voices, OBS, and keyboard shortcuts.\n\nRestart now?"),
-            answer = QMessageBox.warning(
-                self,
-                tr("transfer.api_keys.import_title", "Імпорт API-ключів"),
-                tr("transfer.api_keys.import_warning", "Файл містить API-ключі. Після імпорту програма зможе використовувати їх для запитів до відповідних сервісів. Продовжити лише якщо довіряєш цьому файлу?"),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                return
-
-        try:
-            applied = apply_settings_import(payload, categories, include_api_keys)
-        except Exception as exc:
-            QMessageBox.critical(self, tr("transfer.import.apply_error_title", "Could not apply settings"), str(exc))
-            return
-        if not applied:
-            QMessageBox.information(
-                self,
-                tr("transfer.import.title", "Import settings"),
-                tr("transfer.import.empty", "The file has no selected sections to import."),
-            )
-            return
-
-        answer = QMessageBox.information(
-            self,
-            tr("transfer.import.done_title", "Settings imported"),
-            tr("transfer.import.done_message", "The profile was saved. Restart SilentVoice to apply all imported settings, including voices, OBS, and keyboard shortcuts.\n\nRestart now?"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )

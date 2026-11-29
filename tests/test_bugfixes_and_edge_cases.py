@@ -656,28 +656,28 @@ class SecurityHardeningTests(unittest.TestCase):
                 return _FakeResp(
                     200,
                     json_data={
-                        "tag_name": "v1.1.0",
-                        "name": "SilentVoice 1.1.0",
+                        "tag_name": "v99.0.0",
+                        "name": "SilentVoice 99.0.0",
                         "body": "New features!",
-                        "html_url": "https://github.com/Blaite/SilentVoice/releases/tag/v1.1.0",
+                        "html_url": "https://github.com/Blaite/SilentVoice/releases/tag/v99.0.0",
                         "assets": [
                             {
-                                "name": "SilentVoice_Setup_1.1.0.exe",
-                                "browser_download_url": "https://github.com/Blaite/SilentVoice/releases/download/v1.1.0/SilentVoice_Setup_1.1.0.exe",
+                                "name": "SilentVoice_Setup_99.0.0.exe",
+                                "browser_download_url": "https://github.com/Blaite/SilentVoice/releases/download/v99.0.0/SilentVoice_Setup_99.0.0.exe",
                                 "size": len(fake_exe_bytes),
                                 "digest": f"sha256:{fake_sha256}",
                             }
                         ],
                     },
                 )
-            if "SilentVoice_Setup_1.1.0.exe" in url:
+            if "SilentVoice_Setup_99.0.0.exe" in url:
                 return _FakeResp(200, content_bytes=fake_exe_bytes)
             return _FakeResp(404)
 
         with patch("core.updater.requests.get", side_effect=_fake_get):
             rel, is_new = check_for_updates(custom_source="https://github.com/Blaite/SilentVoice")
             self.assertTrue(is_new)
-            self.assertEqual(rel.version, "1.1.0")
+            self.assertEqual(rel.version, "99.0.0")
             self.assertEqual(rel.sha256, fake_sha256)
             self.assertEqual(rel.source, "GitHub")
 
@@ -689,8 +689,8 @@ class SecurityHardeningTests(unittest.TestCase):
 
                     # Bad SHA-256 must raise RuntimeError and clean up .part file
                     bad_rel = UpdateReleaseInfo(
-                        version="1.1.0",
-                        tag_name="v1.1.0",
+                        version="99.0.0",
+                        tag_name="v99.0.0",
                         title="t",
                         notes="",
                         installer_url=rel.installer_url,
