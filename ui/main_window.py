@@ -9476,6 +9476,29 @@ class MainWindow(QMainWindow):
             "border-radius: 9px; padding: 8px 13px; font-size: 13.5px;"
         )
 
+        def _get_question_cursor() -> QCursor:
+            cached = getattr(self, "_question_mark_cursor", None)
+            if isinstance(cached, QCursor):
+                return cached
+            size = 44
+            pm = QPixmap(size, size)
+            pm.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pm)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+            q_font = QFont("Segoe UI", 28, QFont.Weight.Black)
+            q_path = QPainterPath()
+            q_path.addText(0.0, 0.0, q_font, "?")
+            br = q_path.boundingRect()
+            q_path.translate((size - br.width()) * 0.5 - br.left(), (size - br.height()) * 0.5 - br.top())
+            painter.setPen(QPen(QColor("#0B1020"), 4.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.setBrush(QColor("#FFFFFF"))
+            painter.drawPath(q_path)
+            painter.end()
+            cur = QCursor(pm, size // 2, size // 2)
+            self._question_mark_cursor = cur
+            return cur
+
         def _make_credit_pill(prefix: str, nick: str, href: str, slot_name: str) -> QLabel:
             lbl = QLabel(
                 f"{prefix}: "
@@ -9488,7 +9511,7 @@ class MainWindow(QMainWindow):
             lbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             lbl.linkHovered.connect(
                 lambda link, w=lbl: w.setCursor(
-                    Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor
+                    _get_question_cursor() if link else Qt.CursorShape.ArrowCursor
                 )
             )
             lbl.linkActivated.connect(lambda _href="", name=slot_name: getattr(self, name)())

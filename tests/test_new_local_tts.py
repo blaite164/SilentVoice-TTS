@@ -712,7 +712,8 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 self.assertIn(f'href="{href}"', lbl.text())
                 self.assertIn(nick, lbl.text())
                 lbl.linkHovered.emit(href)
-                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.BitmapCursor)
+                self.assertGreaterEqual(lbl.cursor().pixmap().width(), 40)
                 lbl.linkHovered.emit("")
                 self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
 
