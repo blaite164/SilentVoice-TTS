@@ -1174,6 +1174,105 @@ class OverlayTagHintPaintTests(unittest.TestCase):
                 win.close()
                 win.deleteLater()
 
+    def test_emoji_dock_shows_nine_without_arrows_and_eight_with_clickable_arrows_over_nine(self) -> None:
+        from PySide6.QtCore import QEvent, QPoint, Qt
+        from PySide6.QtGui import QImage, QMouseEvent
+        from PySide6.QtWidgets import QApplication
+        from core.omnivoice_tags import OmniVoiceTagSpec
+        from ui.overlay_window import OmniVoiceTagPickerPopup
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+
+        specs_9 = [
+            OmniVoiceTagSpec(
+                id=f"sp_{i}",
+                tag=f"[tag{i}]",
+                emoji="😀",
+                primary_cmds={"uk": f"t{i}", "en": f"t{i}"},
+                descriptions={"uk": f"d{i}", "en": f"d{i}"},
+                aliases=(f"t{i}",),
+            )
+            for i in range(9)
+        ]
+        specs_11 = specs_9 + [
+            OmniVoiceTagSpec(
+                id=f"sp_{i}",
+                tag=f"[tag{i}]",
+                emoji="😎",
+                primary_cmds={"uk": f"t{i}", "en": f"t{i}"},
+                descriptions={"uk": f"d{i}", "en": f"d{i}"},
+                aliases=(f"t{i}",),
+            )
+            for i in range(9, 11)
+        ]
+
+        picker = OmniVoiceTagPickerPopup()
+        try:
+            # 1) Up to 9 commands -> all 9 shown, no arrows
+            picker.sync_state(
+                style="emoji_dock",
+                matches=specs_9,
+                ui_lang="uk",
+                selected_idx=0,
+                anchor_top_center=QPoint(500, 600),
+                anchor_bottom_y=650,
+            )
+            self.assertEqual(len(picker._item_rects), 9)
+            self.assertTrue(picker._left_arrow_rect.isEmpty())
+            self.assertTrue(picker._right_arrow_rect.isEmpty())
+
+            # 2) > 9 commands -> 8 shown + clickable left & right arrows
+            picker.sync_state(
+                style="emoji_dock",
+                matches=specs_11,
+                ui_lang="uk",
+                selected_idx=0,
+                anchor_top_center=QPoint(500, 600),
+                anchor_bottom_y=650,
+            )
+            self.assertEqual(len(picker._item_rects), 8)
+            self.assertFalse(picker._left_arrow_rect.isEmpty())
+            self.assertFalse(picker._right_arrow_rect.isEmpty())
+            self.assertEqual(picker._scroll_offset, 0)
+
+            right_pt = picker._right_arrow_rect.center()
+            app.sendEvent(
+                picker,
+                QMouseEvent(
+                    QEvent.Type.MouseButtonPress,
+                    right_pt,
+                    right_pt,
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                ),
+            )
+            self.assertEqual(picker._scroll_offset, 1)
+            self.assertEqual([idx for idx, _ in picker._item_rects], list(range(1, 9)))
+
+            left_pt = picker._left_arrow_rect.center()
+            app.sendEvent(
+                picker,
+                QMouseEvent(
+                    QEvent.Type.MouseButtonPress,
+                    left_pt,
+                    left_pt,
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                ),
+            )
+            self.assertEqual(picker._scroll_offset, 0)
+
+            pimg = QImage(picker.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            pimg.fill(0)
+            picker.render(pimg)
+        finally:
+            picker.hide_picker()
+            picker.close()
+            picker.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

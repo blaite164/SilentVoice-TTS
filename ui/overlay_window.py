@@ -226,8 +226,9 @@ class OmniVoiceTagPickerPopup(QWidget):
             w = max(210, 20 + cols * tile_w + max(0, cols - 1) * gap)
             h = hdr + 10 + rows * tile_h + max(0, rows - 1) * gap + 28
             return w, h
-        # emoji_dock — чисті смайлики (або `[команда]`) без фонів
-        vis_indices = self._visible_indices() or list(range(min(8, n)))
+        # emoji_dock — чисті смайлики (або `[команда]`) без фонів; до 9 без стрілок, при >9 показуємо 8 зі стрілками ‹ ›
+        vis_cap = self._dock_visible_capacity(n)
+        vis_indices = self._visible_indices() or list(range(min(vis_cap, n)))
         font_family = str(config.get("overlay_font_family", "Segoe UI") or "Segoe UI")
         fm_txt = QFontMetrics(QFont(font_family, 11, QFont.Weight.Bold))
         total_slots = 0
@@ -238,8 +239,13 @@ class OmniVoiceTagPickerPopup(QWidget):
             else:
                 lbl = get_spec_display_label(spec, self._ui_lang)
                 total_slots += max(44, int(fm_txt.horizontalAdvance(lbl)) + 16)
-        w = max(150, 32 + total_slots + 12)
+        arrow_pad = 56 if n > 9 else 0
+        w = max(150, 32 + total_slots + arrow_pad + 12)
         return w, hdr + 66
+
+    def _dock_visible_capacity(self, total: Optional[int] = None) -> int:
+        n = len(self._matches) if total is None else int(total)
+        return 8 if n > 9 else 9
 
     def _ensure_selected_visible(self) -> None:
         n = len(self._matches)
@@ -249,12 +255,13 @@ class OmniVoiceTagPickerPopup(QWidget):
             return
         self._selected_idx %= n
         if self._style == "emoji_dock":
-            max_off = max(0, n - 8)
+            vis_cap = self._dock_visible_capacity(n)
+            max_off = max(0, n - vis_cap)
             self._scroll_offset = max(0, min(max_off, self._scroll_offset))
             if self._selected_idx < self._scroll_offset:
                 self._scroll_offset = self._selected_idx
-            elif self._selected_idx >= self._scroll_offset + 8:
-                self._scroll_offset = self._selected_idx - 7
+            elif self._selected_idx >= self._scroll_offset + vis_cap:
+                self._scroll_offset = self._selected_idx - vis_cap + 1
             return
         if self._style == "emoji_grid":
             if n <= 8:
@@ -289,8 +296,9 @@ class OmniVoiceTagPickerPopup(QWidget):
         if n <= 0:
             return []
         if self._style == "emoji_dock":
-            start = max(0, min(max(0, n - 8), self._scroll_offset))
-            return list(range(start, min(n, start + 8)))
+            vis_cap = self._dock_visible_capacity(n)
+            start = max(0, min(max(0, n - vis_cap), self._scroll_offset))
+            return list(range(start, min(n, start + vis_cap)))
         if self._style == "emoji_grid":
             start = self._scroll_offset * 4
             return list(range(start, min(n, start + 8)))
@@ -356,11 +364,19 @@ class OmniVoiceTagPickerPopup(QWidget):
                 lbl = get_spec_display_label(spec, self._ui_lang)
                 base_w = max(44.0, float(fm_txt.horizontalAdvance(lbl)) + 14.0)
                 widths.append(base_w + (8.0 if is_act else 0.0))
-        total_slots_w = sum(widths)
+        has_arrows = n > 9
+        arrow_w = 24.0
+        arrow_gap = 4.0
+        total_slots_w = sum(widths) + (2.0 * (arrow_w + arrow_gap) if has_arrows else 0.0)
         cur_x = (w - total_slots_w) / 2.0
+        if has_arrows:
+            self._left_arrow_rect = QRectF(cur_x, dock_y, arrow_w, dock_h)
+            cur_x += arrow_w + arrow_gap
         for idx, sw in zip(vis_indices, widths):
             self._item_rects.append((idx, QRectF(cur_x, dock_y, sw, dock_h)))
             cur_x += sw
+        if has_arrows:
+            self._right_arrow_rect = QRectF(cur_x + arrow_gap, dock_y, arrow_w, dock_h)
 
     def sync_state(
         self,
@@ -432,6 +448,34 @@ class OmniVoiceTagPickerPopup(QWidget):
             self.hide()
         self.visibility_hwnd_changed.emit(0)
 
+    def _sync_dock_width_after_scroll(self) -> None:
+        if self._style != "emoji_dock" or not self._matches:
+            return
+        new_w, new_h = self._compute_dimensions()
+        if new_w != self.width() or new_h != self.height():
+            center_x = self.x() + self.width() // 2
+            self.resize(new_w, new_h)
+            self.move(max(0, center_x - new_w // 2), self.y())
+
+    def _scroll_dock_window(self, step: int) -> None:
+        n = len(self._matches)
+        vis_cap = self._dock_visible_capacity(n)
+        max_off = max(0, n - vis_cap)
+        if max_off <= 0:
+            return
+        new_off = max(0, min(max_off, self._scroll_offset + step))
+        if new_off == self._scroll_offset:
+            return
+        self._scroll_offset = new_off
+        if self._selected_idx < self._scroll_offset:
+            self._selected_idx = self._scroll_offset
+        elif self._selected_idx >= self._scroll_offset + vis_cap:
+            self._selected_idx = self._scroll_offset + vis_cap - 1
+        self._sync_dock_width_after_scroll()
+        self._rebuild_hit_rects()
+        self.selection_changed.emit(self._selected_idx)
+        self.update()
+
     def _step_scroll(self, step: int) -> None:
         n = len(self._matches)
         if n <= 1:
@@ -439,6 +483,7 @@ class OmniVoiceTagPickerPopup(QWidget):
         if self._style == "emoji_dock":
             self._selected_idx = (self._selected_idx + step) % n
             self._ensure_selected_visible()
+            self._sync_dock_width_after_scroll()
         elif self._style == "emoji_grid":
             self._selected_idx = (self._selected_idx + step) % n
             self._ensure_selected_visible()
@@ -529,11 +574,11 @@ class OmniVoiceTagPickerPopup(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.position()
             if not self._left_arrow_rect.isEmpty() and self._left_arrow_rect.contains(pos):
-                self._step_scroll(-1)
+                self._scroll_dock_window(-1) if self._style == "emoji_dock" else self._step_scroll(-1)
                 event.accept()
                 return
             if not self._right_arrow_rect.isEmpty() and self._right_arrow_rect.contains(pos):
-                self._step_scroll(1)
+                self._scroll_dock_window(1) if self._style == "emoji_dock" else self._step_scroll(1)
                 event.accept()
                 return
             for idx, rect in self._item_rects:
@@ -752,13 +797,41 @@ class OmniVoiceTagPickerPopup(QWidget):
 
         dock_y = hdr + 22.0
         dock_h = 42.0
-        # Невидима 1/255 альфа-смуга під рядом смайликів, щоб hover/колесо/клік не переривалися у проміжках між іконками
+        # Невидима 1/255 альфа-смуга під рядом смайликів і стрілочками, щоб hover/колесо/клік не переривалися
         if self._item_rects:
-            hit_left = self._item_rects[0][1].left() - 6.0
-            hit_right = self._item_rects[-1][1].right() + 6.0
+            hit_left = (
+                self._left_arrow_rect.left()
+                if not self._left_arrow_rect.isEmpty()
+                else self._item_rects[0][1].left()
+            ) - 6.0
+            hit_right = (
+                self._right_arrow_rect.right()
+                if not self._right_arrow_rect.isEmpty()
+                else self._item_rects[-1][1].right()
+            ) + 6.0
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 1))
             painter.drawRoundedRect(QRectF(hit_left, dock_y, hit_right - hit_left, dock_h), 16.0, 16.0)
+
+        if not self._left_arrow_rect.isEmpty() and not self._right_arrow_rect.isEmpty():
+            arrow_font = QFont(font_family, 18, QFont.Weight.Bold)
+            fm_a = QFontMetrics(arrow_font)
+            can_left = self._scroll_offset > 0
+            can_right = (self._scroll_offset + len(self._item_rects)) < n
+            for side, ar, glyph, can_go in (
+                ("left", self._left_arrow_rect, "‹", can_left),
+                ("right", self._right_arrow_rect, "›", can_right),
+            ):
+                gw = float(fm_a.horizontalAdvance(glyph))
+                gx = ar.center().x() - gw / 2.0
+                gy = dock_y + (dock_h - float(fm_a.height())) / 2.0 + float(fm_a.ascent()) - 2.0
+                if not can_go:
+                    col = QColor(180, 190, 210, 95)
+                elif self._hover_arrow == side:
+                    col = QColor(255, 255, 255, 255)
+                else:
+                    col = QColor(226, 232, 240, 232)
+                self._draw_clean_outlined(painter, gx, gy, glyph, arrow_font, col, outline_r=1.35)
 
         emoji_norm = QFont(font_family, 15)
         emoji_sel = QFont(font_family, 20)
