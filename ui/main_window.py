@@ -4867,11 +4867,17 @@ class MainWindow(QMainWindow):
             self.keyboard_hook.update_from_config(config.data)
         if hasattr(self, "overlay") and self.overlay.isVisible():
             self.overlay.update()
+        if hasattr(self, "fallback_window"):
+            self.fallback_window.sync_reaction_button_visibility()
+            if self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
+                self.fallback_window._sync_tag_picker()
 
     def _on_reaction_style_preview(self, style: str) -> None:
         """Показує живий попередній перегляд обраного стилю підказки команд поверх екрана."""
         if hasattr(self, "overlay"):
             self.overlay.preview_tag_picker_style(style)
+        if hasattr(self, "fallback_window") and self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
+            self.fallback_window._sync_tag_picker()
 
     def _on_reaction_hotkey_triggered(self, tag: str) -> None:
         """Вставляє звукову команду за біндом у відкрите вікно вводу."""
@@ -7334,6 +7340,10 @@ class MainWindow(QMainWindow):
     def _refresh_reaction_commands_for_engine(self) -> None:
         if hasattr(self, "reaction_commands_card"):
             self.reaction_commands_card.rebuild_list()
+        if hasattr(self, "fallback_window"):
+            self.fallback_window.sync_reaction_button_visibility()
+            if self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
+                self.fallback_window._sync_tag_picker()
 
     def _record_config_hotkey(self, cfg_key: str, label_text: str) -> None:
         cur = str(config.get(cfg_key, ""))

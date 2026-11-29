@@ -13,7 +13,7 @@ import ctypes
 from ctypes import wintypes
 import math
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -47,8 +47,10 @@ from core.i18n import tr
 from core.omnivoice_tags import (
     OMNIVOICE_REACTION_TAGS,
     OmniVoiceTagSpec,
+    backspace_trailing_omnivoice_tag,
     build_active_reaction_specs,
     build_all_configured_reaction_specs,
+    complete_slash_command,
     extract_active_slash_query,
     format_tags_for_display,
     get_primary_cmd_name,
@@ -1972,6 +1974,7 @@ class _ExpandingInputEdit(QPlainTextEdit):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setTabChangesFocus(True)
+        self.on_key_press_intercept: Optional[Callable[[QKeyEvent], bool]] = None
 
     def text(self) -> str:
         return self.toPlainText()
@@ -1985,6 +1988,8 @@ class _ExpandingInputEdit(QPlainTextEdit):
         self.setTextCursor(cursor)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self.on_key_press_intercept is not None and self.on_key_press_intercept(event):
+            return
         if event.key() == Qt.Key.Key_Escape:
             win = self.window()
             if win is not None:
@@ -2039,6 +2044,15 @@ class FallbackInputWindow(QWidget):
         self._last_el_op: Optional[int] = None
         self._bg_paint_color = QColor(19, 21, 31, 199)
         self._border_paint_color = QColor(124, 92, 255, 135)
+        self._tag_selected_idx: int = 0
+        self._tag_navigated: bool = False
+        self._picker_manual_open: bool = False
+        self._tag_matches: list[OmniVoiceTagSpec] = []
+        self._suppress_picker_sync: bool = False
+
+        self._tag_picker = OmniVoiceTagPickerPopup()
+        self._tag_picker.tag_chosen.connect(self._on_tag_picker_chosen)
+        self._tag_picker.selection_changed.connect(self._on_tag_picker_selection_changed)
 
         self._size_save_timer = QTimer(self)
         self._size_save_timer.setSingleShot(True)
@@ -2073,6 +2087,12 @@ class FallbackInputWindow(QWidget):
             top_row.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
             return btn
 
+        self.reaction_btn = _make_top_btn(
+            "🎭",
+            "toolBtn",
+            tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ |)"),
+            self._on_reaction_btn_clicked,
+        )
         self.send_btn = _make_top_btn("🔊", "sendBtn", tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"), self._on_submit)
         self.repeat_btn = _make_top_btn("🔁", "toolBtn", tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"), self._on_repeat_clicked)
         self.stop_btn = _make_top_btn("🛑", "toolBtn", tr("overlay.stop_tooltip", "Миттєво зупинити поточну озвучку"), self._on_stop_clicked)
@@ -2082,8 +2102,10 @@ class FallbackInputWindow(QWidget):
 
         # Основна область: багаторядкове масштабоване поле вводу на всю ширину й висоту
         self.input_edit = _ExpandingInputEdit()
+        self.input_edit.on_key_press_intercept = self._handle_input_key_press
         self.input_edit.returnPressed.connect(self._on_submit)
-        self.input_edit.textChanged.connect(lambda: self.live_text_changed.emit(self.input_edit.text()))
+        self.input_edit.textChanged.connect(self._on_input_text_changed)
+        self.input_edit.cursorPositionChanged.connect(self._on_input_cursor_changed)
         lay.addWidget(self.input_edit, 1)
 
         root_lay = QVBoxLayout(self)
@@ -2151,6 +2173,7 @@ class FallbackInputWindow(QWidget):
         )
         self.apply_theme_from_config()
         self.sync_draggable_cursor()
+        self.sync_reaction_button_visibility()
         self.container.installEventFilter(self)
         self.top_lbl.installEventFilter(self)
 
@@ -2224,12 +2247,14 @@ class FallbackInputWindow(QWidget):
             self.input_edit.setGraphicsEffect(None)
         if el_op != self._last_el_op:
             self._last_el_op = el_op
-            for widget in (self.send_btn, self.repeat_btn, self.stop_btn, self.close_btn):
+            for widget in (self.reaction_btn, self.send_btn, self.repeat_btn, self.stop_btn, self.close_btn):
                 self._set_widget_opacity(widget, el_alpha)
         self._update_continuous_ui()
 
     def retranslate_ui(self) -> None:
         """Оновлює всі тексти і підказки інтерактивного вікна вводу при зміні мови інтерфейсу на льоту."""
+        self.reaction_btn.setText("🎭")
+        self.reaction_btn.setToolTip(tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ |)"))
         self.send_btn.setText("🔊")
         self.send_btn.setToolTip(tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"))
         self.repeat_btn.setText("🔁")
@@ -2275,6 +2300,225 @@ class FallbackInputWindow(QWidget):
         target_pos = QPoint(clamped_x, clamped_y)
         if self.pos() != target_pos:
             self.move(target_pos)
+        if self._tag_picker.isVisible():
+            self._sync_tag_picker()
+
+    def _picker_ui_lang(self) -> str:
+        return str(config.get("app_language") or config.get("ui_language") or "uk").strip().lower() or "uk"
+
+    def _active_reaction_specs(self) -> list[OmniVoiceTagSpec]:
+        return build_active_reaction_specs(config.data, ui_lang=self._picker_ui_lang())
+
+    def sync_reaction_button_visibility(self) -> None:
+        if hasattr(self, "reaction_btn"):
+            self.reaction_btn.setVisible(bool(self._active_reaction_specs()))
+
+    def _text_before_cursor(self) -> Tuple[str, int, str]:
+        cursor = self.input_edit.textCursor()
+        pos = int(cursor.position())
+        full_text = self.input_edit.toPlainText()
+        return full_text[:pos], pos, full_text[pos:]
+
+    def _close_tag_picker(self) -> None:
+        self._picker_manual_open = False
+        self._tag_matches = []
+        self._tag_selected_idx = 0
+        self._tag_navigated = False
+        self._tag_picker.hide_picker()
+
+    def _on_reaction_btn_clicked(self) -> None:
+        if self._tag_picker.isVisible() and self._picker_manual_open:
+            self._close_tag_picker()
+        else:
+            self._picker_manual_open = True
+            self._tag_selected_idx = 0
+            self._tag_navigated = False
+            self._sync_tag_picker()
+        self.input_edit.setFocus()
+
+    def _on_input_text_changed(self) -> None:
+        self.live_text_changed.emit(self.input_edit.text())
+        if self._suppress_picker_sync:
+            return
+        before, _pos, _after = self._text_before_cursor()
+        slash_state = extract_active_slash_query(before)
+        if slash_state is not None:
+            self._picker_manual_open = False
+        elif self._picker_manual_open:
+            self._close_tag_picker()
+            return
+        self._tag_selected_idx = 0
+        self._tag_navigated = False
+        self._sync_tag_picker()
+
+    def _on_input_cursor_changed(self) -> None:
+        if self._suppress_picker_sync:
+            return
+        if not self._picker_manual_open:
+            self._sync_tag_picker()
+
+    def _sync_tag_picker(self) -> None:
+        if not self.isVisible():
+            self._tag_picker.hide_picker()
+            return
+        specs = self._active_reaction_specs()
+        if not specs:
+            self._close_tag_picker()
+            return
+
+        ui_lang = self._picker_ui_lang()
+        before, _pos, _after = self._text_before_cursor()
+        slash_state = extract_active_slash_query(before)
+        if slash_state is not None:
+            query = slash_state[1]
+            self._picker_manual_open = False
+        elif self._picker_manual_open:
+            query = ""
+        else:
+            self._tag_matches = []
+            self._tag_picker.hide_picker()
+            return
+
+        matches = match_reaction_tags(query, ui_lang, specs=specs)
+        if not matches:
+            self._tag_matches = []
+            self._tag_picker.hide_picker()
+            return
+
+        self._tag_matches = list(matches)
+        self._tag_selected_idx %= len(self._tag_matches)
+        style_cfg = str(config.get("reaction_picker_style", "emoji_dock") or "emoji_dock").strip()
+        if style_cfg not in TAG_HINT_MODES:
+            style_cfg = "emoji_dock"
+
+        anchor_top = self.mapToGlobal(QPoint(self.width() // 2, 0))
+        anchor_bot = self.mapToGlobal(QPoint(self.width() // 2, self.height()))
+        self._tag_picker.sync_state(
+            style=style_cfg,
+            matches=self._tag_matches,
+            ui_lang=ui_lang,
+            selected_idx=self._tag_selected_idx,
+            anchor_top_center=anchor_top,
+            anchor_bottom_y=anchor_bot.y(),
+            toast_text="",
+        )
+
+    def _replace_range_with_tag(self, start_pos: int, end_pos: int, tag: str, after: str) -> None:
+        self._suppress_picker_sync = True
+        try:
+            cursor = self.input_edit.textCursor()
+            cursor.setPosition(start_pos)
+            cursor.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
+            if after.startswith(" "):
+                cursor.insertText(tag)
+                cursor.setPosition(cursor.position() + 1)
+            else:
+                cursor.insertText(f"{tag} ")
+            self.input_edit.setTextCursor(cursor)
+        finally:
+            self._suppress_picker_sync = False
+
+    def _replace_active_slash_with_selected(self, tag: str) -> None:
+        clean_tag = str(tag or "").strip()
+        if not clean_tag:
+            return
+        before, pos, after = self._text_before_cursor()
+        parsed = extract_active_slash_query(before)
+        if parsed is not None:
+            self._replace_range_with_tag(len(parsed[0]), pos, clean_tag, after)
+        else:
+            self._suppress_picker_sync = True
+            try:
+                self.insert_reaction_tag(clean_tag)
+            finally:
+                self._suppress_picker_sync = False
+
+    def _on_tag_picker_chosen(self, tag: str) -> None:
+        self._replace_active_slash_with_selected(tag)
+        self._close_tag_picker()
+        self.input_edit.setFocus()
+
+    def _on_tag_picker_selection_changed(self, idx: int) -> None:
+        self._tag_selected_idx = max(0, int(idx))
+        self._tag_navigated = True
+
+    def _handle_input_key_press(self, event: QKeyEvent) -> bool:
+        key = event.key()
+        mods = event.modifiers()
+        picker_visible = self._tag_picker.isVisible() and bool(self._tag_matches)
+
+        if key == Qt.Key.Key_Escape and self._tag_picker.isVisible():
+            self._close_tag_picker()
+            event.accept()
+            return True
+
+        if picker_visible and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            n = len(self._tag_matches)
+            style_cfg = str(config.get("reaction_picker_style", "emoji_dock") or "emoji_dock").strip()
+            before, _pos, _after = self._text_before_cursor()
+            slash_state = extract_active_slash_query(before)
+            bare_trigger = slash_state is not None and not slash_state[1]
+            horiz_style = style_cfg in ("emoji_dock", "emoji_grid")
+
+            if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
+                if n > 1:
+                    delta = -1 if key == Qt.Key.Key_Up else 1
+                    self._tag_selected_idx = (self._tag_selected_idx + delta) % n
+                    self._tag_navigated = True
+                    self._sync_tag_picker()
+                event.accept()
+                return True
+
+            if key in (Qt.Key.Key_Left, Qt.Key.Key_Right) and (self._picker_manual_open or bare_trigger or horiz_style):
+                if n > 1:
+                    delta = -1 if key == Qt.Key.Key_Left else 1
+                    self._tag_selected_idx = (self._tag_selected_idx + delta) % n
+                    self._tag_navigated = True
+                    self._sync_tag_picker()
+                event.accept()
+                return True
+
+            if key == Qt.Key.Key_Tab:
+                chosen_tag = self._tag_matches[self._tag_selected_idx % n].tag
+                self._replace_active_slash_with_selected(chosen_tag)
+                self._close_tag_picker()
+                event.accept()
+                return True
+
+            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and not (mods & Qt.KeyboardModifier.ShiftModifier):
+                if self._picker_manual_open or self._tag_navigated or bare_trigger:
+                    chosen_tag = self._tag_matches[self._tag_selected_idx % n].tag
+                    self._replace_active_slash_with_selected(chosen_tag)
+                    self._close_tag_picker()
+                    event.accept()
+                    return True
+
+        if key == Qt.Key.Key_Space and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            specs = self._active_reaction_specs()
+            if specs and not self._picker_manual_open:
+                before, pos, after = self._text_before_cursor()
+                exact = complete_slash_command(before, self._picker_ui_lang(), exact_only=True, specs=specs)
+                parsed = extract_active_slash_query(before)
+                if exact is not None and parsed is not None:
+                    tag_only = exact[len(parsed[0]):].strip()
+                    self._replace_range_with_tag(len(parsed[0]), pos, tag_only, after)
+                    self._close_tag_picker()
+                    event.accept()
+                    return True
+
+        if key == Qt.Key.Key_Backspace and not (mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)):
+            before, pos, _after = self._text_before_cursor()
+            trimmed = backspace_trailing_omnivoice_tag(before, specs=self._active_reaction_specs() or None)
+            if trimmed is not None:
+                cursor = self.input_edit.textCursor()
+                cursor.setPosition(len(trimmed))
+                cursor.setPosition(pos, QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
+                self.input_edit.setTextCursor(cursor)
+                event.accept()
+                return True
+
+        return False
 
     def open_and_focus(self, continuous: Optional[bool] = None) -> None:
         self._prev_hwnd = get_foreground_hwnd()
@@ -2288,6 +2532,7 @@ class FallbackInputWindow(QWidget):
             self.resize(w, h)
         self.apply_theme_from_config()
         self.sync_draggable_cursor()
+        self.sync_reaction_button_visibility()
         self.reposition_only()
 
         self.input_edit.clear()
@@ -2313,14 +2558,17 @@ class FallbackInputWindow(QWidget):
         self.activateWindow()
         self.input_edit.setFocus()
         QTimer.singleShot(25, lambda: (self.activateWindow(), self.input_edit.setFocus()))
+        self._sync_tag_picker()
         self.open_state_changed.emit(True)
 
     def update_capture_affinity(self) -> None:
         if self.isVisible():
             set_window_capture_excluded(int(self.winId()), bool(config.get("hide_from_capture", False)))
+        self._tag_picker.update_capture_affinity()
 
     def close_and_restore_focus(self, save_draft: bool = True) -> None:
         self._continuous_mode = False
+        self._close_tag_picker()
         if self._size_save_timer.isActive():
             self._size_save_timer.stop()
         self._persist_window_size()
@@ -2344,6 +2592,7 @@ class FallbackInputWindow(QWidget):
         text = self.input_edit.text().strip()
         is_cont = self._continuous_mode or bool(config.get("continuous_chat_mode", False))
         if is_cont:
+            self._close_tag_picker()
             self._saved_draft_text = ""
             self._saved_draft_expires_at = 0.0
             self.input_edit.clear()
@@ -2373,6 +2622,10 @@ class FallbackInputWindow(QWidget):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
+            if self._tag_picker.isVisible():
+                self._close_tag_picker()
+                event.accept()
+                return
             self.close_and_restore_focus()
             self.cancelled.emit()
             return
@@ -2457,6 +2710,22 @@ class FallbackInputWindow(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._size_save_timer.start()
+        if self._tag_picker.isVisible():
+            self._sync_tag_picker()
+
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        if self._tag_picker.isVisible():
+            self._sync_tag_picker()
+
+    def hideEvent(self, event) -> None:
+        self._close_tag_picker()
+        super().hideEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self._close_tag_picker()
+        self._tag_picker.close()
+        super().closeEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

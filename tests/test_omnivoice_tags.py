@@ -1084,6 +1084,96 @@ class OverlayTagHintPaintTests(unittest.TestCase):
                 card.close()
                 card.deleteLater()
 
+    def test_fallback_input_window_supports_slash_picker_and_reaction_button(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication
+        from core.config import config
+        from ui.overlay_window import FallbackInputWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        cur_cfg: dict = {
+            "app_language": "uk",
+            "active_engine": "omnivoice",
+            "reaction_omnivoice_enabled": True,
+            "reaction_picker_style": "menu_mini",
+            "reaction_commands": get_default_reaction_commands("uk"),
+            "reaction_whisper_seeded": True,
+            "overlay_input_width": 640,
+            "overlay_input_height": 110,
+            "save_draft_on_close": False,
+        }
+        with (
+            patch.object(config, "_data", cur_cfg),
+            patch.object(config, "get", side_effect=lambda k, d=None: cur_cfg.get(k, d)),
+            patch.object(config, "set", side_effect=lambda k, v, auto_save=True: cur_cfg.__setitem__(k, v)),
+        ):
+            win = FallbackInputWindow()
+            cancelled: list[bool] = []
+            win.cancelled.connect(lambda: cancelled.append(True))
+            try:
+                win.show()
+                win.sync_reaction_button_visibility()
+                self.assertFalse(win.reaction_btn.isHidden())
+
+                # 1) Typing `/` opens picker, `Tab` completes selected tag
+                win.input_edit.setText("Привіт /ха")
+                win.input_edit.end(False)
+                app.processEvents()
+                self.assertTrue(win._tag_picker.isVisible())
+                self.assertGreater(len(win._tag_matches), 0)
+
+                tab_ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier)
+                win.input_edit.keyPressEvent(tab_ev)
+                self.assertEqual(win.input_edit.text(), "Привіт [laughter] ")
+                self.assertFalse(win._tag_picker.isVisible())
+
+                # 2) Space after exact/unique command completes tag; Backspace deletes trailing `[tag]` atomically
+                win.input_edit.setText("\\зіт")
+                win.input_edit.end(False)
+                app.processEvents()
+                self.assertTrue(win._tag_picker.isVisible())
+                sp_ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier, " ")
+                win.input_edit.keyPressEvent(sp_ev)
+                self.assertEqual(win.input_edit.text(), "[sigh] ")
+
+                # Delete trailing space then atomic backspace of `[sigh]`
+                bs1 = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier)
+                win.input_edit.keyPressEvent(bs1)
+                self.assertEqual(win.input_edit.text(), "[sigh]")
+                bs2 = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier)
+                win.input_edit.keyPressEvent(bs2)
+                self.assertEqual(win.input_edit.text(), "")
+
+                # 3) Reaction button `🎭` opens manual picker; first Esc closes picker only; second Esc closes window
+                win.input_edit.setText("Тест")
+                win.input_edit.end(False)
+                win.reaction_btn.click()
+                self.assertTrue(win._tag_picker.isVisible())
+                self.assertTrue(win._picker_manual_open)
+
+                esc1 = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+                win.input_edit.keyPressEvent(esc1)
+                self.assertFalse(win._tag_picker.isVisible())
+                self.assertTrue(win.isVisible())
+                self.assertEqual(cancelled, [])
+
+                # Clicking an item inserts into text
+                win.reaction_btn.click()
+                self.assertTrue(win._tag_picker.isVisible())
+                win._tag_picker.tag_chosen.emit("[laughter]")
+                self.assertEqual(win.input_edit.text(), "Тест [laughter] ")
+                self.assertFalse(win._tag_picker.isVisible())
+
+                # No active reactions hides `🎭` button
+                cur_cfg["active_engine"] = "piper"
+                win.sync_reaction_button_visibility()
+                self.assertTrue(win.reaction_btn.isHidden())
+            finally:
+                win.close()
+                win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

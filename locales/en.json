@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Type text and press Enter...",
   "overlay.speak_btn": "🔊 Speak",
   "overlay.speak_tooltip": "Speak typed text (Enter)",
+  "overlay.reaction_btn_tooltip": "Sound commands & reactions (/ \\ |)",
   "overlay.type_here_hint": "✍️ Type your text... (you can drag this bar with your mouse)",
   "overlay.dialog_on": "💬 Dialog: ON",
   "overlay.dialog_on_title": "💬 Chat mode: type and press Enter as many times as you want (Esc — close)",

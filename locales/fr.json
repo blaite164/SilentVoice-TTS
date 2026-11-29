@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Saisissez votre texte et appuyez sur Entrée...",
   "overlay.speak_btn": "🔊 Parler",
   "overlay.speak_tooltip": "Prononcer le texte saisi (Entrée)",
+  "overlay.reaction_btn_tooltip": "Commandes audio et réactions (/ \\ |)",
   "overlay.type_here_hint": "✍️ Tapez votre texte... (vous pouvez déplacer cette barre avec la souris)",
   "overlay.dialog_on": "💬 Dialogue : ON",
   "overlay.dialog_on_title": "💬 Mode discussion : tapez et appuyez sur Entrée autant de fois que vous voulez (Échap — fermer)",

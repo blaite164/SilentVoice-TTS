@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Wpisz tekst i naciśnij Enter...",
   "overlay.speak_btn": "🔊 Powiedz",
   "overlay.speak_tooltip": "Odczytaj wpisany tekst (Enter)",
+  "overlay.reaction_btn_tooltip": "Komendy dźwiękowe i reakcje (/ \\ |)",
   "overlay.type_here_hint": "✍️ Wpisz tekst... (możesz przeciągnąć ten pasek myszką)",
   "overlay.dialog_on": "💬 Dialog: WŁ",
   "overlay.dialog_on_title": "💬 Tryb rozmowy: pisz i naciskaj Enter tyle razy, ile chcesz (Esc — zamknij)",

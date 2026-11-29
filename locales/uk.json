@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Напишіть текст і натисніть Enter...",
   "overlay.speak_btn": "🔊 Озвучити",
   "overlay.speak_tooltip": "Озвучити написаний текст (Enter)",
+  "overlay.reaction_btn_tooltip": "Звукові команди та реакції (/ \\ |)",
   "overlay.type_here_hint": "✍️ Пишіть текст... (плашку можна перетягувати мишкою)",
   "overlay.dialog_on": "💬 Діалог: УВІМК",
   "overlay.dialog_on_title": "💬 Режим спілкування: пишіть і тисніть Enter скільки завгодно разів (Esc — закрити)",

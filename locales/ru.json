@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Введите текст и нажмите Enter...",
   "overlay.speak_btn": "🔊 Озвучить",
   "overlay.speak_tooltip": "Озвучить введённый текст (Enter)",
+  "overlay.reaction_btn_tooltip": "Звуковые команды и реакции (/ \\ |)",
   "overlay.type_here_hint": "✍️ Печатайте текст... (эту панель можно перетаскивать мышкой)",
   "overlay.dialog_on": "💬 Диалог: ВКЛ",
   "overlay.dialog_on_title": "💬 Режим общения: пишите и нажимайте Enter сколько угодно раз (Esc — закрыть)",

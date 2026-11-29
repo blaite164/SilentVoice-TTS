@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Text eingeben und Enter drücken...",
   "overlay.speak_btn": "🔊 Sprechen",
   "overlay.speak_tooltip": "Eingegebenen Text vorlesen (Enter)",
+  "overlay.reaction_btn_tooltip": "Soundbefehle & Reaktionen (/ \\ |)",
   "overlay.type_here_hint": "✍️ Text eingeben... (Leiste mit der Maus verschiebbar)",
   "overlay.dialog_on": "💬 Dialog: EIN",
   "overlay.dialog_on_title": "💬 Chat-Modus: Beliebig oft tippen und Enter drücken (Esc — schließen)",

@@ -18,6 +18,7 @@
   "overlay.input_placeholder": "Escribe texto y pulsa Enter...",
   "overlay.speak_btn": "🔊 Hablar",
   "overlay.speak_tooltip": "Pronunciar el texto escrito (Enter)",
+  "overlay.reaction_btn_tooltip": "Comandos de sonido y reacciones (/ \\ |)",
   "overlay.type_here_hint": "✍️ Escribe tu texto... (puedes arrastrar esta barra con el ratón)",
   "overlay.dialog_on": "💬 Diálogo: SÍ",
   "overlay.dialog_on_title": "💬 Modo chat: escribe y pulsa Enter tantas veces como quieras (Esc — cerrar)",
