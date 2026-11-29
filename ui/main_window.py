@@ -168,7 +168,12 @@ from ui.dialogs import (
     toggle_collapsible_widget,
 )
 
-from ui.overlay_window import FallbackInputWindow, ScreenOverlayWindow, find_screen_for_rect
+from ui.overlay_window import (
+    FallbackInputWindow,
+    ReactionInputController,
+    ScreenOverlayWindow,
+    find_screen_for_rect,
+)
 
 CARD_ACTION_BTN_WIDTH = 110
 
@@ -1953,6 +1958,12 @@ class MainWindow(QMainWindow):
         self.test_voice_input = QLineEdit()
         self.test_voice_input.setPlaceholderText(tr("ui_119", "Напишіть сюди будь-яку фразу для перевірки вибраного голосу..."))
         self.test_voice_input.setText(self._get_default_test_phrase())
+        self.test_voice_reaction_controller = ReactionInputController(
+            self.test_voice_input,
+            anchor_widget=self.test_voice_input,
+            prefer_below=True,
+            hide_on_focus_out=True,
+        )
         self.test_voice_input.returnPressed.connect(self._on_test_voice_clicked)
         row2.addWidget(self.test_voice_input, 1)
 
@@ -1979,6 +1990,7 @@ class MainWindow(QMainWindow):
 
     def _on_test_voice_clicked(self) -> None:
         txt = self.test_voice_input.text().strip() or self._get_default_test_phrase()
+        txt = self.test_voice_reaction_controller.expand_for_submit(txt)
         tts_manager.speak(txt)
 
     def _on_save_tts_audio_clicked(self) -> None:
