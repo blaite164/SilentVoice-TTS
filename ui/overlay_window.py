@@ -2163,7 +2163,7 @@ class FallbackInputWindow(QWidget):
         self.reaction_btn = _make_top_btn(
             "🎭",
             "toolBtn",
-            tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ |)"),
+            tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ | • Tab — вставити)"),
             self._on_reaction_btn_clicked,
         )
         self.send_btn = _make_top_btn("🔊", "sendBtn", tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"), self._on_submit)
@@ -2327,7 +2327,7 @@ class FallbackInputWindow(QWidget):
     def retranslate_ui(self) -> None:
         """Оновлює всі тексти і підказки інтерактивного вікна вводу при зміні мови інтерфейсу на льоту."""
         self.reaction_btn.setText("🎭")
-        self.reaction_btn.setToolTip(tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ |)"))
+        self.reaction_btn.setToolTip(tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ | • Tab — вставити)"))
         self.send_btn.setText("🔊")
         self.send_btn.setToolTip(tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"))
         self.repeat_btn.setText("🔁")
