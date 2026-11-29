@@ -617,7 +617,7 @@ class ReactionCommandsCard(QFrame):
         body_lay.addLayout(ctrl_row)
 
         self.omnivoice_chk = WrappingCheckBox(
-            tr("rc.omnivoice.enable", "Інтеграція з OmniVoice (вбудовані живі реакції: сміх, зітхання, вау…)")
+            tr("rc.omnivoice.enable", "Інтеграція з OmniVoice (вбудовані живі реакції: сміх, зітхання, ва!…)")
         )
         self._sync_omnivoice_checkbox_state()
         self.omnivoice_chk.toggled.connect(self._on_omnivoice_toggled)

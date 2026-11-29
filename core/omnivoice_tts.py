@@ -400,12 +400,12 @@ def format_omnivoice_design_summary_localized() -> str:
 
 
 def get_active_omnivoice_seed() -> int:
-    raw = config.get("omnivoice_design_seed", 42)
+    raw = config.get("omnivoice_design_seed", 127144)
     try:
         val = int(raw)
     except (TypeError, ValueError):
-        return 42
-    return val if val >= 0 else 42
+        return 127144
+    return val if val >= 0 else 127144
 
 
 def get_omnivoice_cache_signature() -> str:
@@ -1141,6 +1141,50 @@ class _TrackableHTTPAdapter(HTTPAdapter):
         )
 
 
+def _trim_omnivoice_trailing_silence(
+    samples: np.ndarray,
+    sr: int,
+    *,
+    keep_tail_sec: float = 0.14,
+) -> np.ndarray:
+    """
+    Обрізає довгу хвостову тишу на виході OmniVoice, залишаючи 140 мс природного хвоста + 15 мс fade-out.
+    Не чіпає короткі фрагменти (< 0.35 с), тихі приголосні та шепіт.
+    """
+    if samples is None or sr <= 0:
+        return samples
+    arr = np.asarray(samples, dtype=np.float32)
+    if len(arr) <= int(sr * 0.35):
+        return arr
+
+    win = max(1, int(sr * 0.02))
+    n_frames = len(arr) // win
+    if n_frames <= 0:
+        return arr
+    trimmed = arr[: n_frames * win].reshape(n_frames, win)
+    frame_rms = np.sqrt(np.mean(trimmed * trimmed, axis=1))
+    peak = float(np.max(np.abs(arr)))
+    if peak < 1e-4:
+        return arr
+
+    thr = max(0.0022, min(0.012, peak * 0.025))
+    active = np.where(frame_rms >= thr)[0]
+    if len(active) == 0:
+        return arr
+
+    last_active_end = int(active[-1] + 1) * win
+    keep_n = int(sr * max(0.05, float(keep_tail_sec)))
+    cut_end = min(len(arr), last_active_end + keep_n)
+    if len(arr) - cut_end < int(sr * 0.22):
+        return arr
+
+    out = arr[:cut_end].copy()
+    fade_n = min(len(out), int(sr * 0.015))
+    if fade_n > 1:
+        out[-fade_n:] *= np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+    return out.astype(np.float32, copy=False)
+
+
 def _read_wav_bytes(wav_bytes: bytes) -> Tuple[np.ndarray, int]:
     data, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32", always_2d=False)
     arr = np.asarray(data, dtype=np.float32)
@@ -1600,6 +1644,7 @@ class _OmniVoiceServerManager:
             samples, sr = _read_wav_bytes(raw_bytes)
             if len(samples) > 0:
                 samples = np.clip(samples * OMNIVOICE_OUTPUT_GAIN, -0.95, 0.95).astype(np.float32, copy=False)
+                samples = _trim_omnivoice_trailing_silence(samples, sr)
             return samples, sr
         finally:
             self._req_local.active = False
@@ -2011,7 +2056,7 @@ def _build_recovery_attempts(
     orig_lang = str(params["lang_label"] or "None")
     orig_seed = params["seed"]
     orig_steps = int(params["steps"])
-    base_s = 42 if orig_seed is None else int(orig_seed)
+    base_s = 127144 if orig_seed is None else int(orig_seed)
     alt_seed_a = 7 if base_s != 7 else 13
     alt_seed_b = 17 if base_s not in (7, 17) else 29
     alt_lang = "None" if orig_lang != "None" else orig_lang

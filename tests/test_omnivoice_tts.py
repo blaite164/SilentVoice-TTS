@@ -945,6 +945,25 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(finished_msgs, ["Привет, меня зовут Дима"])
         self.assertEqual(obs_msgs, ["Привет, меня зовут Дима"])
 
+    def test_default_seed_and_trailing_silence_trim(self) -> None:
+        from core.config import DEFAULT_CONFIG
+        from core.omnivoice_tts import _trim_omnivoice_trailing_silence
+
+        self.assertEqual(DEFAULT_CONFIG["omnivoice_design_seed"], 127144)
+
+        sr = 24000
+        speech = (0.3 * np.sin(2.0 * np.pi * 220.0 * np.arange(int(sr * 0.6)) / sr)).astype(np.float32)
+        long_tail = np.zeros(int(sr * 2.5), dtype=np.float32)
+        trimmed = _trim_omnivoice_trailing_silence(np.concatenate([speech, long_tail]), sr)
+        # Має обрізати зайвий ~2.5с хвіст до ~0.6с мовлення + 0.14с природного хвоста
+        self.assertGreaterEqual(len(trimmed), int(sr * 0.65))
+        self.assertLess(len(trimmed), int(sr * 1.0))
+
+        # Короткий або без довгої тиші аудіокліп не ріжеться
+        short_clip = np.concatenate([speech, np.zeros(int(sr * 0.12), dtype=np.float32)])
+        untouched = _trim_omnivoice_trailing_silence(short_clip, sr)
+        self.assertEqual(len(untouched), len(short_clip))
+
 
 if __name__ == "__main__":
     unittest.main()

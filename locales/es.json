@@ -1446,7 +1446,7 @@
   "rc.card.help": "Escribe /, \\ o | al redactar, elige un comando con flechas o ratón y pulsa Tab para insertarlo rápido (o haz clic / escribe el nombre exacto + Espacio). Arrastra los comandos en la lista con el ratón para cambiar el orden en el selector.",
   "rc.card.badge_active": "🟢 {n} activos",
   "rc.card.badge_none": "⚪ Ninguno activo",
-  "rc.omnivoice.enable": "Integración con OmniVoice (reacciones integradas: risa, suspiro, guau…)",
+  "rc.omnivoice.enable": "Integración con OmniVoice (reacciones integradas: risa, suspiro, ¡ua!…)",
   "rc.omnivoice.need_engine_tip": "Disponible solo cuando OmniVoice está seleccionado como modelo principal",
   "rc.list.title": "Lista de comandos:",
   "rc.list.reset_btn": "↺ Predeterminados",

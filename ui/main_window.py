@@ -1545,10 +1545,17 @@ class MainWindow(QMainWindow):
         self.stop_sound_btn.clicked.connect(tts_manager.stop_current)
         ac_lay.addWidget(self.stop_sound_btn)
 
+        self.live_done_label = QLabel("")
+        self.live_done_label.setWordWrap(True)
+        self.live_done_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.live_done_label.setStyleSheet("color: #86EFAC; font-size: 10px; margin-top: 2px;")
+        self.live_done_label.setVisible(False)
+        ac_lay.addWidget(self.live_done_label)
+
         self.live_status_label = QLabel(tr("ui_113", "Система готова"))
         self.live_status_label.setWordWrap(True)
         self.live_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.live_status_label.setStyleSheet("color: #A5B4FC; font-size: 11px; margin-top: 2px;")
+        self.live_status_label.setStyleSheet("color: #A5B4FC; font-size: 11px; margin-top: 1px;")
         ac_lay.addWidget(self.live_status_label)
 
         sb_layout.addWidget(action_card)
@@ -1618,6 +1625,7 @@ class MainWindow(QMainWindow):
             self._sb_ac_title.setVisible(False)
             self._sb_ac_help_btn.setVisible(False)
             self.sidebar_hk_label.setVisible(False)
+            self.live_done_label.setVisible(False)
             self.live_status_label.setVisible(False)
             self.stop_sound_btn.setText(getattr(self.stop_sound_btn, "_icon_text", "⏹"))
             self.stop_sound_btn.setStyleSheet("padding: 5px 0px; font-size: 14px; border-radius: 8px;")
@@ -1650,6 +1658,7 @@ class MainWindow(QMainWindow):
             self._sb_ac_title.setVisible(not short_h)
             self._sb_ac_help_btn.setVisible(not short_h)
             self.sidebar_hk_label.setVisible(not short_h)
+            self.live_done_label.setVisible(bool(self.live_done_label.text().strip()))
             self.live_status_label.setVisible(True)
             self.stop_sound_btn.setText(getattr(self.stop_sound_btn, "_full_text", self.stop_sound_btn.text()))
             self.stop_sound_btn.setStyleSheet("padding: 7px 8px;")
@@ -1930,32 +1939,6 @@ class MainWindow(QMainWindow):
                 "<i>Найпростіший старт без налаштувань — безкоштовний Edge-TTS або локальний голос Piper / Silero.</i>",
             ),
         )
-        seed_controls = QWidget()
-        seed_row = QHBoxLayout(seed_controls)
-        seed_row.setContentsMargins(0, 0, 0, 0)
-        seed_row.setSpacing(5)
-        seed_label = QLabel(tr("tts.seed.label", "Seed:"))
-        seed_label.setToolTip(
-            tr("tts.seed.tooltip", "Seed для тестування OmniVoice. Зміна застосовується до наступного озвучення.")
-        )
-        seed_row.addWidget(seed_label)
-        self.tts_seed_spin = QSpinBox()
-        self.tts_seed_spin.setRange(0, 999999)
-        self.tts_seed_spin.setValue(int(config.get("omnivoice_design_seed", 42) or 0))
-        self.tts_seed_spin.setFixedWidth(92)
-        self.tts_seed_spin.setToolTip(seed_label.toolTip())
-        self.tts_seed_spin.valueChanged.connect(self._on_tts_seed_changed)
-        seed_row.addWidget(self.tts_seed_spin)
-        self.tts_seed_random_btn = QPushButton("🎲")
-        self.tts_seed_random_btn.setFixedSize(34, 32)
-        self.tts_seed_random_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.tts_seed_random_btn.setToolTip(
-            tr("tts.seed.random_tooltip", "Встановити випадковий seed для тесту OmniVoice")
-        )
-        self.tts_seed_random_btn.clicked.connect(self._randomize_tts_seed)
-        seed_row.addWidget(self.tts_seed_random_btn)
-        header_layout = header.layout()
-        header_layout.insertWidget(header_layout.count() - 1, seed_controls)
         lay.addWidget(header)
 
         # Верхній блок активного голосу + швидка перевірка
@@ -9906,6 +9889,33 @@ class MainWindow(QMainWindow):
             self,
             tr("transfer.import.done_title", "Settings imported"),
             tr("transfer.import.done_message", "The profile was saved. Restart SilentVoice to apply all imported settings, including voices, OBS, and keyboard shortcuts.\n\nRestart now?"),
+            answer = QMessageBox.warning(
+                self,
+                tr("transfer.api_keys.import_title", "Імпорт API-ключів"),
+                tr("transfer.api_keys.import_warning", "Файл містить API-ключі. Після імпорту програма зможе використовувати їх для запитів до відповідних сервісів. Продовжити лише якщо довіряєш цьому файлу?"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+
+        try:
+            applied = apply_settings_import(payload, categories, include_api_keys)
+        except Exception as exc:
+            QMessageBox.critical(self, tr("transfer.import.apply_error_title", "Could not apply settings"), str(exc))
+            return
+        if not applied:
+            QMessageBox.information(
+                self,
+                tr("transfer.import.title", "Import settings"),
+                tr("transfer.import.empty", "The file has no selected sections to import."),
+            )
+            return
+
+        answer = QMessageBox.information(
+            self,
+            tr("transfer.import.done_title", "Settings imported"),
+            tr("transfer.import.done_message", "The profile was saved. Restart SilentVoice to apply all imported settings, including voices, OBS, and keyboard shortcuts.\n\nRestart now?"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
@@ -9951,6 +9961,7 @@ class MainWindow(QMainWindow):
             "old_ready_status": tr("ui_113", "Система готова"),
             "old_disabled": tr("ui_442", "Вимкнено"),
             "test_text": self.test_voice_input.text() if hasattr(self, "test_voice_input") else "",
+            "live_done": self.live_done_label.text() if hasattr(self, "live_done_label") else "",
             "live_status": self.live_status_label.text() if hasattr(self, "live_status_label") else "",
             "obs_url": self.obs_url_edit.text() if hasattr(self, "obs_url_edit") else "",
             "page_idx": self.pages.currentIndex() if hasattr(self, "pages") else 0,
@@ -10016,6 +10027,11 @@ class MainWindow(QMainWindow):
             test_text = str(state.get("test_text", ""))
             if hasattr(self, "test_voice_input") and test_text and test_text not in self._all_default_test_phrases():
                 self.test_voice_input.setText(test_text)
+
+            live_done = str(state.get("live_done", "")).strip()
+            if hasattr(self, "live_done_label") and live_done:
+                self.live_done_label.setText(live_done)
+                self.live_done_label.setVisible(not getattr(self, "_sidebar_compact", False))
 
             live_status = str(state.get("live_status", ""))
             if hasattr(self, "live_status_label") and live_status and live_status != state.get("old_ready_status", ""):
@@ -10172,16 +10188,6 @@ class MainWindow(QMainWindow):
         voices = tts_manager.get_voices_for_engine(eng_id)
         v_id = voices[0]["id"] if voices else ""
         self._select_engine_and_voice(eng_id, v_id)
-
-    def _on_tts_seed_changed(self, seed: int) -> None:
-        config.set("omnivoice_design_seed", int(seed))
-
-    def _randomize_tts_seed(self) -> None:
-        current = int(self.tts_seed_spin.value())
-        seed = secrets.randbelow(999999) + 1
-        if seed == current:
-            seed = (seed % 999999) + 1
-        self.tts_seed_spin.setValue(seed)
 
     def _on_tts_page_voice_changed(self) -> None:
         v_id = self.tts_voice_combo.currentData()
@@ -10877,7 +10883,7 @@ class MainWindow(QMainWindow):
         twitch_chat.set_chat_message_callback(lambda msg: self.twitch_chat_event_received.emit(msg))
         self.twitch_moderation_received.connect(self._on_twitch_moderation)
         twitch_chat.set_moderation_callback(lambda ev, u, mid: self.twitch_moderation_received.emit(ev, u, mid))
-        tts_manager.status_changed.connect(lambda s: self.live_status_label.setText(s))
+        tts_manager.status_changed.connect(self._on_tts_status_changed)
         tts_manager.error_occurred.connect(self._on_tts_error)
         tts_manager.download_progress.connect(self._on_model_download_progress)
         tts_manager.download_failed.connect(self._on_model_download_failed)
@@ -10891,6 +10897,24 @@ class MainWindow(QMainWindow):
         obs_server.external_stop_requested.connect(tts_manager.stop_current)
         obs_server.external_repeat_requested.connect(tts_manager.repeat_last)
         obs_server.external_quick_phrase_requested.connect(self._on_external_quick_index)
+
+    def _on_tts_status_changed(self, s: str) -> None:
+        text = str(s or "").strip()
+        done_prefix = tr("tts.status.done_ms", "Готово ({ms} мс)", ms=0).split("(")[0].strip()
+        done_rec = tr("tts.status.done_rec", "Готово (із запису)")
+        done_plain = tr("tts.status.done", "Готово")
+        is_done_summary = (
+            (bool(done_prefix) and text.startswith(f"{done_prefix} ("))
+            or text == done_rec
+            or text == done_plain
+        )
+        if is_done_summary:
+            if hasattr(self, "live_done_label"):
+                self.live_done_label.setText(text)
+                self.live_done_label.setVisible(bool(text) and not getattr(self, "_sidebar_compact", False))
+            return
+        if hasattr(self, "live_status_label"):
+            self.live_status_label.setText(text)
 
     def _update_typing_sidebar_btn(self, active: bool) -> None:
         self._typing_btn_active = bool(active)

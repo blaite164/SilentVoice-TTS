@@ -102,24 +102,24 @@ OMNIVOICE_REACTION_TAGS: Tuple[OmniVoiceTagSpec, ...] = (
         omnivoice_tag="[surprise-wa]",
         emoji="😮",
         primary_cmds={
-            "uk": "вау",
-            "ru": "вау",
-            "en": "wow",
-            "de": "wow",
-            "es": "guau",
-            "fr": "waouh",
-            "pl": "wow",
+            "uk": "ва",
+            "ru": "ва",
+            "en": "wa",
+            "de": "wah",
+            "es": "ua",
+            "fr": "ouah",
+            "pl": "ła",
         },
         descriptions={
-            "uk": "Здивування «вау!»",
-            "ru": "Удивление «вау!»",
-            "en": "Surprised «whoa!»",
-            "de": "Überraschtes «Whoa!»",
-            "es": "Sorpresa «¡guau!»",
-            "fr": "Surprise « waouh ! »",
-            "pl": "Zaskoczenie «wow!»",
+            "uk": "Здивування «ва!»",
+            "ru": "Удивление «ва!»",
+            "en": "Surprised «wa!»",
+            "de": "Überraschtes «Wa!»",
+            "es": "Sorpresa «¡ua!»",
+            "fr": "Surprise « oua ! »",
+            "pl": "Zaskoczenie «ła!»",
         },
-        aliases=("вау", "ого", "wow", "wa", "waouh", "guau"),
+        aliases=("ва", "уа", "ого", "wa", "wah", "whoa", "ua", "ouah", "ła", "вау", "wow", "waouh", "guau"),
     ),
     OmniVoiceTagSpec(
         id="rc_surprise_oh",
@@ -311,13 +311,13 @@ _BUILTIN_LOCALIZED_ALIASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
         "pl": ("west", "ech"),
     },
     "rc_surprise_wa": {
-        "uk": ("вау", "ого"),
-        "ru": ("вау", "ого"),
-        "en": ("wow", "whoa"),
-        "de": ("wow", "oha"),
-        "es": ("guau", "wow"),
-        "fr": ("waouh", "wow"),
-        "pl": ("wow", "łał", "lal"),
+        "uk": ("ва", "уа", "ого"),
+        "ru": ("ва", "уа", "ого"),
+        "en": ("wa", "wah", "whoa"),
+        "de": ("wah", "wa", "oha"),
+        "es": ("ua", "uau"),
+        "fr": ("ouah", "wa"),
+        "pl": ("ła", "wa"),
     },
     "rc_surprise_oh": {
         "uk": ("ох", "оу", "ой"),
@@ -375,9 +375,21 @@ _BUILTIN_LOCALIZED_ALIASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
     },
 }
 
-# Старі первинні назви для плавної міграції наявних config.json при зміні мови
+# Старі первинні назви й описи для плавної міграції наявних config.json при зміні мови
 _LEGACY_PRIMARY_CMDS: Dict[str, Tuple[str, ...]] = {
     "rc_laughter": ("сміх", "смех", "laugh", "lach", "risa", "rire", "śmiech"),
+    "rc_surprise_wa": ("вау", "wow", "guau", "waouh"),
+}
+_LEGACY_DESCRIPTIONS: Dict[str, Tuple[str, ...]] = {
+    "rc_surprise_wa": (
+        "Здивування «вау!»",
+        "Удивление «вау!»",
+        "Surprised «whoa!»",
+        "Überraschtes «Whoa!»",
+        "Sorpresa «¡guau!»",
+        "Surprise « waouh ! »",
+        "Zaskoczenie «wow!»",
+    ),
 }
 
 # Усі 13 офіційних тегів із ServeurpersoCom/omnivoice.cpp/src/prompt-tts.h
@@ -564,7 +576,9 @@ def sync_default_reaction_commands_for_lang(
             known_cmds = {c.lower() for c in spec.primary_cmds.values()} | {
                 c.lower() for c in _LEGACY_PRIMARY_CMDS.get(cid, ())
             }
-            known_descs = {d.strip() for d in spec.descriptions.values()}
+            known_descs = {d.strip() for d in spec.descriptions.values()} | {
+                d.strip() for d in _LEGACY_DESCRIPTIONS.get(cid, ())
+            }
             known_all_aliases = {a.lower() for a in spec.aliases}
             for loc_vals in _BUILTIN_LOCALIZED_ALIASES.get(cid, {}).values():
                 known_all_aliases.update(a.lower() for a in loc_vals)
@@ -1046,10 +1060,16 @@ def expand_display_reaction_tokens(
         disp = get_spec_display_label(spec, ui_lang)
         if disp and disp != spec.tag:
             disp_to_tag[disp] = spec.tag
+            no_zwj = disp.replace("\u200d", "")
+            if no_zwj and no_zwj != disp:
+                disp_to_tag.setdefault(no_zwj, spec.tag)
     if overrides:
         for disp, canonical in overrides.items():
             if disp and canonical:
                 disp_to_tag[disp] = canonical
+                no_zwj = disp.replace("\u200d", "")
+                if no_zwj and no_zwj != disp:
+                    disp_to_tag.setdefault(no_zwj, canonical)
     if not disp_to_tag:
         return text
     pat = re.compile("|".join(re.escape(k) for k in sorted(disp_to_tag.keys(), key=len, reverse=True)))
@@ -1120,11 +1140,15 @@ def strip_whisper_tags(text: str) -> str:
     return cleaned
 
 
+_WHISPER_SENT_END_RE = re.compile(r'[.!?…]+["»)\]]*(?=\s+\S)')
+
+
 def split_omnivoice_whisper_segments(text: str) -> List[Tuple[str, bool]]:
     """
     Розбиває речення на послідовні сегменти `(segment_text, is_whisper)` за маркером `[whisper]`.
-    Кожна поява `[whisper]` перемикає режим шепоту (увімк ↔ вимк), дозволяючи шепотіти
-    окрему частину фрази або всю фразу з певного місця до кінця.
+    - Парні `[whisper] ... [whisper]` перемикають режим шепоту (увімк ↔ вимк).
+    - Одинарний (непарний) `[whisper]` автоматично завершується на кінці поточного речення (`.`, `!`, `?`, `…`),
+      щоб шепіт не поширювався на наступні речення.
     """
     raw = str(text or "").strip()
     if not raw:
@@ -1133,11 +1157,25 @@ def split_omnivoice_whisper_segments(text: str) -> List[Tuple[str, bool]]:
         return [(raw, False)]
 
     parts = _WHISPER_TAG_RE.split(raw)
+    total_markers = len(parts) - 1
     out: List[Tuple[str, bool]] = []
     in_whisper = False
     for idx, part in enumerate(parts):
         seg = re.sub(r"\s{2,}", " ", part).strip()
         if seg and re.search(r"[\w\[]", seg):
+            if in_whisper and total_markers % 2 == 1 and idx == total_markers:
+                m = _WHISPER_SENT_END_RE.search(seg)
+                if m is not None:
+                    whisp_head = seg[: m.end()].strip()
+                    norm_tail = seg[m.end() :].strip()
+                    if whisp_head:
+                        if out and out[-1][1] is True:
+                            out[-1] = (f"{out[-1][0]} {whisp_head}", True)
+                        else:
+                            out.append((whisp_head, True))
+                    if norm_tail and re.search(r"[\w\[]", norm_tail):
+                        out.append((norm_tail, False))
+                    continue
             if out and out[-1][1] == in_whisper:
                 out[-1] = (f"{out[-1][0]} {seg}", in_whisper)
             else:
@@ -1149,9 +1187,13 @@ def split_omnivoice_whisper_segments(text: str) -> List[Tuple[str, bool]]:
 
 def propagate_whisper_across_chunks(chunks: Sequence[str]) -> List[str]:
     """
-    Переносить активний стан `[whisper]` через межі речень після `split_into_sentences_punct`,
-    щоб наприклад `"Привіт! [whisper] Тихо. Тут ворог. [whisper] Пішли!"` озвучило пошепки обидва середні речення.
+    Переносить активний стан `[whisper]` через межі речень лише тоді, коли поставлено парний діапазон
+    (`[whisper] ... [whisper]`). Одинарний незакритий `[whisper]` обмежується своїм реченням.
     """
+    total_markers = sum(len(_WHISPER_TAG_RE.findall(str(ch or ""))) for ch in chunks)
+    if total_markers % 2 == 1:
+        return [str(ch or "").strip() for ch in chunks if str(ch or "").strip()]
+
     out: List[str] = []
     in_whisper = False
     for ch in chunks:

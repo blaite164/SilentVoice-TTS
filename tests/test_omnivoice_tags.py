@@ -315,7 +315,9 @@ class OmniVoiceTagsLogicTests(unittest.TestCase):
         self.assertEqual(build_default_whisper_command("fr")["command"], "chuchot")
         self.assertEqual(build_default_whisper_command("pl")["command"], "szept")
 
-        # Розбиття на сегменти шепоту (увімк до кінця / увімк+вимк посередині / перенесення через речення)
+        from core.tts_manager import split_into_sentences_punct
+
+        # Розбиття на сегменти шепоту (увімк без крапки / увімк+вимк / одинарний на межі речення / парний через речення)
         self.assertEqual(
             split_omnivoice_whisper_segments("Привіт [whisper] це секрет"),
             [("Привіт", False), ("це секрет", True)],
@@ -325,9 +327,35 @@ class OmniVoiceTagsLogicTests(unittest.TestCase):
             [("Привіт", False), ("тихо, там ворог", True), ("пішли!", False)],
         )
         self.assertEqual(
+            split_omnivoice_whisper_segments(
+                "[sigh] Теперь этот голос [laughter] будет говорить за меня. [whisper] Представляете? А как."
+            ),
+            [
+                ("[sigh] Теперь этот голос [laughter] будет говорить за меня.", False),
+                ("Представляете?", True),
+                ("А как.", False),
+            ],
+        )
+        self.assertEqual(
             propagate_whisper_across_chunks(["Привіт!", "[whisper] Тихо.", "Тут ворог.", "[whisper] Пішли!"]),
             ["Привіт!", "[whisper] Тихо.", "[whisper] Тут ворог.", "Пішли!"],
         )
+        self.assertEqual(
+            propagate_whisper_across_chunks(["Ок.", "[whisper] Представляете?", "А как."]),
+            ["Ок.", "[whisper] Представляете?", "А как."],
+        )
+        self.assertEqual(
+            split_into_sentences_punct(
+                "[sigh] Теперь этот голос [laughter] будет говорить за меня. [whisper] Представляете? А как."
+            ),
+            [
+                "[sigh] Теперь этот голос [laughter] будет говорить за меня.",
+                "[whisper] Представляете?",
+                "А как.",
+            ],
+        )
+        self.assertEqual(split_into_sentences_punct("Ок. [whisper] Да? Ні."), ["Ок.", "[whisper] Да?", "Ні."])
+        self.assertEqual(split_into_sentences_punct("Ок. Да? Ні."), ["Ок. Да? Ні."])
         self.assertEqual(strip_whisper_tags("Привіт [whisper] тихо"), "Привіт тихо")
         self.assertEqual(format_tags_for_display("Привіт [whisper] тихо"), "Привіт 🤫 тихо")
         self.assertEqual(backspace_trailing_omnivoice_tag("Привіт [whisper]"), "Привіт ")

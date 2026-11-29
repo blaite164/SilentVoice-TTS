@@ -1446,7 +1446,7 @@
   "rc.card.help": "Wpisz /, \\ lub | podczas pisania, wybierz komendę strzałkami lub myszką i naciśnij Tab, aby ją szybko wstawić (lub kliknij / wpisz dokładną nazwę + Spacja). Przeciągaj komendy na liście myszką, aby zmienić kolejność w podpowiedzi.",
   "rc.card.badge_active": "🟢 {n} aktywnych",
   "rc.card.badge_none": "⚪ Brak aktywnych",
-  "rc.omnivoice.enable": "Integracja z OmniVoice (wbudowane reakcje: śmiech, westchnienie, wow…)",
+  "rc.omnivoice.enable": "Integracja z OmniVoice (wbudowane reakcje: śmiech, westchnienie, ła!…)",
   "rc.omnivoice.need_engine_tip": "Dostępne tylko wtedy, gdy OmniVoice jest wybrany jako model główny",
   "rc.list.title": "Lista poleceń:",
   "rc.list.reset_btn": "↺ Domyślne",

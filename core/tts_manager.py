@@ -1726,10 +1726,17 @@ def get_clone_demo_samples(
     return result
 
 
+def _has_whisper_marker(text: str) -> bool:
+    low = str(text or "").lower()
+    return "[whisper]" in low or "🤫" in low
+
+
 def split_into_sentences_punct(text: str, min_len: int = 25) -> List[str]:
     """
     Розумно розбиває текст на речення лише за кінцевими знаками пунктуації (., !, ?),
     без розривів по комах, об'єднуючи занадто короткі (< min_len) перші або останні речення.
+    Якщо речення містить маркер шепоту (`[whisper]` / `🤫`), воно завжди відокремлюється від сусідніх,
+    навіть якщо після крапки/питання дуже короткий фрагмент.
     """
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
     if not clean:
@@ -1741,12 +1748,20 @@ def split_into_sentences_punct(text: str, min_len: int = 25) -> List[str]:
     merged: List[str] = []
     buf = ""
     for s in raw:
+        s_whisp = _has_whisper_marker(s)
+        if s_whisp or _has_whisper_marker(buf):
+            if buf:
+                merged.append(buf)
+                buf = ""
+            if s_whisp:
+                merged.append(s)
+                continue
         buf = f"{buf} {s}" if buf else s
         if len(buf) >= min_len:
             merged.append(buf)
             buf = ""
     if buf:
-        if merged:
+        if merged and not _has_whisper_marker(merged[-1]) and not _has_whisper_marker(buf):
             merged[-1] += " " + buf
         else:
             merged.append(buf)
@@ -3652,6 +3667,8 @@ class TTSEngineManager(QObject):
                     self.speech_finished.emit(display_txt)
                     if not self._cancel_batch:
                         self.status_changed.emit(tr("tts.status.done_rec", "Готово (із запису)"))
+                        if self._queue.empty():
+                            self.status_changed.emit(tr("ui_113", "Система готова"))
                     continue
 
                 # Перевіряємо, чи містить фраза активні звукові команди з прикріпленими аудіофайлами
@@ -3821,6 +3838,10 @@ class TTSEngineManager(QObject):
                         for idx in range(start_idx, len(chunks)):
                             if self._cancel_batch or not self._running:
                                 break
+                            if not next_future.done():
+                                cur_eng = str(eng_ovr or config.get("active_engine", "") or "").strip()
+                                cur_title = str(ENGINE_SPECS.get(cur_eng, {}).get("title") or cur_eng or "TTS")
+                                self.status_changed.emit(tr("tts.status.synth", "Синтез ({title})...", title=cur_title))
                             samples, sr, _ = next_future.result()
                             synth_ms = int((time.perf_counter() - t_pref) * 1000)
                             if self._cancel_batch or not self._running:
@@ -3854,6 +3875,8 @@ class TTSEngineManager(QObject):
                                     self.status_changed.emit(tr("tts.status.done_ms", "Готово ({ms} мс)", ms=synth_ms))
                             else:
                                 raise RuntimeError(tr("tts.err.empty_audio", "TTS-модель не повернула звук для цього тексту."))
+                        if not self._cancel_batch and self._queue.empty():
+                            self.status_changed.emit(tr("ui_113", "Система готова"))
                     finally:
                         prefetch_pool.shutdown(wait=not self._cancel_batch, cancel_futures=True)
                 else:
@@ -3872,6 +3895,8 @@ class TTSEngineManager(QObject):
                                 vban_stream_override=vban_stream_override,
                                 extra_gain_pct=extra_gain_pct,
                             ):
+                                if not self._cancel_batch and self._queue.empty():
+                                    self.status_changed.emit(tr("ui_113", "Система готова"))
                                 continue
                             if self._cancel_batch or not self._running:
                                 break
@@ -3904,6 +3929,8 @@ class TTSEngineManager(QObject):
                                 self.status_changed.emit(tr("tts.status.done_ms", "Готово ({ms} мс)", ms=synth_ms))
                         else:
                             raise RuntimeError(tr("tts.err.empty_audio", "TTS-модель не повернула звук для цього тексту."))
+                    if not self._cancel_batch and self._queue.empty():
+                        self.status_changed.emit(tr("ui_113", "Система готова"))
             except Exception as exc:
                 from core.llama_tts import Qwen3SynthesisCancelledError
                 from core.omnivoice_tts import OmniVoiceSynthesisCancelledError

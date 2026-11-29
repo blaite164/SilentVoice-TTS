@@ -1446,7 +1446,7 @@
   "rc.card.help": "Tippe /, \\ oder | bei der Eingabe, wähle einen Befehl per Pfeiltasten oder Maus und drücke Tab zum schnellen Einfügen (oder klicke / tippe den genauen Namen + Leertaste). Ziehe Befehle in der Liste mit der Maus, um ihre Reihenfolge im Auswahlmenü zu ändern.",
   "rc.card.badge_active": "🟢 {n} aktiv",
   "rc.card.badge_none": "⚪ Keine aktiv",
-  "rc.omnivoice.enable": "OmniVoice-Integration (integrierte Live-Reaktionen: Lachen, Seufzen, Wow…)",
+  "rc.omnivoice.enable": "OmniVoice-Integration (integrierte Live-Reaktionen: Lachen, Seufzen, Wah!…)",
   "rc.omnivoice.need_engine_tip": "Nur verfügbar, wenn OmniVoice als Hauptmodell ausgewählt ist",
   "rc.list.title": "Befehlsliste:",
   "rc.list.reset_btn": "↺ Standard",

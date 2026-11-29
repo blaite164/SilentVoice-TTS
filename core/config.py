@@ -242,7 +242,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "omnivoice_design_age": "young adult",
     "omnivoice_design_pitch": "moderate pitch",
     "omnivoice_design_accent": "",
-    "omnivoice_design_seed": 42,
+    "omnivoice_design_seed": 127144,
     "kokoro_82m_device": "gpu",
     "soprano_1_1_device": "gpu",
     "custom_clone_samples": {},
