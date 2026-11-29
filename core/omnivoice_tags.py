@@ -1023,6 +1023,37 @@ def format_tags_for_display(
     return pat.sub(lambda m: disp_map.get(m.group(0).lower(), m.group(0)), text)
 
 
+def expand_display_reaction_tokens(
+    text: str,
+    *,
+    specs: Optional[Sequence[OmniVoiceTagSpec]] = None,
+    ui_lang: str = "uk",
+    overrides: Optional[Dict[str, str]] = None,
+) -> str:
+    """
+    Перетворює візуальні позначки команд у тексті (`😂`, `[хаха]`) назад у канонічні токени (`[laughter]`),
+    щоб рушій озвучення та аудіосегментація коректно їх обробили.
+    """
+    if not text:
+        return text
+    pool: Sequence[OmniVoiceTagSpec] = OMNIVOICE_REACTION_TAGS if specs is None else specs
+    disp_to_tag: Dict[str, str] = {}
+    for spec in reversed(list(pool)):
+        if not spec.tag:
+            continue
+        disp = get_spec_display_label(spec, ui_lang)
+        if disp and disp != spec.tag:
+            disp_to_tag[disp] = spec.tag
+    if overrides:
+        for disp, canonical in overrides.items():
+            if disp and canonical:
+                disp_to_tag[disp] = canonical
+    if not disp_to_tag:
+        return text
+    pat = re.compile("|".join(re.escape(k) for k in sorted(disp_to_tag.keys(), key=len, reverse=True)))
+    return pat.sub(lambda m: disp_to_tag.get(m.group(0), m.group(0)), text)
+
+
 def split_text_for_reaction_playback(
     text: str,
     specs: Sequence[OmniVoiceTagSpec],

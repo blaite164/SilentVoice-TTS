@@ -1097,7 +1097,7 @@ class OverlayTagHintPaintTests(unittest.TestCase):
             "app_language": "uk",
             "active_engine": "omnivoice",
             "reaction_omnivoice_enabled": True,
-            "reaction_picker_style": "menu_mini",
+            "reaction_picker_style": "emoji_dock",
             "reaction_commands": get_default_reaction_commands("uk"),
             "reaction_whisper_seeded": True,
             "overlay_input_width": 640,
@@ -1111,63 +1111,93 @@ class OverlayTagHintPaintTests(unittest.TestCase):
         ):
             win = FallbackInputWindow()
             cancelled: list[bool] = []
+            submitted: list[str] = []
             win.cancelled.connect(lambda: cancelled.append(True))
+            win.text_submitted.connect(submitted.append)
             try:
+                win.move(200, 200)
                 win.show()
                 win.sync_reaction_button_visibility()
                 self.assertFalse(win.reaction_btn.isHidden())
 
-                # 1) Typing `/` opens picker, `Tab` completes selected tag
+                # 1) Typing `/` opens configured picker above window; `Tab` inserts friendly emoji `😂`
                 win.input_edit.setText("Привіт /ха")
                 win.input_edit.end(False)
                 app.processEvents()
                 self.assertTrue(win._tag_picker.isVisible())
+                self.assertEqual(win._tag_picker._style, "emoji_dock")
                 self.assertGreater(len(win._tag_matches), 0)
 
                 tab_ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier)
                 win.input_edit.keyPressEvent(tab_ev)
-                self.assertEqual(win.input_edit.text(), "Привіт [laughter] ")
+                self.assertEqual(win.input_edit.text(), "Привіт 😂 ")
                 self.assertFalse(win._tag_picker.isVisible())
 
-                # 2) Space after exact/unique command completes tag; Backspace deletes trailing `[tag]` atomically
+                # 2) Space after exact/unique command inserts ZWJ emoji `😮‍💨`; Backspace deletes `😮‍💨` atomically
                 win.input_edit.setText("\\зіт")
                 win.input_edit.end(False)
                 app.processEvents()
                 self.assertTrue(win._tag_picker.isVisible())
                 sp_ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier, " ")
                 win.input_edit.keyPressEvent(sp_ev)
-                self.assertEqual(win.input_edit.text(), "[sigh] ")
+                self.assertEqual(win.input_edit.text(), "😮‍💨 ")
 
-                # Delete trailing space then atomic backspace of `[sigh]`
                 bs1 = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier)
                 win.input_edit.keyPressEvent(bs1)
-                self.assertEqual(win.input_edit.text(), "[sigh]")
+                self.assertEqual(win.input_edit.text(), "😮‍💨")
                 bs2 = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier)
                 win.input_edit.keyPressEvent(bs2)
                 self.assertEqual(win.input_edit.text(), "")
 
-                # 3) Reaction button `🎭` opens manual picker; first Esc closes picker only; second Esc closes window
+                # 3) Reaction button `🎭` ALWAYS opens `menu_mini` directly BELOW the button even if `emoji_dock` is configured
                 win.input_edit.setText("Тест")
                 win.input_edit.end(False)
                 win.reaction_btn.click()
                 self.assertTrue(win._tag_picker.isVisible())
                 self.assertTrue(win._picker_manual_open)
+                self.assertEqual(win._tag_picker._style, "menu_mini")
+                btn_bottom = win.reaction_btn.mapToGlobal(win.reaction_btn.rect().bottomLeft()).y()
+                self.assertGreaterEqual(win._tag_picker.y(), btn_bottom)
 
+                # First Esc closes picker only
                 esc1 = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
                 win.input_edit.keyPressEvent(esc1)
                 self.assertFalse(win._tag_picker.isVisible())
                 self.assertTrue(win.isVisible())
                 self.assertEqual(cancelled, [])
 
-                # Clicking an item inserts into text
+                # Clicking an item inserts friendly display token and expands back to canonical `[laughter]` on submit
                 win.reaction_btn.click()
                 self.assertTrue(win._tag_picker.isVisible())
                 win._tag_picker.tag_chosen.emit("[laughter]")
-                self.assertEqual(win.input_edit.text(), "Тест [laughter] ")
+                self.assertEqual(win.input_edit.text(), "Тест 😂 ")
                 self.assertFalse(win._tag_picker.isVisible())
+                win._on_submit()
+                self.assertEqual(submitted, ["Тест [laughter]"])
+
+                # Custom command without emoji displays as `[команда]`
+                cur_cfg["reaction_commands"].append(
+                    {
+                        "id": "rc_custom_no_emoji",
+                        "command": "дзвінок",
+                        "aliases": ["дзвінок"],
+                        "display": "",
+                        "description": "",
+                        "audio_file": "dummy.wav",
+                        "omnivoice_tag": "",
+                        "hotkey": "",
+                        "enabled": True,
+                    }
+                )
+                win.show()
+                win.input_edit.setText("Ого")
+                win.input_edit.end(False)
+                win.insert_reaction_tag("[дзвінок]")
+                self.assertEqual(win.input_edit.text(), "Ого [дзвінок] ")
 
                 # No active reactions hides `🎭` button
                 cur_cfg["active_engine"] = "piper"
+                cur_cfg["reaction_commands"] = []
                 win.sync_reaction_button_visibility()
                 self.assertTrue(win.reaction_btn.isHidden())
             finally:
