@@ -717,25 +717,66 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 lbl.linkHovered.emit("")
                 self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
 
-                # Hovering anywhere on the pill (near the text) also triggers the '?' cursor
+                # Hovering over the prefix stays ArrowCursor; hovering slightly near the nick triggers '?'
                 from PySide6.QtCore import QEvent, QPointF
-                from PySide6.QtGui import QEnterEvent, QMouseEvent
+                from PySide6.QtGui import QMouseEvent
 
-                app.sendEvent(lbl, QEnterEvent(QPointF(4.0, 4.0), QPointF(4.0, 4.0), QPointF(4.0, 4.0)))
+                lbl.resize(lbl.sizeHint())
+                nick_rect = lbl._nick_hot_rect()
+                prefix_pt = QPointF(float(max(2, nick_rect.left() - 12)), float(nick_rect.center().y()))
+                near_nick_pt = QPointF(float(nick_rect.left() + 2), float(nick_rect.center().y()))
+
+                app.sendEvent(
+                    lbl,
+                    QMouseEvent(
+                        QEvent.Type.MouseMove,
+                        prefix_pt,
+                        prefix_pt,
+                        Qt.MouseButton.NoButton,
+                        Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    ),
+                )
+                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
+
+                app.sendEvent(
+                    lbl,
+                    QMouseEvent(
+                        QEvent.Type.MouseMove,
+                        near_nick_pt,
+                        near_nick_pt,
+                        Qt.MouseButton.NoButton,
+                        Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    ),
+                )
                 self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.BitmapCursor)
+
                 app.sendEvent(lbl, QEvent(QEvent.Type.Leave))
                 self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
 
                 with patch.object(win, slot_name) as mock_open:
-                    lbl.linkActivated.emit(href)
-                    mock_open.assert_called_once()
-                    lbl.resize(160, 34)
                     app.sendEvent(
                         lbl,
                         QMouseEvent(
                             QEvent.Type.MouseButtonRelease,
-                            QPointF(4.0, 4.0),
-                            QPointF(4.0, 4.0),
+                            prefix_pt,
+                            prefix_pt,
+                            Qt.MouseButton.LeftButton,
+                            Qt.MouseButton.NoButton,
+                            Qt.KeyboardModifier.NoModifier,
+                        ),
+                    )
+                    mock_open.assert_not_called()
+
+                    lbl.linkActivated.emit(href)
+                    mock_open.assert_called_once()
+                    app.sendEvent(
+                        lbl,
+                        QMouseEvent(
+                            QEvent.Type.MouseButtonRelease,
+                            near_nick_pt,
+                            near_nick_pt,
                             Qt.MouseButton.LeftButton,
                             Qt.MouseButton.NoButton,
                             Qt.KeyboardModifier.NoModifier,

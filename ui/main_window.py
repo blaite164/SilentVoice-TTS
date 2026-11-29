@@ -37,6 +37,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTextDocument,
 )
 
 from PySide6.QtWidgets import (
@@ -9501,15 +9502,52 @@ class MainWindow(QMainWindow):
 
         def _make_credit_pill(prefix: str, nick: str, href: str, slot_name: str) -> QLabel:
             class _CreditPillLabel(QLabel):
-                def __init__(self, text: str) -> None:
+                def __init__(self, text: str, pfx_html: str) -> None:
                     super().__init__(text)
+                    self._pfx_html = pfx_html
                     self._link_fired = False
+                    self._link_hovered = False
+                    self._nick_bounds: Optional[Tuple[float, float]] = None
+                    self.setMouseTracking(True)
+
+                def _measure_nick_x(self) -> Tuple[float, float]:
+                    if self._nick_bounds is None:
+                        self.ensurePolished()
+                        d_pfx = QTextDocument()
+                        d_pfx.setDefaultFont(self.font())
+                        d_pfx.setDocumentMargin(0)
+                        d_pfx.setHtml(self._pfx_html)
+                        d_full = QTextDocument()
+                        d_full.setDefaultFont(self.font())
+                        d_full.setDocumentMargin(0)
+                        d_full.setHtml(self.text())
+                        self._nick_bounds = (float(d_pfx.idealWidth()), float(d_full.idealWidth()))
+                    return self._nick_bounds
+
+                def _nick_hot_rect(self) -> QRect:
+                    pfx_w, full_w = self._measure_nick_x()
+                    cr = self.contentsRect()
+                    left = int(round(cr.left() + pfx_w - 6.0))
+                    right = min(self.width(), int(round(cr.left() + full_w + 6.0)))
+                    top = max(0, cr.top() - 4)
+                    bottom = min(self.height(), cr.bottom() + 4)
+                    return QRect(left, top, max(1, right - left), max(1, bottom - top))
+
+                def _update_hover_cursor(self, pos: Optional[QPoint] = None) -> None:
+                    in_zone = self._link_hovered or (pos is not None and self._nick_hot_rect().contains(pos))
+                    self.setCursor(_get_question_cursor() if in_zone else Qt.CursorShape.ArrowCursor)
 
                 def enterEvent(self, event) -> None:
                     super().enterEvent(event)
-                    self.setCursor(_get_question_cursor())
+                    pos = event.position().toPoint() if hasattr(event, "position") else None
+                    self._update_hover_cursor(pos)
+
+                def mouseMoveEvent(self, event) -> None:
+                    super().mouseMoveEvent(event)
+                    self._update_hover_cursor(event.position().toPoint())
 
                 def leaveEvent(self, event) -> None:
+                    self._link_hovered = False
                     super().leaveEvent(event)
                     self.setCursor(Qt.CursorShape.ArrowCursor)
 
@@ -9519,14 +9557,16 @@ class MainWindow(QMainWindow):
                     if (
                         not self._link_fired
                         and event.button() == Qt.MouseButton.LeftButton
-                        and self.rect().contains(event.position().toPoint())
+                        and self._nick_hot_rect().contains(event.position().toPoint())
                     ):
                         getattr(main_win, slot_name)()
 
             main_win = self
+            pfx_html = f"{prefix}: "
             lbl = _CreditPillLabel(
-                f"{prefix}: "
-                f"<a href=\"{href}\" style=\"color: #EEF2FF; text-decoration: none;\"><b>{nick}</b></a>"
+                f"{pfx_html}"
+                f"<a href=\"{href}\" style=\"color: #EEF2FF; text-decoration: none;\"><b>{nick}</b></a>",
+                pfx_html,
             )
             lbl.setStyleSheet(credit_pill_style)
             lbl.setTextFormat(Qt.TextFormat.RichText)
@@ -9535,10 +9575,9 @@ class MainWindow(QMainWindow):
             lbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
             def _on_link_hover(link: str, w: _CreditPillLabel = lbl) -> None:
-                if link or w.underMouse():
-                    w.setCursor(_get_question_cursor())
-                else:
-                    w.setCursor(Qt.CursorShape.ArrowCursor)
+                w._link_hovered = bool(link)
+                pos = w.mapFromGlobal(QCursor.pos()) if w.underMouse() else None
+                w._update_hover_cursor(pos)
 
             def _on_link_activate(_href: str = "", w: _CreditPillLabel = lbl) -> None:
                 w._link_fired = True
