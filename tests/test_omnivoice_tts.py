@@ -196,6 +196,7 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
         old_steps = config.get("omnivoice_steps", 16)
         old_mode = config.get("omnivoice_mode", "clone")
         old_seed = config.get("omnivoice_design_seed", 42)
+        old_ref = config.get("omnivoice_ref_path", "")
         try:
             config.set("omnivoice_mode", "design")
             config.set("omnivoice_steps", 16)
@@ -208,10 +209,36 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
 
             k3 = tts_manager._build_audio_cache_key("[whisper] Привіт", "omnivoice", "omnivoice_uk")
             self.assertNotEqual(k2, k3)
+
+            with tempfile.TemporaryDirectory() as td:
+                ref_path = Path(td) / "clone.wav"
+                ref_path.write_bytes(b"reference")
+                config.set("omnivoice_mode", "clone")
+                config.set("omnivoice_ref_path", str(ref_path))
+                config.set("omnivoice_design_seed", 42)
+                clone_k1 = tts_manager._build_audio_cache_key("[laughter]", "omnivoice", "omnivoice_uk")
+                config.set("omnivoice_design_seed", 43)
+                clone_k2 = tts_manager._build_audio_cache_key("[laughter]", "omnivoice", "omnivoice_uk")
+                self.assertNotEqual(clone_k1, clone_k2)
         finally:
             config.set("omnivoice_steps", old_steps)
             config.set("omnivoice_mode", old_mode)
             config.set("omnivoice_design_seed", old_seed)
+            config.set("omnivoice_ref_path", old_ref)
+
+    def test_clone_reaction_segments_use_configured_seed(self) -> None:
+        from core import omnivoice_tts as ov
+
+        base_params = {"ref_wav": Path("clone.wav"), "seed": None}
+        with (
+            mock.patch.object(ov, "_resolve_active_synth_params", return_value=base_params),
+            mock.patch.object(ov, "get_active_omnivoice_seed", return_value=2468),
+        ):
+            reaction = ov._resolve_segment_synth_params("uk", "[laughter]", whisper=False)
+            plain = ov._resolve_segment_synth_params("uk", "Привіт.", whisper=False)
+
+        self.assertEqual(reaction["seed"], 2468)
+        self.assertIsNone(plain["seed"])
 
     def test_omnivoice_settings_dialog_roundtrip(self) -> None:
         from PySide6.QtWidgets import QApplication

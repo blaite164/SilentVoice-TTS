@@ -424,7 +424,8 @@ def get_omnivoice_cache_signature() -> str:
         except OSError:
             ref_stat = ref_path_val
         ref_txt = str(config.get("omnivoice_ref_text", "") or "").strip()
-        return f"ov:clone:{quant}:s{steps}:d{denoise}:{ref_stat}:{ref_txt}"
+        reaction_seed = get_active_omnivoice_seed()
+        return f"ov:clone:{quant}:s{steps}:d{denoise}:{ref_stat}:{ref_txt}:reaction-seed-v1-{reaction_seed}"
 
     instruct = get_active_omnivoice_design_instruct()
     seed = get_active_omnivoice_seed()
@@ -1859,6 +1860,31 @@ def _resolve_active_synth_params(lang: str, *, whisper: bool = False) -> Dict[st
     }
 
 
+def _resolve_segment_synth_params(lang: str, seg_text: str, *, whisper: bool = False) -> Dict[str, Any]:
+    """Use a stable seed for native reaction tags when cloning, so laughter and similar sounds don't vary randomly."""
+    params = _resolve_active_synth_params(lang, whisper=whisper)
+    if params.get("ref_wav") is None or params.get("seed") is not None:
+        return params
+
+    from core.omnivoice_tags import OMNIVOICE_REACTION_TAGS
+
+    lowered = str(seg_text or "").lower()
+    has_native_reaction = any(
+        spec.tag != "[whisper]" and spec.tag.lower() in lowered
+        for spec in OMNIVOICE_REACTION_TAGS
+    )
+    if not has_native_reaction:
+        return params
+
+    # Clone mode normally leaves seed unset. That makes an emotion tag such as
+    # [laughter] produce different sounds for the same input and leaves an
+    # arbitrary sample pinned in the audio cache. Use the configured seed for
+    # reaction-bearing segments while preserving untagged clone synthesis.
+    stable_params = dict(params)
+    stable_params["seed"] = get_active_omnivoice_seed()
+    return stable_params
+
+
 def warmup_omnivoice_tts(lang: str = "") -> bool:
     if not is_omnivoice_installed():
         return False
@@ -2107,7 +2133,7 @@ def synthesize_omnivoice_tts(
 
     if len(segments) == 1:
         seg_text, is_whisp = segments[0]
-        params = _resolve_active_synth_params(lang, whisper=is_whisp)
+        params = _resolve_segment_synth_params(lang, seg_text, whisper=is_whisp)
         samples, sr = _synthesize_segment_with_recovery(
             seg_text,
             lang=lang,
@@ -2119,7 +2145,7 @@ def synthesize_omnivoice_tts(
         sr = OMNIVOICE_NATIVE_SR
         has_normal = any(not is_w for _, is_w in segments)
         for seg_text, is_whisp in segments:
-            params = _resolve_active_synth_params(lang, whisper=is_whisp)
+            params = _resolve_segment_synth_params(lang, seg_text, whisper=is_whisp)
             seg_samples, seg_sr = _synthesize_segment_with_recovery(
                 seg_text,
                 lang=lang,
@@ -2172,7 +2198,7 @@ def synthesize_omnivoice_tts_stream(
     for seg_text, is_whisp in segments:
         if emitted_any:
             yield np.zeros(int(OMNIVOICE_NATIVE_SR * 0.045), dtype=np.float32), OMNIVOICE_NATIVE_SR
-        params = _resolve_active_synth_params(lang, whisper=is_whisp)
+        params = _resolve_segment_synth_params(lang, seg_text, whisper=is_whisp)
         if is_whisp or params["ref_wav"] is None or "[" in seg_text:
             seg_samples, seg_sr = _synthesize_segment_with_recovery(
                 seg_text,
