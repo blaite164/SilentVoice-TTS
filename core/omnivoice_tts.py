@@ -425,7 +425,7 @@ def get_omnivoice_cache_signature() -> str:
             ref_stat = ref_path_val
         ref_txt = str(config.get("omnivoice_ref_text", "") or "").strip()
         clone_seed = get_active_omnivoice_seed()
-        return f"ov:clone:{quant}:s{steps}:d{denoise}:{ref_stat}:{ref_txt}:clone-seed-v2-{clone_seed}"
+        return f"ov:clone:{quant}:s{steps}:d{denoise}:{ref_stat}:{ref_txt}:clone-seed-fixed-v3-{clone_seed}"
 
     instruct = get_active_omnivoice_design_instruct()
     seed = get_active_omnivoice_seed()
@@ -1861,27 +1861,13 @@ def _resolve_active_synth_params(lang: str, *, whisper: bool = False) -> Dict[st
 
 
 def _resolve_segment_synth_params(lang: str, seg_text: str, *, whisper: bool = False) -> Dict[str, Any]:
-    """Use a repeatable, text-specific seed for all cloned OmniVoice segments."""
+    """Use one configured seed for every segment of the active cloned voice."""
     params = _resolve_active_synth_params(lang, whisper=whisper)
     ref_raw = str(config.get("omnivoice_ref_path", "") or "").strip()
     if normalize_omnivoice_mode() != "clone" or not ref_raw or not Path(ref_raw).is_file():
         return params
-
-    try:
-        ref_stat = Path(ref_raw).stat()
-        ref_identity = f"{Path(ref_raw).resolve()}|{ref_stat.st_size}|{ref_stat.st_mtime_ns}"
-    except OSError:
-        ref_identity = ref_raw
-    base_seed = params.get("seed")
-    if base_seed is None:
-        base_seed = get_active_omnivoice_seed()
-    seed_material = (
-        f"silentvoice-omnivoice-clone-seed-v2\0{ref_identity}\0{base_seed}"
-        f"\0{str(lang or '').strip().lower()}\0{str(seg_text or '')}"
-    )
     stable_params = dict(params)
-    digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
-    stable_params["seed"] = int.from_bytes(digest[:4], "big") % 2_000_000_000
+    stable_params["seed"] = get_active_omnivoice_seed()
     return stable_params
 
 
@@ -1914,56 +1900,6 @@ def warmup_omnivoice_tts(lang: str = "") -> bool:
 
 _NONSPEECH_ASR_RE = re.compile(r"^\s*[\[\(*].*[\]\)*]\s*$", re.DOTALL)
 _WORD_TOKEN_RE = re.compile(r"[а-яёіїєґa-z0-9]+", re.IGNORECASE)
-_REACTION_ASR_TERMS: Dict[str, Tuple[str, ...]] = {
-    "rc_laughter": (
-        "laughter", "laughing", "laughs", "laugh", "chuckle", "chuckling", "giggle", "giggling", "haha", "ha ha",
-        "смех", "сміх", "смеется", "сміється", "risa", "rire", "lachen", "śmiech", "smiech",
-    ),
-    "rc_sigh": (
-        "sigh", "sighing", "sighs", "вздох", "вздыхает", "зітх", "suspiro", "soupir", "seufz", "westchn",
-    ),
-    "rc_surprise_wa": ("wow", "вау", "guau", "waouh"),
-    "rc_surprise_oh": ("ooh", "oh", "ох", "ой", "охо"),
-    "rc_surprise_ah": ("aah", "ah", "ах", "аа"),
-    "rc_question_en": ("hmm", "hm", "huh", "um", "uh", "uhm", "humming", "хм", "гм", "эм"),
-    "rc_confirmation_en": ("yeah", "yes", "yep", "okay", "mm-hmm", "mhm", "uh huh", "угу", "ага", "так", "да"),
-    "rc_dissatisfaction_hnn": ("hmph", "ugh", "grr", "grunt", "grunting", "groan", "хмф", "фу", "эх"),
-}
-
-
-def _reaction_only_tag_id(seg_text: str) -> str:
-    """Return the built-in reaction id when a segment contains only one reaction tag."""
-    from core.omnivoice_tags import OMNIVOICE_REACTION_TAGS
-
-    text = str(seg_text or "")
-    found = [spec for spec in OMNIVOICE_REACTION_TAGS if spec.tag != "[whisper]" and spec.tag.lower() in text.lower()]
-    if len(found) != 1:
-        return ""
-    residual = text.replace(found[0].tag, "")
-    if residual.strip(" \t\r\n.,!?;:…—-()[]"):
-        return ""
-    return found[0].id
-
-
-def _reaction_transcript_matches(reaction_id: str, transcript: str) -> bool:
-    clean = re.sub(r"[\[\](){}]", " ", str(transcript or "").lower()).replace("ё", "е")
-    clean = re.sub(r"[-‐‑]", " ", clean)
-    clean = re.sub(r"\s+", " ", clean).strip()
-    if not clean:
-        return False
-    words = _WORD_TOKEN_RE.findall(clean)
-    for term in _REACTION_ASR_TERMS.get(reaction_id, ()):
-        term_words = _WORD_TOKEN_RE.findall(term.lower())
-        if not term_words:
-            continue
-        if len(term_words) > 1:
-            if re.search(rf"(?<!\w){re.escape(' '.join(term_words))}(?!\w)", clean):
-                return True
-        elif any(word == term_words[0] or (len(term_words[0]) >= 4 and word.startswith(term_words[0])) for word in words):
-            return True
-    return False
-
-
 def _normalize_whisper_asr_lang(lang: str) -> str:
     low = str(lang or config.get("app_language") or "auto").strip().lower()
     if low == "ua":
@@ -2010,12 +1946,9 @@ def _assess_omnivoice_segment_quality(
     Detect collapsed MaskGIT outputs (single breath pop / static hiss / [музыка]) on a synthesized segment.
     Returns `(is_ok, rank_score, reason)`. Tiny test stubs (<200ms) bypass checks cleanly.
     """
-    reaction_id = _reaction_only_tag_id(seg_text)
     if samples is None or len(samples) == 0:
         return False, 0.0, "empty"
     if len(samples) < max(1, int(sr * 0.2)):
-        if reaction_id:
-            return False, 0.0, "reaction_too_short"
         return True, 100.0, "short_bypass"
 
     arr = np.asarray(samples, dtype=np.float32)
@@ -2044,7 +1977,7 @@ def _assess_omnivoice_segment_quality(
 
     need_asr = (
         verify_asr
-        and bool(expected_words or reaction_id)
+        and bool(expected_words)
         and is_omnivoice_whisper_installed()
         and (ref_wav is None or "[" in seg_text or rms < 0.03)
     )
@@ -2060,10 +1993,6 @@ def _assess_omnivoice_segment_quality(
         return True, 45.0 + min(15.0, act_rel * 15.0), "asr_skipped"
 
     clean_tr = str(transcript or "").strip()
-    if reaction_id:
-        if _reaction_transcript_matches(reaction_id, clean_tr):
-            return True, 110.0 + min(20.0, act_rel * 15.0 + rms * 10.0), f"asr_reaction_ok:{clean_tr!r}"
-        return False, 4.0 + min(10.0, act_rel * 10.0), f"asr_reaction_mismatch:{clean_tr!r}"
     if not clean_tr or _NONSPEECH_ASR_RE.match(clean_tr):
         return False, 3.0 + act_rel * 5.0, f"asr_nonspeech:{clean_tr!r}"
     if not _words_match_transcript(expected_words, clean_tr):
