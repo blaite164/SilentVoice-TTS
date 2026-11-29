@@ -256,10 +256,12 @@ def center_dialog_on_screen(dlg: QDialog, *, adjust_size: bool = False) -> None:
             return
 
         avail = screen.availableGeometry()
-        max_w = max(320, avail.width() - 32)
-        max_h = max(240, avail.height() - 48)
-        cur_w = min(dlg.width(), max_w)
-        cur_h = min(dlg.height(), max_h)
+        max_w = min(max(320, avail.width() - 32), max(1, dlg.maximumWidth()))
+        max_h = min(max(240, avail.height() - 48), max(1, dlg.maximumHeight()))
+        min_w = min(max_w, max(0, dlg.minimumWidth()))
+        min_h = min(max_h, max(0, dlg.minimumHeight()))
+        cur_w = max(min_w, min(dlg.width(), max_w))
+        cur_h = max(min_h, min(dlg.height(), max_h))
         if cur_w != dlg.width() or cur_h != dlg.height():
             dlg.resize(cur_w, cur_h)
 
@@ -1001,10 +1003,12 @@ class InfoPopupDialog(QDialog):
         hdr = QLabel(f"💡 {title}")
         hdr.setObjectName("dialogTitle")
         hdr.setWordWrap(True)
+        hdr.setMaximumWidth(506)
         lay.addWidget(hdr)
 
         body = QLabel(explanation_html.replace("\n", "<br>"))
         body.setWordWrap(True)
+        body.setMaximumWidth(506)
         body.setTextFormat(Qt.TextFormat.RichText)
         body.setStyleSheet(
             "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
@@ -1020,6 +1024,7 @@ class InfoPopupDialog(QDialog):
         ok_btn.clicked.connect(self.accept)
         btn_row.addWidget(ok_btn)
         lay.addLayout(btn_row)
+        self.resize(520, 320)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -3070,11 +3075,18 @@ class LocalModelsDialog(QDialog):
 
         def _worker() -> None:
             try:
-                self.lmstudio_models_fetched.emit(list_lmstudio_models(), "")
+                models = list_lmstudio_models()
+                err = ""
             except Exception as exc:
-                self.lmstudio_models_fetched.emit([], str(exc))
+                models = []
+                err = str(exc)
+            try:
+                self.lmstudio_models_fetched.emit(models, err)
+            except RuntimeError:
+                pass
 
-        threading.Thread(target=_worker, daemon=True, name="FindLMStudioModels").start()
+        self._lms_fetch_thread = threading.Thread(target=_worker, daemon=True, name="FindLMStudioModels")
+        self._lms_fetch_thread.start()
 
     def _on_lmstudio_models_fetched(self, models: object, error: str) -> None:
         if str(self.backend_combo.currentData() or "") != "lmstudio":

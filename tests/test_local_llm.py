@@ -171,24 +171,30 @@ class LocalLlmGpuTests(unittest.TestCase):
 
         with patch("ui.dialogs.list_lmstudio_models", return_value=[]):
             dlg = LocalModelsDialog()
-        try:
-            dlg._preferred_lms_model_key = "lmstudio-community/gemma-3-4b-it-GGUF"
-            dlg._on_lmstudio_models_fetched(
-                [
-                    {"key": "qwen/qwen3.5-2b", "label": "Qwen", "path": "qwen/qwen3.5-2b"},
-                    {
-                        "key": "gemma-3-4b-it",
-                        "label": "Gemma 3 4B Instruct",
-                        "path": "lmstudio-community/gemma-3-4b-it-GGUF/gemma-3-4b-it-Q4_K_M.gguf",
-                    },
-                ],
-                "",
-            )
-            self.assertEqual(dlg.model_combo.currentData(), "gemma-3-4b-it")
-        finally:
-            dlg.reject()
-            dlg.close()
-            app.processEvents()
+            try:
+                t = getattr(dlg, "_lms_fetch_thread", None)
+                if t is not None:
+                    t.join(timeout=2.0)
+                dlg._preferred_lms_model_key = "lmstudio-community/gemma-3-4b-it-GGUF"
+                dlg._on_lmstudio_models_fetched(
+                    [
+                        {"key": "qwen/qwen3.5-2b", "label": "Qwen", "path": "qwen/qwen3.5-2b"},
+                        {
+                            "key": "gemma-3-4b-it",
+                            "label": "Gemma 3 4B Instruct",
+                            "path": "lmstudio-community/gemma-3-4b-it-GGUF/gemma-3-4b-it-Q4_K_M.gguf",
+                        },
+                    ],
+                    "",
+                )
+                self.assertEqual(dlg.model_combo.currentData(), "gemma-3-4b-it")
+            finally:
+                t = getattr(dlg, "_lms_fetch_thread", None)
+                if t is not None:
+                    t.join(timeout=2.0)
+                dlg.reject()
+                dlg.close()
+                app.processEvents()
 
     def test_is_lmstudio_installed_checks_cli_and_executable(self) -> None:
         import os
@@ -271,6 +277,9 @@ class LocalLlmGpuTests(unittest.TestCase):
                 self.assertTrue(dlg.install_button.isHidden())
                 self.assertFalse(dlg.download_model_button.isEnabled())
             finally:
+                t = getattr(dlg, "_lms_fetch_thread", None)
+                if t is not None:
+                    t.join(timeout=2.0)
                 dlg.reject()
                 dlg.close()
                 app.processEvents()
@@ -285,6 +294,9 @@ class LocalLlmGpuTests(unittest.TestCase):
                 self.assertTrue(dlg.model_combo.isHidden())
                 self.assertTrue(dlg.refresh_button.isHidden())
             finally:
+                t = getattr(dlg, "_lms_fetch_thread", None)
+                if t is not None:
+                    t.join(timeout=2.0)
                 dlg.reject()
                 dlg.close()
                 app.processEvents()
@@ -451,7 +463,9 @@ class LocalLlmGpuTests(unittest.TestCase):
                 )
             self.assertEqual(repo, "lmstudio-community/Qwen3.5-4B-GGUF")
             fake_mgr2._download_url_with_progress.assert_not_called()
-            cmd = mock_popen.call_args.args[0]
+            copy_cmds = [c.args[0] for c in mock_popen.call_args_list if c.args and isinstance(c.args[0], (list, tuple)) and "--copy" in c.args[0]]
+            self.assertTrue(copy_cmds, f"Expected --copy in Popen calls, got: {[c.args[0] for c in mock_popen.call_args_list if c.args]}")
+            cmd = copy_cmds[-1]
             self.assertIn("--copy", cmd)
             self.assertEqual(Path(cmd[2]), llama_gguf)
             self.assertTrue(llama_gguf.is_file())
