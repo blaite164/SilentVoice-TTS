@@ -416,9 +416,9 @@ for _spec in OMNIVOICE_REACTION_TAGS:
     for _al in _spec.aliases:
         _DEFAULT_ALIAS_TO_TAG.setdefault(_al.lower(), _spec.tag)
 
-# Тригери команд: `/`, `\` або `|` на початку рядка або після пробілу (ігнорує URL, `1/2`, `C:\path`, `a|b`)
+# Тригери команд: `/`, `\` або `|` на початку рядка, після пробілу, `]` або емодзі (ігнорує URL, `1/2`, `C:\path`, `a|b`)
 _ACTIVE_SLASH_RE = re.compile(
-    r"^(?P<prefix>(?:.*\s)?)(?P<trigger>[/\\|])(?P<query>[^\s/\\|\[\]]*)$",
+    r"^(?P<prefix>(?:.*(?:\s|\]|[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]))?)(?P<trigger>[/\\|])(?P<query>[^\s/\\|\[\]]*)$",
     re.DOTALL,
 )
 
@@ -429,7 +429,9 @@ _ALL_OFFICIAL_TAGS_RE = re.compile(
 )
 _WHISPER_TAG_RE = re.compile(re.escape(OMNIVOICE_WHISPER_TAG), re.IGNORECASE)
 
-_SLASH_TOKEN_RE = re.compile(r"(?<!\S)[/\\|]([^\s/\\|\[\],.!?;:]+)")
+_SLASH_TOKEN_RE = re.compile(
+    r"(?:(?<=^)|(?<=\s)|(?<=\])|(?<=[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]))[/\\|]([^\s/\\|\[\],.!?;:]+)"
+)
 
 
 def sanitize_reaction_command_name(raw: str) -> str:

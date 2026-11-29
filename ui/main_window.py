@@ -1561,6 +1561,18 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._update_sidebar_compact_mode()
+        if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
+            self.test_voice_reaction_controller.sync_picker()
+
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
+            self.test_voice_reaction_controller.sync_picker()
+
+    def hideEvent(self, event) -> None:
+        if hasattr(self, "test_voice_reaction_controller"):
+            self.test_voice_reaction_controller.close_picker()
+        super().hideEvent(event)
 
     def _update_sidebar_compact_mode(self, force: bool = False) -> None:
         """При фізичній ширині < 1138px звужує бокове меню до іконок; при висоті <= 773px лишає в «Швидких діях» лише 2 кнопки і статус під ними."""
@@ -1887,6 +1899,8 @@ class MainWindow(QMainWindow):
             btn.style().unpolish(btn)
             btn.style().polish(btn)
         self._update_sidebar_filters_visibility(index)
+        if index != 0 and hasattr(self, "test_voice_reaction_controller"):
+            self.test_voice_reaction_controller.close_picker()
         if index == 1 and hasattr(self, "history_list"):
             self._refresh_history_list()
         # При переході на вкладку «Звук та Система» (index == 5) автоматично оновлюємо список
@@ -2021,6 +2035,8 @@ class MainWindow(QMainWindow):
 
     def _on_save_tts_audio_clicked(self) -> None:
         txt = self.test_voice_input.text().strip() if hasattr(self, "test_voice_input") else ""
+        if hasattr(self, "test_voice_reaction_controller"):
+            txt = self.test_voice_reaction_controller.expand_for_submit(txt)
         if not txt:
             QMessageBox.information(
                 self,
@@ -4909,6 +4925,8 @@ class MainWindow(QMainWindow):
             self.fallback_window.sync_reaction_button_visibility()
             if self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
                 self.fallback_window._sync_tag_picker()
+        if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
+            self.test_voice_reaction_controller.sync_picker()
 
     def _on_reaction_style_preview(self, style: str) -> None:
         """Показує живий попередній перегляд обраного стилю підказки команд поверх екрана."""
@@ -7383,6 +7401,10 @@ class MainWindow(QMainWindow):
             self.fallback_window.sync_reaction_button_visibility()
             if self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
                 self.fallback_window._sync_tag_picker()
+        if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
+            self.test_voice_reaction_controller.sync_picker()
+        if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
+            self.test_voice_reaction_controller.sync_picker()
 
     def _record_config_hotkey(self, cfg_key: str, label_text: str) -> None:
         cur = str(config.get(cfg_key, ""))

@@ -37,6 +37,9 @@ class OmniVoiceTagsLogicTests(unittest.TestCase):
         self.assertEqual(extract_active_slash_query("/с"), ("", "с"))
         self.assertEqual(extract_active_slash_query("Привіт \\зі"), ("Привіт ", "зі"))
         self.assertEqual(extract_active_slash_query("Привіт |вау"), ("Привіт ", "вау"))
+        self.assertEqual(extract_active_slash_query("Привіт 😂\\"), ("Привіт 😂", ""))
+        self.assertEqual(extract_active_slash_query("😮‍💨/с"), ("😮‍💨", "с"))
+        self.assertEqual(extract_active_slash_query("[дзвінок]|"), ("[дзвінок]", ""))
         self.assertIsNone(extract_active_slash_query("Привіт /сміх "))
         self.assertIsNone(extract_active_slash_query("Привіт \\сміх "))
         self.assertIsNone(extract_active_slash_query("1/2"))
@@ -1085,7 +1088,7 @@ class OverlayTagHintPaintTests(unittest.TestCase):
                 card.deleteLater()
 
     def test_fallback_input_window_supports_slash_picker_and_reaction_button(self) -> None:
-        from PySide6.QtCore import Qt
+        from PySide6.QtCore import QEvent, Qt
         from PySide6.QtGui import QKeyEvent
         from PySide6.QtWidgets import QApplication
         from core.config import config
@@ -1120,18 +1123,42 @@ class OverlayTagHintPaintTests(unittest.TestCase):
                 win.sync_reaction_button_visibility()
                 self.assertFalse(win.reaction_btn.isHidden())
 
-                # 1) Typing `/` opens configured picker above window; `Tab` inserts friendly emoji `😂`
+                # 1) Typing `/` opens configured picker above window; real Qt `Tab` event inserts `😂` without changing focus
                 win.input_edit.setText("Привіт /ха")
                 win.input_edit.end(False)
                 app.processEvents()
                 self.assertTrue(win._tag_picker.isVisible())
                 self.assertEqual(win._tag_picker._style, "emoji_dock")
                 self.assertGreater(len(win._tag_matches), 0)
+                self.assertFalse(win.input_edit.focusNextPrevChild(True))
 
-                tab_ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier)
-                win.input_edit.keyPressEvent(tab_ev)
+                app.sendEvent(
+                    win.input_edit,
+                    QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, "\t"),
+                )
+                app.sendEvent(
+                    win.input_edit,
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, "\t"),
+                )
+                app.processEvents()
                 self.assertEqual(win.input_edit.text(), "Привіт 😂 ")
                 self.assertFalse(win._tag_picker.isVisible())
+
+                # 1b) Adding 2nd consecutive tag via `\` + Tab works after UTF-16 surrogate emoji
+                win.input_edit.insertPlainText("\\зіт")
+                app.processEvents()
+                self.assertTrue(win._tag_picker.isVisible())
+                app.sendEvent(
+                    win.input_edit,
+                    QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, "\t"),
+                )
+                app.sendEvent(
+                    win.input_edit,
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, "\t"),
+                )
+                app.processEvents()
+                self.assertEqual(win.input_edit.text(), "Привіт 😂 😮‍💨 ")
+                self.assertEqual(win._reaction_ctrl.expand_for_submit(win.input_edit.text()), "Привіт [laughter] [sigh] ")
 
                 # 2) Space after exact/unique command inserts ZWJ emoji `😮‍💨`; Backspace deletes `😮‍💨` atomically
                 win.input_edit.setText("\\зіт")
@@ -1302,6 +1329,83 @@ class OverlayTagHintPaintTests(unittest.TestCase):
             picker.hide_picker()
             picker.close()
             picker.deleteLater()
+
+    def test_reaction_input_controller_qlineedit_multiple_tags_utf16_and_backspace(self) -> None:
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtWidgets import QApplication, QLineEdit
+        from core.config import config
+        from ui.overlay_window import ReactionInputController
+
+        app = QApplication.instance() or QApplication([])
+        cur_cfg = {
+            "app_language": "uk",
+            "tts_engine": "omnivoice",
+            "active_engine": "omnivoice",
+            "reaction_picker_style": "menu_mini",
+            "reaction_commands": get_default_reaction_commands("uk"),
+            "reaction_whisper_seeded": True,
+        }
+        with (
+            patch.object(config, "_data", cur_cfg),
+            patch.object(config, "get", side_effect=lambda k, d=None: cur_cfg.get(k, d)),
+            patch.object(config, "set", side_effect=lambda k, v, auto_save=True: cur_cfg.__setitem__(k, v)),
+        ):
+            edit = QLineEdit()
+            ctrl = ReactionInputController(
+                edit,
+                anchor_widget=edit,
+                prefer_below=True,
+                hide_on_focus_out=True,
+            )
+            try:
+                edit.move(200, 150)
+                edit.resize(420, 32)
+                edit.show()
+                app.processEvents()
+
+                # Insert 1st tag in the middle of an existing sentence before trailing text
+                edit.setText("Привет! Теперь этот голос будет говорить за меня.")
+                edit.setCursorPosition(8)
+                edit.insert("\\")
+                app.processEvents()
+                self.assertTrue(ctrl._tag_picker.isVisible())
+                self.assertGreaterEqual(ctrl._tag_picker.y(), edit.mapToGlobal(edit.rect().bottomLeft()).y())
+                app.sendEvent(edit, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, "\t"))
+                app.processEvents()
+                self.assertEqual(edit.text(), "Привет! 😂 Теперь этот голос будет говорить за меня.")
+
+                # Insert 2nd tag immediately after 1st emoji (via mouse selection)
+                edit.insert("/зіт")
+                app.processEvents()
+                self.assertTrue(ctrl._tag_picker.isVisible())
+                ctrl._tag_picker.tag_chosen.emit("[sigh]")
+                app.processEvents()
+                self.assertEqual(edit.text(), "Привет! 😂 😮\u200d💨 Теперь этот голос будет говорить за меня.")
+
+                # Remove space after ZWJ emoji and insert 3rd trigger right after emoji without space
+                app.sendEvent(edit, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier))
+                edit.insert("|")
+                app.processEvents()
+                self.assertTrue(ctrl._tag_picker.isVisible())
+                app.sendEvent(edit, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, "\t"))
+                app.processEvents()
+                self.assertEqual(edit.text(), "Привет! 😂 😮\u200d💨😂 Теперь этот голос будет говорить за меня.")
+                self.assertEqual(
+                    ctrl.expand_for_submit(edit.text()),
+                    "Привет! [laughter] [sigh][laughter] Теперь этот голос будет говорить за меня.",
+                )
+
+                # Atomic backspace deletes trailing surrogate pair + ZWJ emoji cleanly mid-sentence
+                app.sendEvent(edit, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier))
+                app.sendEvent(edit, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier))
+                self.assertEqual(edit.text(), "Привет! 😂 😮\u200d💨Теперь этот голос будет говорить за меня.")
+                app.sendEvent(edit, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Backspace, Qt.KeyboardModifier.NoModifier))
+                self.assertEqual(edit.text(), "Привет! 😂 Теперь этот голос будет говорить за меня.")
+            finally:
+                ctrl.close_picker()
+                edit.close()
+                edit.deleteLater()
 
 
 if __name__ == "__main__":
