@@ -586,61 +586,79 @@ class NewLocalTtsModelsTests(unittest.TestCase):
         import threading
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication
-        from ui.easter_egg import (
-            BlaiteEasterEggDialog,
+        from ui.theme_canvas import (
+            AlexxaEasterEggDialog,
             HEIGHT,
             WIDTH,
             _EasterEggAudioPlayer,
             get_easter_egg_audio_path,
+        )
+        from core.fx.wing_shader import (
+            BlaiteEasterEggDialog,
+            HEIGHT as BLEITE_H,
+            WIDTH as BLEITE_W,
+        )
+        from ui.effects.horizon_view import (
+            DedProgerEasterEggDialog,
+            HEIGHT as BH_H,
+            WIDTH as BH_W,
         )
         from ui.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
         assert app is not None
 
-        # 0) Easter egg audio asset exists and streams chunks cleanly with mocked OutputStream
-        audio_path = get_easter_egg_audio_path()
-        self.assertIsNotNone(audio_path)
-        assert audio_path is not None
-        self.assertTrue(audio_path.is_file())
+        # 0) All three easter egg OGG audio assets exist and stream chunks cleanly with mocked OutputStream
+        for audio_name in (
+            "assets/ambient_pulse.ogg",
+            "ui/resources/breeze_pad.ogg",
+            "core/presets/deep_field.ogg",
+        ):
+            audio_path = get_easter_egg_audio_path(audio_name)
+            self.assertIsNotNone(audio_path, f"Missing audio asset: {audio_name}")
+            assert audio_path is not None
+            self.assertTrue(audio_path.is_file())
 
-        wrote_ev = threading.Event()
-        aborted = {"called": False}
+            wrote_ev = threading.Event()
+            aborted = {"called": False}
 
-        class _FakeStream:
-            def start(self) -> None:
-                pass
+            class _FakeStream:
+                def start(self) -> None:
+                    pass
 
-            def write(self, data) -> None:
-                if data is not None and len(data) > 0:
-                    wrote_ev.set()
+                def write(self, data) -> None:
+                    if data is not None and len(data) > 0:
+                        wrote_ev.set()
 
-            def abort(self) -> None:
-                aborted["called"] = True
+                def abort(self) -> None:
+                    aborted["called"] = True
 
-            def stop(self) -> None:
-                pass
+                def stop(self) -> None:
+                    pass
 
-            def close(self) -> None:
-                pass
+                def close(self) -> None:
+                    pass
 
-        player = _EasterEggAudioPlayer(audio_path, start_delay_sec=0.0)
-        self.assertEqual(_EasterEggAudioPlayer(audio_path)._start_delay_sec, 1.0)
+            player = _EasterEggAudioPlayer(audio_path, start_delay_sec=0.0, audio_filename=audio_name)
+            with patch.object(player, "_open_stream", return_value=_FakeStream()):
+                self.assertTrue(player.start())
+                self.assertTrue(wrote_ev.wait(timeout=2.0))
+                player.stop()
+                self.assertTrue(aborted["called"])
+
+        default_path = get_easter_egg_audio_path()
+        assert default_path is not None
+        player_default = _EasterEggAudioPlayer(default_path)
+        self.assertEqual(player_default._start_delay_sec, 1.0)
         with (
             patch("core.audio_router.resolve_secondary_output_targets", return_value=[8]),
             patch("core.audio_router.resolve_default_output_device_index", return_value=8),
             patch("core.audio_router.resolve_non_cable_speaker_indices", return_value=[8, 10]),
         ):
-            self.assertEqual(player._pick_local_output_devices(), [8, 10])
+            self.assertEqual(player_default._pick_local_output_devices(), [8, 10])
 
-        with patch.object(player, "_open_stream", return_value=_FakeStream()):
-            self.assertTrue(player.start())
-            self.assertTrue(wrote_ev.wait(timeout=2.0))
-            player.stop()
-            self.assertTrue(aborted["called"])
-
-        # 1) Dialog renders all phases (eye, zoom+stars, 3D heart) cleanly and stops timer on close
-        dlg = BlaiteEasterEggDialog(enable_audio=False)
+        # 1a) alexxa69419 dialog («Eye -> Heart») renders all phases and stops timer on close
+        dlg = AlexxaEasterEggDialog(enable_audio=False)
         try:
             self.assertEqual(dlg.width(), WIDTH)
             self.assertEqual(dlg.height(), HEIGHT)
@@ -654,20 +672,53 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             self.assertFalse(dlg._timer.isActive())
             dlg.deleteLater()
 
-        # 2) MainWindow creator credit label has clickable Blaite link & pointing-hand cursor on hover
+        # 1b) Blaite dialog («Yin-Yang Wings») renders cleanly and exposes ui/resources/breeze_pad.ogg
+        dlg_b = BlaiteEasterEggDialog(enable_audio=False)
+        try:
+            self.assertEqual(dlg_b.width(), BLEITE_W)
+            self.assertEqual(dlg_b.height(), BLEITE_H)
+            self.assertEqual(dlg_b._audio_player._audio_filename, "ui/resources/breeze_pad.ogg")
+            for sample_t in (0.0, 6.0, 12.0, 22.0):
+                dlg_b._canvas.render_frame(sample_t)
+            self.assertEqual(dlg_b._canvas._frame_bufs[0].shape, (BLEITE_H, BLEITE_W, 4))
+            self.assertTrue(bool((dlg_b._canvas._frame_bufs[dlg_b._canvas._latest_idx][..., 3] == 255).all()))
+        finally:
+            dlg_b.reject()
+            dlg_b.deleteLater()
+
+        # 1c) DedProger dialog («Black Hole») renders cleanly and exposes core/presets/deep_field.ogg
+        dlg_d = DedProgerEasterEggDialog(enable_audio=False)
+        try:
+            self.assertEqual(dlg_d.width(), 720)
+            self.assertEqual(dlg_d.height(), 720)
+            self.assertEqual(dlg_d._audio_player._audio_filename, "core/presets/deep_field.ogg")
+            for sample_t in (0.0, 4.0, 16.9, 25.0):
+                dlg_d._canvas.render_frame(sample_t)
+            self.assertEqual(dlg_d._canvas._frame_bufs[0].shape, (BH_H, BH_W, 4))
+            self.assertTrue(bool((dlg_d._canvas._frame_bufs[dlg_d._canvas._latest_idx][..., 3] == 255).all()))
+        finally:
+            dlg_d.reject()
+            dlg_d.deleteLater()
+
+        # 2) MainWindow credit labels have clickable links for Blaite, DedProger, and alexxa69419
         win = MainWindow()
         try:
-            lbl = win._creator_credit_lbl
-            self.assertIn('href="blaite_easter_egg"', lbl.text())
-            self.assertIn("Blaite", lbl.text())
-            lbl.linkHovered.emit("blaite_easter_egg")
-            self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.PointingHandCursor)
-            lbl.linkHovered.emit("")
-            self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
+            checks = [
+                (win._creator_credit_lbl, "blaite_easter_egg", "Blaite", "_open_blaite_easter_egg"),
+                (win._tester_credit_lbl, "dedproger_easter_egg", "DedProger", "_open_dedproger_easter_egg"),
+                (win._inspired_credit_lbl, "alexxa_easter_egg", "alexxa69419", "_open_alexxa_easter_egg"),
+            ]
+            for lbl, href, nick, slot_name in checks:
+                self.assertIn(f'href="{href}"', lbl.text())
+                self.assertIn(nick, lbl.text())
+                lbl.linkHovered.emit(href)
+                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.PointingHandCursor)
+                lbl.linkHovered.emit("")
+                self.assertEqual(lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
 
-            with patch.object(win, "_open_blaite_easter_egg") as mock_open:
-                lbl.linkActivated.emit("blaite_easter_egg")
-                mock_open.assert_called_once()
+                with patch.object(win, slot_name) as mock_open:
+                    lbl.linkActivated.emit(href)
+                    mock_open.assert_called_once()
         finally:
             win.close()
             win.deleteLater()

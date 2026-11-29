@@ -1,5 +1,5 @@
 """
-ui/easter_egg.py — Пасхалка «Eye -> Heart» (ASCII 60 FPS анімація на PySide6 + NumPy).
+ui/theme_canvas.py — Резервний ASCII-рендерер тем (60 FPS, PySide6 + NumPy).
 """
 
 from __future__ import annotations
@@ -557,14 +557,17 @@ class _AsciiCanvasWidget(QWidget):
         painter.end()
 
 
-def get_easter_egg_audio_path() -> Optional[Path]:
-    """Повертає шлях до аудіотреку пасхалки `assets/easter_egg.ogg`, якщо файл існує."""
+def get_easter_egg_audio_path(filename: str = "assets/ambient_pulse.ogg") -> Optional[Path]:
+    """Повертає шлях до вбудованого аудіоресурсу за відносним шляхом у проєкті."""
     from core.config import BASE_DIR, BUNDLE_DIR
 
-    for candidate in (
-        BUNDLE_DIR / "assets" / "easter_egg.ogg",
-        BASE_DIR / "assets" / "easter_egg.ogg",
-    ):
+    rel = Path(filename)
+    candidates = (
+        (BUNDLE_DIR / rel, BASE_DIR / rel)
+        if rel.parts and rel.parts[0] in ("assets", "ui", "core")
+        else (BUNDLE_DIR / "assets" / rel, BASE_DIR / "assets" / rel)
+    )
+    for candidate in candidates:
         if candidate.is_file():
             return candidate
     return None
@@ -577,8 +580,14 @@ class _EasterEggAudioPlayer:
     плавно зациклюється та миттєво зупиняється при закритті вікна.
     """
 
-    def __init__(self, audio_path: Optional[Path] = None, start_delay_sec: float = 1.0) -> None:
+    def __init__(
+        self,
+        audio_path: Optional[Path] = None,
+        start_delay_sec: float = 1.0,
+        audio_filename: str = "assets/ambient_pulse.ogg",
+    ) -> None:
         self._audio_path = audio_path
+        self._audio_filename = audio_filename
         self._start_delay_sec = max(0.0, float(start_delay_sec))
         self._stop_event = threading.Event()
         self._stream_lock = threading.Lock()
@@ -629,7 +638,7 @@ class _EasterEggAudioPlayer:
         return 0.85
 
     def start(self) -> bool:
-        path = self._audio_path or get_easter_egg_audio_path()
+        path = self._audio_path or get_easter_egg_audio_path(self._audio_filename)
         if path is None or not path.is_file():
             return False
         if self._thread is not None and self._thread.is_alive():
@@ -744,8 +753,8 @@ class _EasterEggAudioPlayer:
         self._thread = None
 
 
-class BlaiteEasterEggDialog(QDialog):
-    """Вікно пасхалки «Eye -> Heart», що відкривається при натисканні на нік Blaite."""
+class AlexxaEasterEggDialog(QDialog):
+    """Вікно пасхалки «Eye -> Heart», що відкривається при натисканні на нік alexxa69419."""
 
     def __init__(
         self,

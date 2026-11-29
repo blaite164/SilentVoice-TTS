@@ -9475,30 +9475,46 @@ class MainWindow(QMainWindow):
             "background-color: #202638; color: #EEF2FF; border: 1px solid #5B6396; "
             "border-radius: 9px; padding: 8px 13px; font-size: 13.5px;"
         )
-        creator_lbl = QLabel(
-            f"✍️ {tr('audio.credits.created_by', 'Створив')}: "
-            f"<a href=\"blaite_easter_egg\" style=\"color: #EEF2FF; text-decoration: none;\"><b>Blaite</b></a>"
-        )
-        creator_lbl.setStyleSheet(credit_pill_style)
-        creator_lbl.setTextFormat(Qt.TextFormat.RichText)
-        creator_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        creator_lbl.setOpenExternalLinks(False)
-        creator_lbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        creator_lbl.linkHovered.connect(
-            lambda link, lbl=creator_lbl: lbl.setCursor(
-                Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor
+
+        def _make_credit_pill(prefix: str, nick: str, href: str, slot_name: str) -> QLabel:
+            lbl = QLabel(
+                f"{prefix}: "
+                f"<a href=\"{href}\" style=\"color: #EEF2FF; text-decoration: none;\"><b>{nick}</b></a>"
             )
+            lbl.setStyleSheet(credit_pill_style)
+            lbl.setTextFormat(Qt.TextFormat.RichText)
+            lbl.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            lbl.setOpenExternalLinks(False)
+            lbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            lbl.linkHovered.connect(
+                lambda link, w=lbl: w.setCursor(
+                    Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor
+                )
+            )
+            lbl.linkActivated.connect(lambda _href="", name=slot_name: getattr(self, name)())
+            return lbl
+
+        creator_lbl = _make_credit_pill(
+            f"✍️ {tr('audio.credits.created_by', 'Створив')}",
+            "Blaite",
+            "blaite_easter_egg",
+            "_open_blaite_easter_egg",
         )
-        creator_lbl.linkActivated.connect(lambda _href="": self._open_blaite_easter_egg())
         self._creator_credit_lbl = creator_lbl
-        tester_lbl = QLabel(
-            f"🧪 {tr('audio.credits.tested_by', 'Протестував')}: <b>DedProger</b>"
+        tester_lbl = _make_credit_pill(
+            f"🧪 {tr('audio.credits.tested_by', 'Протестував')}",
+            "DedProger",
+            "dedproger_easter_egg",
+            "_open_dedproger_easter_egg",
         )
-        tester_lbl.setStyleSheet(credit_pill_style)
-        inspired_lbl = QLabel(
-            f"💡 {tr('audio.credits.inspired_by', 'Надихнула на створення')}: <b>alexxa69419</b>"
+        self._tester_credit_lbl = tester_lbl
+        inspired_lbl = _make_credit_pill(
+            f"💡 {tr('audio.credits.inspired_by', 'Надихнула на створення')}",
+            "alexxa69419",
+            "alexxa_easter_egg",
+            "_open_alexxa_easter_egg",
         )
-        inspired_lbl.setStyleSheet(credit_pill_style)
+        self._inspired_credit_lbl = inspired_lbl
         credits_people = QWidget()
         credits_policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         credits_policy.setHeightForWidth(True)
@@ -9535,10 +9551,24 @@ class MainWindow(QMainWindow):
             self._populate_audio_devices(refresh_backend=True)
 
     def _open_blaite_easter_egg(self) -> None:
-        """Відкриває пасхалку «Eye -> Heart» при натисканні на нік Blaite."""
-        from ui.easter_egg import BlaiteEasterEggDialog
+        """Відкриває анімацію при натисканні на нік Blaite."""
+        from core.fx.wing_shader import BlaiteEasterEggDialog
 
         dlg = BlaiteEasterEggDialog(self)
+        dlg.exec()
+
+    def _open_dedproger_easter_egg(self) -> None:
+        """Відкриває анімацію при натисканні на нік DedProger."""
+        from ui.effects.horizon_view import DedProgerEasterEggDialog
+
+        dlg = DedProgerEasterEggDialog(self)
+        dlg.exec()
+
+    def _open_alexxa_easter_egg(self) -> None:
+        """Відкриває анімацію при натисканні на нік alexxa69419."""
+        from ui.theme_canvas import AlexxaEasterEggDialog
+
+        dlg = AlexxaEasterEggDialog(self)
         dlg.exec()
 
     def _open_update_dialog(self, initial_release: Optional[Any] = None) -> None:
