@@ -1006,26 +1006,81 @@ def _apply_stream_fade_in(samples: np.ndarray, sr: int, fade_in_ms: float = 12.0
     return x
 
 
-class _DeviceTrack:
-    __slots__ = ("audio", "done_event", "cursor", "stopping")
+def _apply_live_gain_block(
+    chunk: np.ndarray,
+    prev_gain: float,
+    target_gain: float,
+) -> np.ndarray:
+    """Застосовує плавну зміну гучності на аудіоблок (без клацань) + м'який tanh-лімітер."""
+    if len(chunk) == 0:
+        return chunk
+    if prev_gain <= 0.0 and target_gain <= 0.0:
+        return np.zeros_like(chunk)
+    if abs(prev_gain - target_gain) < 1e-4:
+        if abs(target_gain - 1.0) < 1e-4:
+            return np.clip(chunk, -1.0, 1.0)
+        scaled = chunk * np.float32(target_gain)
+    else:
+        ramp = np.linspace(prev_gain, target_gain, len(chunk), dtype=np.float32)
+        scaled = chunk * (ramp[:, None] if chunk.ndim == 2 else ramp)
+    peak = float(np.max(np.abs(scaled)))
+    if peak > 0.82:
+        threshold = 0.82
+        mask = np.abs(scaled) > threshold
+        if np.any(mask):
+            excess = np.abs(scaled[mask]) - threshold
+            compressed = threshold + 0.17 * np.tanh(excess / 0.30)
+            scaled[mask] = np.sign(scaled[mask]) * compressed
+    return np.clip(scaled, -1.0, 1.0).astype(np.float32, copy=False)
 
-    def __init__(self, audio: np.ndarray, done_event: threading.Event) -> None:
+
+def _read_track_target_gain(trk: Union["_DeviceTrack", "_StreamingDeviceTrack"]) -> float:
+    getter = trk.volume_getter
+    if getter is None:
+        return 1.0
+    try:
+        return max(0.0, min(2.0, float(getter()) / 100.0))
+    except Exception:
+        return trk.current_gain
+
+
+class _DeviceTrack:
+    __slots__ = ("audio", "done_event", "cursor", "stopping", "volume_getter", "current_gain")
+
+    def __init__(
+        self,
+        audio: np.ndarray,
+        done_event: threading.Event,
+        volume_getter: Optional[Callable[[], int]] = None,
+    ) -> None:
         self.audio = audio
         self.done_event = done_event
         self.cursor = 0
         self.stopping = False
+        self.volume_getter = volume_getter
+        self.current_gain = 1.0
+        if volume_getter is not None:
+            self.current_gain = _read_track_target_gain(self)
 
 
 class _StreamingDeviceTrack:
-    __slots__ = ("chunks", "done_event", "cursor", "played_frames", "eof", "stopping")
+    __slots__ = ("chunks", "done_event", "cursor", "played_frames", "eof", "stopping", "volume_getter", "current_gain")
 
-    def __init__(self, done_event: threading.Event) -> None:
+    def __init__(
+        self,
+        done_event: threading.Event,
+        volume_getter: Optional[Callable[[], int]] = None,
+    ) -> None:
         self.chunks: deque[np.ndarray] = deque()
         self.done_event = done_event
         self.cursor = 0
         self.played_frames = 0
         self.eof = False
         self.stopping = False
+        self.volume_getter = volume_getter
+        self.current_gain = 1.0
+        if volume_getter is not None:
+            self.current_gain = _read_track_target_gain(self)
 
 
 class _LocalTrackHandle:
@@ -1084,6 +1139,8 @@ class _HotSwapContext:
         "monitor_only",
         "primary_name",
         "recovery_attempts",
+        "prim_vol_getter",
+        "sec_vol_getter",
     )
 
     def __init__(
@@ -1099,6 +1156,8 @@ class _HotSwapContext:
         sec_dev_indices: List[Optional[int]],
         monitor_only: bool,
         primary_name: str,
+        prim_vol_getter: Optional[Callable[[], int]] = None,
+        sec_vol_getter: Optional[Callable[[], int]] = None,
     ) -> None:
         self.sr = sr
         self.prim_audio = prim_audio
@@ -1111,6 +1170,8 @@ class _HotSwapContext:
         self.monitor_only = monitor_only
         self.primary_name = primary_name
         self.recovery_attempts = 0
+        self.prim_vol_getter = prim_vol_getter
+        self.sec_vol_getter = sec_vol_getter
 
 
 def _resample_audio_fast(arr: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
@@ -1271,6 +1332,7 @@ class _PersistentDevicePlayer:
                 self._last_active_at = time.monotonic()
             remaining_tracks: List[Union[_DeviceTrack, _StreamingDeviceTrack]] = []
             for trk in self._tracks:
+                target_gain = _read_track_target_gain(trk)
                 if isinstance(trk, _StreamingDeviceTrack):
                     if trk.stopping:
                         if trk.chunks:
@@ -1279,12 +1341,15 @@ class _PersistentDevicePlayer:
                             fade_n = min(frames, max(0, rem), 64)
                             if fade_n > 0:
                                 chunk = head[trk.cursor : trk.cursor + fade_n]
-                                ramp = np.linspace(1.0, 0.0, fade_n, endpoint=False, dtype=np.float32)[:, None]
-                                mix[:fade_n] += chunk * ramp
+                                mix[:fade_n] += _apply_live_gain_block(chunk, trk.current_gain, 0.0)
+                        trk.current_gain = 0.0
                         trk.chunks.clear()
                         completed.append(trk.done_event)
                         continue
                     written = 0
+                    trk_buf: Optional[np.ndarray] = None
+                    if trk.volume_getter is not None:
+                        trk_buf = np.zeros((frames, self.channels), dtype=np.float32)
                     while written < frames and trk.chunks:
                         head = trk.chunks[0]
                         rem = len(head) - trk.cursor
@@ -1293,13 +1358,22 @@ class _PersistentDevicePlayer:
                             trk.cursor = 0
                             continue
                         take = min(frames - written, rem)
-                        mix[written : written + take] += head[trk.cursor : trk.cursor + take]
+                        seg = head[trk.cursor : trk.cursor + take]
+                        if trk_buf is not None:
+                            trk_buf[written : written + take] = seg
+                        else:
+                            mix[written : written + take] += seg
                         trk.cursor += take
                         trk.played_frames += take
                         written += take
                         if trk.cursor >= len(head):
                             trk.chunks.popleft()
                             trk.cursor = 0
+                    if trk_buf is not None and written > 0:
+                        mix[:written] += _apply_live_gain_block(trk_buf[:written], trk.current_gain, target_gain)
+                        trk.current_gain = target_gain
+                    elif trk.volume_getter is not None:
+                        trk.current_gain = target_gain
                     if not trk.chunks and trk.eof:
                         completed.append(trk.done_event)
                     else:
@@ -1314,12 +1388,17 @@ class _PersistentDevicePlayer:
                     fade_n = min(frames, rem, 64)
                     if fade_n > 0:
                         chunk = trk.audio[trk.cursor : trk.cursor + fade_n]
-                        ramp = np.linspace(1.0, 0.0, fade_n, endpoint=False, dtype=np.float32)[:, None]
-                        mix[:fade_n] += chunk * ramp
+                        mix[:fade_n] += _apply_live_gain_block(chunk, trk.current_gain, 0.0)
+                    trk.current_gain = 0.0
                     completed.append(trk.done_event)
                     continue
                 take = min(frames, rem)
-                mix[:take] += trk.audio[trk.cursor : trk.cursor + take]
+                seg = trk.audio[trk.cursor : trk.cursor + take]
+                if trk.volume_getter is not None:
+                    mix[:take] += _apply_live_gain_block(seg, trk.current_gain, target_gain)
+                    trk.current_gain = target_gain
+                else:
+                    mix[:take] += seg
                 trk.cursor += take
                 if trk.cursor >= len(trk.audio):
                     completed.append(trk.done_event)
@@ -1386,10 +1465,15 @@ class _PersistentDevicePlayer:
             arr = _resample_audio_fast(arr, int(sr), self.samplerate)
         return np.ascontiguousarray(arr, dtype=np.float32)
 
-    def enqueue(self, samples: np.ndarray, sr: int) -> _LocalTrackHandle:
+    def enqueue(
+        self,
+        samples: np.ndarray,
+        sr: int,
+        volume_getter: Optional[Callable[[], int]] = None,
+    ) -> _LocalTrackHandle:
         prepared = self._prepare_audio(samples, sr)
         done_event = threading.Event()
-        trk = _DeviceTrack(prepared, done_event)
+        trk = _DeviceTrack(prepared, done_event, volume_getter=volume_getter)
         with self._lock:
             if self._closed or self._broken or self._stream is None:
                 raise RuntimeError("Device stream is not active")
@@ -1397,9 +1481,12 @@ class _PersistentDevicePlayer:
             self._last_active_at = time.monotonic()
         return _LocalTrackHandle(self, trk)
 
-    def enqueue_stream(self) -> _StreamingTrackHandle:
+    def enqueue_stream(
+        self,
+        volume_getter: Optional[Callable[[], int]] = None,
+    ) -> _StreamingTrackHandle:
         done_event = threading.Event()
-        trk = _StreamingDeviceTrack(done_event)
+        trk = _StreamingDeviceTrack(done_event, volume_getter=volume_getter)
         with self._lock:
             if self._closed or self._broken or self._stream is None:
                 raise RuntimeError("Device stream is not active")
@@ -1504,6 +1591,7 @@ class DualAudioRouter:
         self._gen_lock = threading.Lock()
         self._generation = 0
         self._active_generation: Optional[int] = None
+        self._next_track_volume_getter: Optional[Callable[[], int]] = None
 
     @property
     def is_playing(self) -> bool:
@@ -1583,8 +1671,9 @@ class DualAudioRouter:
                     self._players[device_idx] = player
                 except Exception:
                     return None
+        vol_getter = self._next_track_volume_getter
         try:
-            handle = player.enqueue(samples, sr)
+            handle = player.enqueue(samples, sr, volume_getter=vol_getter)
             self._schedule_idle_reap()
             return handle
         except Exception:
@@ -1596,7 +1685,7 @@ class DualAudioRouter:
                 player = _PersistentDevicePlayer(device_idx, sr)
                 with self._players_lock:
                     self._players[device_idx] = player
-                handle = player.enqueue(samples, sr)
+                handle = player.enqueue(samples, sr, volume_getter=vol_getter)
                 self._schedule_idle_reap()
                 return handle
             except Exception:
@@ -1633,6 +1722,35 @@ class DualAudioRouter:
         print(f"[AudioRouter] Не вдалося відкрити аудіопристрій (index={device_idx})")
         return None
 
+    def _start_on_single_device_with_vol(
+        self,
+        samples: np.ndarray,
+        sr: int,
+        device_idx: Optional[int],
+        allow_speaker_fallback: bool = True,
+        volume_getter: Optional[Callable[[], int]] = None,
+    ) -> Optional[_LocalTrackHandle]:
+        prev = self._next_track_volume_getter
+        self._next_track_volume_getter = volume_getter
+        try:
+            return self._start_on_single_device(samples, sr, device_idx, allow_speaker_fallback)
+        finally:
+            self._next_track_volume_getter = prev
+
+    def _start_stream_on_single_device_with_vol(
+        self,
+        device_idx: Optional[int],
+        preferred_sr: int,
+        allow_speaker_fallback: bool = True,
+        volume_getter: Optional[Callable[[], int]] = None,
+    ) -> Optional[_StreamingTrackHandle]:
+        prev = self._next_track_volume_getter
+        self._next_track_volume_getter = volume_getter
+        try:
+            return self._start_stream_on_single_device(device_idx, preferred_sr, allow_speaker_fallback)
+        finally:
+            self._next_track_volume_getter = prev
+
     def _close_player_for_device(self, device_idx: Optional[int], abort: bool = True) -> None:
         with self._players_lock:
             player = self._players.pop(device_idx, None)
@@ -1657,7 +1775,13 @@ class DualAudioRouter:
         for t_idx in targets:
             if t_idx is not None and t_idx == active_prim_dev:
                 continue
-            h = self._start_on_single_device(rem_sec, hot_swap.sr, t_idx)
+            h = self._start_on_single_device_with_vol(
+                rem_sec,
+                hot_swap.sr,
+                t_idx,
+                True,
+                hot_swap.sec_vol_getter,
+            )
             if h is not None:
                 opened_idx = h._player.device_idx
                 if opened_idx in seen_devs:
@@ -1769,11 +1893,12 @@ class DualAudioRouter:
                 else:
                     new_prim_idx = resolve_default_output_device_index(skip_cable=False, _allow_refresh=False)
                 if new_prim_idx is not None or not hot_swap.primary_name:
-                    new_prim_h = self._start_on_single_device(
+                    new_prim_h = self._start_on_single_device_with_vol(
                         rem_prim,
                         hot_swap.sr,
                         new_prim_idx,
                         hot_swap.allow_prim_fallback,
+                        hot_swap.prim_vol_getter,
                     )
                     if new_prim_h is not None:
                         hot_swap.prim_handle = new_prim_h
@@ -1901,16 +2026,31 @@ class DualAudioRouter:
                 secondary_enabled = bool(config.get("secondary_enabled", True))
                 secondary_vol = int(config.get("secondary_volume", 85))
 
+                def _live_primary_vol() -> int:
+                    return max(0, min(200, int(config.get("primary_volume", 100))))
+
+                def _live_secondary_vol_tts() -> int:
+                    if not bool(config.get("secondary_enabled", True)):
+                        return 0
+                    return max(0, min(200, int(config.get("secondary_volume", 85))))
+
+                init_sec_nonzero = secondary_vol > 0
+
+                def _live_monitor_vol() -> int:
+                    v = max(0, min(200, int(config.get("secondary_volume", 85))))
+                    if v > 0 or init_sec_nonzero:
+                        return v
+                    return 90
+
                 primary_idx, secondary_targets = resolve_playback_device_indices(primary_name, primary_off)
 
                 if monitor_only:
                     _log_audio(
                         f"[AudioRouter] Маршрут [preview]: secondary={[ _describe_device_for_log(i) for i in secondary_targets ]}"
                     )
-                    mon_samples = apply_volume_and_limiter(cleaned, secondary_vol if secondary_vol > 0 else 90)
                     mon_handles: List[_LocalTrackHandle] = []
                     for t_idx in secondary_targets:
-                        h = self._start_on_single_device(mon_samples, sr, t_idx)
+                        h = self._start_on_single_device_with_vol(cleaned, sr, t_idx, True, _live_monitor_vol)
                         if h is not None:
                             mon_handles.append(h)
                     self._notify_playback_queued(mon_handles, on_playback_queued)
@@ -1920,11 +2060,12 @@ class DualAudioRouter:
                         prim_handle=None,
                         prim_dev_idx=None,
                         allow_prim_fallback=False,
-                        sec_audio=mon_samples,
+                        sec_audio=cleaned,
                         sec_handles=list(mon_handles),
                         sec_dev_indices=[h._player.device_idx for h in mon_handles],
                         monitor_only=True,
                         primary_name=primary_name,
+                        sec_vol_getter=_live_monitor_vol,
                     )
                     self._wait_handles(mon_handles, hot_swap=hot_swap)
                     return
@@ -1946,37 +2087,42 @@ class DualAudioRouter:
                     )
                     if vban_target[0] and vban_vol > 0:
                         try:
-                            vban_samples = apply_volume_and_limiter(cleaned, vban_vol)
                             vban_handle = start_vban_samples(
-                                vban_samples,
+                                cleaned,
                                 sr,
                                 *vban_target,
                                 kind="speech",
+                                gain=float(vban_vol) / 100.0,
+                                gain_getter=lambda: max(0.0, min(2.0, float(config.get("vban_volume", 100)) / 100.0)),
                             )
                         except Exception as exc:
                             print(f"[VBAN] Не вдалося надіслати звук: {exc}")
 
-                # Формуємо унікальний список задач (role, device_idx, samples_array, allow_speaker_fallback),
+                # Формуємо унікальний список задач (role, device_idx, samples_array, allow_speaker_fallback, vol_getter),
                 # щоб ніколи не відкривати один і той самий пристрій двічі.
-                device_jobs: List[Tuple[str, Optional[int], np.ndarray, bool]] = []
+                device_jobs: List[Tuple[str, Optional[int], np.ndarray, bool, Callable[[], int]]] = []
                 used_indices: set = set()
                 prim_samples: Optional[np.ndarray] = None
                 sec_samples_for_swap: Optional[np.ndarray] = None
+                prim_vol_getter_used: Optional[Callable[[], int]] = None
+                sec_vol_getter_used: Optional[Callable[[], int]] = None
                 allow_prim_fallback = False
 
                 # 1. Основний вивід (Віртуальний мікрофон / обраний пристрій; якщо не знайдено — вимкнено)
-                if send_primary and not primary_off and primary_vol > 0 and primary_idx is not None:
-                    prim_samples = apply_volume_and_limiter(cleaned, primary_vol)
-                    device_jobs.append(("primary", primary_idx, prim_samples, allow_prim_fallback))
+                if send_primary and not primary_off and primary_idx is not None:
+                    prim_samples = cleaned
+                    prim_vol_getter_used = _live_primary_vol
+                    device_jobs.append(("primary", primary_idx, prim_samples, allow_prim_fallback, _live_primary_vol))
                     used_indices.add(primary_idx)
 
                 # 2. Додатковий вивід (Навушники / колонки для самоконтролю та OBS)
-                eff_sec_vol = secondary_vol if secondary_vol > 0 else (90 if not send_primary else 0)
-                if (secondary_enabled or not send_primary) and eff_sec_vol > 0:
-                    sec_samples_for_swap = apply_volume_and_limiter(cleaned, eff_sec_vol)
+                if secondary_enabled or not send_primary:
+                    sec_getter = _live_secondary_vol_tts if send_primary else _live_monitor_vol
+                    sec_samples_for_swap = cleaned
+                    sec_vol_getter_used = sec_getter
                     for s_idx in secondary_targets:
                         if s_idx not in used_indices:
-                            device_jobs.append(("secondary", s_idx, sec_samples_for_swap, True))
+                            device_jobs.append(("secondary", s_idx, sec_samples_for_swap, True, sec_getter))
                             used_indices.add(s_idx)
 
                 _log_audio(
@@ -1987,8 +2133,8 @@ class DualAudioRouter:
                 local_handles: List[_LocalTrackHandle] = []
                 prim_handle: Optional[_LocalTrackHandle] = None
                 sec_handles: List[_LocalTrackHandle] = []
-                for role, dev_idx, job_samples, allow_fb in device_jobs:
-                    h = self._start_on_single_device(job_samples, sr, dev_idx, allow_fb)
+                for role, dev_idx, job_samples, allow_fb, vol_getter in device_jobs:
+                    h = self._start_on_single_device_with_vol(job_samples, sr, dev_idx, allow_fb, vol_getter)
                     if h is not None:
                         local_handles.append(h)
                         if role == "primary":
@@ -2007,6 +2153,8 @@ class DualAudioRouter:
                     sec_dev_indices=[h._player.device_idx for h in sec_handles],
                     monitor_only=False,
                     primary_name=primary_name,
+                    prim_vol_getter=prim_vol_getter_used,
+                    sec_vol_getter=sec_vol_getter_used,
                 )
 
                 self._notify_playback_queued(local_handles, on_playback_queued)
@@ -2038,8 +2186,9 @@ class DualAudioRouter:
                     self._players[device_idx] = player
                 except Exception:
                     return None
+        vol_getter = self._next_track_volume_getter
         try:
-            handle = player.enqueue_stream()
+            handle = player.enqueue_stream(volume_getter=vol_getter)
             self._schedule_idle_reap()
             return handle
         except Exception:
@@ -2051,7 +2200,7 @@ class DualAudioRouter:
                 player = _PersistentDevicePlayer(device_idx, preferred_sr)
                 with self._players_lock:
                     self._players[device_idx] = player
-                handle = player.enqueue_stream()
+                handle = player.enqueue_stream(volume_getter=vol_getter)
                 self._schedule_idle_reap()
                 return handle
             except Exception:
@@ -2201,8 +2350,6 @@ class DualAudioRouter:
             self._active_generation = generation
             self._is_playing = True
             local_handles: List[_StreamingTrackHandle] = []
-            # Each target entry: (handle, vol_pct)
-            stream_targets: List[Tuple[_StreamingTrackHandle, int]] = []
             vban_q: Optional["queue.Queue[Optional[Tuple[np.ndarray, int]]]"] = None
             vban_done = threading.Event()
             vban_cur_lock = threading.Lock()
@@ -2221,9 +2368,24 @@ class DualAudioRouter:
                 collected_chunks: List[np.ndarray] = [first_samples]
                 primary_name = str(config.get("primary_output_device", "")).strip()
                 primary_off = primary_name == "__off__"
-                primary_vol = int(config.get("primary_volume", 100))
                 secondary_enabled = bool(config.get("secondary_enabled", True))
                 secondary_vol = int(config.get("secondary_volume", 85))
+
+                def _live_primary_vol_s() -> int:
+                    return max(0, min(200, int(config.get("primary_volume", 100))))
+
+                def _live_secondary_vol_s() -> int:
+                    if not bool(config.get("secondary_enabled", True)):
+                        return 0
+                    return max(0, min(200, int(config.get("secondary_volume", 85))))
+
+                init_sec_nz_s = secondary_vol > 0
+
+                def _live_monitor_vol_s() -> int:
+                    v = max(0, min(200, int(config.get("secondary_volume", 85))))
+                    if v > 0 or init_sec_nz_s:
+                        return v
+                    return 90
 
                 primary_idx, secondary_targets = resolve_playback_device_indices(primary_name, primary_off)
                 _log_audio(
@@ -2233,12 +2395,10 @@ class DualAudioRouter:
                 )
 
                 if monitor_only:
-                    mon_vol = secondary_vol if secondary_vol > 0 else 90
                     for t_idx in secondary_targets:
-                        h = self._start_stream_on_single_device(t_idx, stream_sr, allow_speaker_fallback=True)
+                        h = self._start_stream_on_single_device_with_vol(t_idx, stream_sr, True, _live_monitor_vol_s)
                         if h is not None:
                             local_handles.append(h)
-                            stream_targets.append((h, mon_vol))
                 else:
                     if bool(config.get("vban_enabled", False)) and vban_stream_override != "":
                         vban_vol = max(0, min(200, int(config.get("vban_volume", 100))))
@@ -2266,7 +2426,15 @@ class DualAudioRouter:
                                             break
                                         vsamp, vsr = pkt
                                         try:
-                                            vh = start_vban_samples(vsamp, vsr, *vban_target, kind="speech")
+                                            cur_vv = max(0, min(200, int(config.get("vban_volume", 100))))
+                                            vh = start_vban_samples(
+                                                vsamp,
+                                                vsr,
+                                                *vban_target,
+                                                kind="speech",
+                                                gain=float(cur_vv) / 100.0,
+                                                gain_getter=lambda: max(0.0, min(2.0, float(config.get("vban_volume", 100)) / 100.0)),
+                                            )
                                         except Exception as exc:
                                             print(f"[VBAN] Не вдалося надіслати звук: {exc}")
                                             continue
@@ -2291,22 +2459,22 @@ class DualAudioRouter:
 
                     used_indices: set = set()
                     allow_prim_fallback = False
-                    if send_primary and not primary_off and primary_vol > 0 and primary_idx is not None:
-                        h = self._start_stream_on_single_device(primary_idx, stream_sr, allow_prim_fallback)
+                    if send_primary and not primary_off and primary_idx is not None:
+                        h = self._start_stream_on_single_device_with_vol(
+                            primary_idx, stream_sr, allow_prim_fallback, _live_primary_vol_s
+                        )
                         if h is not None:
                             local_handles.append(h)
-                            stream_targets.append((h, primary_vol))
                             used_indices.add(primary_idx)
                             used_indices.add(h._player.device_idx)
 
-                    eff_sec_vol = secondary_vol if secondary_vol > 0 else (90 if not send_primary else 0)
-                    if (secondary_enabled or not send_primary) and eff_sec_vol > 0:
+                    if secondary_enabled or not send_primary:
+                        sec_getter_s = _live_secondary_vol_s if send_primary else _live_monitor_vol_s
                         for s_idx in secondary_targets:
                             if s_idx not in used_indices:
-                                h = self._start_stream_on_single_device(s_idx, stream_sr, True)
+                                h = self._start_stream_on_single_device_with_vol(s_idx, stream_sr, True, sec_getter_s)
                                 if h is not None:
                                     local_handles.append(h)
-                                    stream_targets.append((h, eff_sec_vol))
                                     used_indices.add(s_idx)
                                     used_indices.add(h._player.device_idx)
 
@@ -2317,10 +2485,10 @@ class DualAudioRouter:
                     arr = _apply_stream_fade_in(chunk_arr, chunk_sr) if is_first else np.asarray(chunk_arr, dtype=np.float32)
                     if gain_pct != 100:
                         arr = apply_volume_and_limiter(arr, gain_pct)
-                    for h, vol_pct in stream_targets:
-                        h.append(apply_volume_and_limiter(arr, vol_pct), chunk_sr)
+                    for h in local_handles:
+                        h.append(arr, chunk_sr)
                     if vban_q is not None and vban_vol > 0:
-                        vban_q.put((apply_volume_and_limiter(arr, vban_vol), chunk_sr))
+                        vban_q.put((arr, chunk_sr))
 
                 _push_chunk(first_samples, stream_sr, is_first=True)
                 self._schedule_idle_reap()
@@ -2346,7 +2514,7 @@ class DualAudioRouter:
                             tail_n = int(stream_sr * 0.055)
                             if tail_n > 0:
                                 tail = np.zeros(tail_n, dtype=np.float32)
-                                for h, _vol in stream_targets:
+                                for h in local_handles:
                                     h.append(tail, stream_sr)
                             full = (
                                 collected_chunks[0]

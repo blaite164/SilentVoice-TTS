@@ -1052,5 +1052,48 @@ class PersistentStreamTests(unittest.TestCase):
             self.assertEqual(cfg_store2["primary_output_device"], "__off__")
 
 
+class LiveVolumeTests(unittest.TestCase):
+    def test_live_gain_block_ramps_smoothly_and_limits(self) -> None:
+        from core.audio_router import _apply_live_gain_block
+
+        x = np.full((100, 2), 0.5, dtype=np.float32)
+        out = _apply_live_gain_block(x, 1.0, 0.0)
+        self.assertAlmostEqual(float(out[0, 0]), 0.5, places=2)
+        self.assertLess(float(out[-1, 0]), 0.02)
+        self.assertTrue(np.all(np.diff(out[:, 0]) <= 1e-6))
+        loud = _apply_live_gain_block(np.full(50, 0.9, dtype=np.float32), 2.0, 2.0)
+        self.assertLessEqual(float(np.max(np.abs(loud))), 1.0)
+
+    def test_playing_track_follows_volume_getter_in_real_time(self) -> None:
+        from core.audio_router import _DeviceTrack
+        import threading
+        vol = {"v": 100}
+        player = _PersistentDevicePlayer.__new__(_PersistentDevicePlayer)
+        player._lock = threading.Lock()
+        player._tracks = []
+        player.channels = 2
+        player.dtype = "float32"
+        player._last_active_at = 0.0
+        player._last_callback_at = 0.0
+        trk = _DeviceTrack(np.full((4000, 2), 0.4, dtype=np.float32), threading.Event(), volume_getter=lambda: vol["v"])
+        player._tracks.append(trk)
+
+        out1 = np.zeros((512, 2), dtype=np.float32)
+        player._callback(out1, 512, None, None)
+        self.assertAlmostEqual(float(out1[-1, 0]), 0.4, places=2)
+
+        vol["v"] = 50
+        player._callback(np.zeros((512, 2), dtype=np.float32), 512, None, None)  # ramp block
+        out3 = np.zeros((512, 2), dtype=np.float32)
+        player._callback(out3, 512, None, None)
+        self.assertAlmostEqual(float(out3[-1, 0]), 0.2, places=2)
+
+        vol["v"] = 0
+        player._callback(np.zeros((512, 2), dtype=np.float32), 512, None, None)
+        out5 = np.zeros((512, 2), dtype=np.float32)
+        player._callback(out5, 512, None, None)
+        self.assertAlmostEqual(float(out5[-1, 0]), 0.0, places=3)
+
+
 if __name__ == "__main__":
     unittest.main()

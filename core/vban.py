@@ -178,6 +178,30 @@ class VbanPlayback:
         return self.done_event.wait(timeout=timeout)
 
 
+def _apply_vban_live_gain(chunk: np.ndarray, prev_gain: float, target_gain: float) -> np.ndarray:
+    """Scale a VBAN packet smoothly from prev_gain to target_gain with soft limiting."""
+    if len(chunk) == 0:
+        return chunk
+    if prev_gain <= 0.0 and target_gain <= 0.0:
+        return np.zeros_like(chunk)
+    if abs(prev_gain - target_gain) < 1e-4:
+        if abs(target_gain - 1.0) < 1e-4:
+            return chunk
+        scaled = chunk * np.float32(target_gain)
+    else:
+        ramp = np.linspace(prev_gain, target_gain, len(chunk), dtype=np.float32)
+        scaled = chunk * (ramp[:, None] if chunk.ndim == 2 else ramp)
+    peak = float(np.max(np.abs(scaled)))
+    if peak > 0.82:
+        threshold = 0.82
+        mask = np.abs(scaled) > threshold
+        if np.any(mask):
+            excess = np.abs(scaled[mask]) - threshold
+            compressed = threshold + 0.17 * np.tanh(excess / 0.30)
+            scaled[mask] = np.sign(scaled[mask]) * compressed
+    return scaled
+
+
 @dataclass
 class _TrackRuntime:
     track_id: int
@@ -189,6 +213,8 @@ class _TrackRuntime:
     handle: VbanPlayback
     cursor: int = 0
     paused: bool = False
+    gain_getter: Optional[Callable[[], float]] = None
+    current_gain: float = 1.0
 
 
 @dataclass
@@ -280,6 +306,7 @@ class VbanOutput:
         kind: str = "speech",
         gain: float = 1.0,
         repeat: bool = False,
+        gain_getter: Optional[Callable[[], float]] = None,
     ) -> VbanPlayback:
         """Queue an audio track on the VBAN worker without blocking on network I/O."""
         key = _target(address, port, stream_name)
@@ -317,6 +344,7 @@ class VbanOutput:
                     handle,
                     reply_event,
                     reply_error,
+                    gain_getter,
                 )
             )
             self._cond.notify()
@@ -399,6 +427,7 @@ class VbanOutput:
             handle,
             reply_event,
             reply_error,
+            gain_getter,
         ) = cmd
 
         if kind == "test":
@@ -443,6 +472,14 @@ class VbanOutput:
         elif stream.next_send is None:
             stream.next_send = now
 
+        init_gain = gain
+        if gain_getter is not None:
+            try:
+                g_val = float(gain_getter())
+                if math.isfinite(g_val):
+                    init_gain = max(0.0, g_val)
+            except Exception:
+                pass
         self._tracks[track_id] = _TrackRuntime(
             track_id=track_id,
             kind=kind,
@@ -451,6 +488,8 @@ class VbanOutput:
             gain=gain,
             repeat=repeat,
             handle=handle,
+            gain_getter=gain_getter,
+            current_gain=init_gain,
         )
         if reply_event is not None:
             reply_event.set()
@@ -534,26 +573,31 @@ class VbanOutput:
             takes: list[tuple[_TrackRuntime, int]] = []
             for track in active:
                 total = len(track.audio)
+                target_gain = track.gain
+                if track.gain_getter is not None:
+                    try:
+                        g_val = float(track.gain_getter())
+                        if math.isfinite(g_val):
+                            target_gain = max(0.0, g_val)
+                    except Exception:
+                        target_gain = track.current_gain
                 if track.repeat:
+                    buf = np.empty((packet_frames, CHANNELS), dtype=np.float32)
                     written = 0
                     while written < packet_frames:
                         avail = total - track.cursor
                         take = min(packet_frames - written, avail)
-                        chunk = track.audio[track.cursor : track.cursor + take]
-                        if track.gain == 1.0:
-                            mix[written : written + take] += chunk
-                        else:
-                            mix[written : written + take] += chunk * track.gain
+                        buf[written : written + take] = track.audio[track.cursor : track.cursor + take]
                         track.cursor = (track.cursor + take) % total
                         written += take
+                    mix += _apply_vban_live_gain(buf, track.current_gain, target_gain)
+                    track.current_gain = target_gain
                     takes.append((track, packet_frames))
                 else:
                     take = min(packet_frames, total - track.cursor)
                     chunk = track.audio[track.cursor : track.cursor + take]
-                    if track.gain == 1.0:
-                        mix[:take] += chunk
-                    else:
-                        mix[:take] += chunk * track.gain
+                    mix[:take] += _apply_vban_live_gain(chunk, track.current_gain, target_gain)
+                    track.current_gain = target_gain
                     track.cursor += take
                     takes.append((track, take))
 
@@ -718,6 +762,7 @@ def start_samples(
     kind: str = "speech",
     gain: float = 1.0,
     repeat: bool = False,
+    gain_getter: Optional[Callable[[], float]] = None,
 ) -> VbanPlayback:
     """Start sending audio on the shared VBAN worker and return a playback handle."""
     return get_vban_output().start(
@@ -729,6 +774,7 @@ def start_samples(
         kind=kind,
         gain=gain,
         repeat=repeat,
+        gain_getter=gain_getter,
     )
 
 
@@ -742,6 +788,7 @@ def send_samples(
     repeat: bool = False,
     gain: float = 1.0,
     kind: str = "speech",
+    gain_getter: Optional[Callable[[], float]] = None,
 ) -> None:
     """Send float audio as paced VBAN PCM16 stereo 48 kHz packets."""
     handle = start_samples(
@@ -753,6 +800,7 @@ def send_samples(
         kind=kind,
         gain=gain,
         repeat=repeat,
+        gain_getter=gain_getter,
     )
     if stop_event is None:
         handle.wait()
@@ -772,6 +820,7 @@ def send_test(
     stream_name: str,
     stop_event: threading.Event,
     gain: float = 1.0,
+    gain_getter: Optional[Callable[[], float]] = None,
 ) -> None:
     """Repeat a short 660 Hz test beep over VBAN until stop_event is set."""
     duration = 1.5
@@ -799,6 +848,7 @@ def send_test(
         repeat=True,
         gain=gain,
         kind="test",
+        gain_getter=gain_getter,
     )
 
 
