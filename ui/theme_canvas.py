@@ -591,8 +591,14 @@ class _EasterEggAudioPlayer:
         self._start_delay_sec = max(0.0, float(start_delay_sec))
         self._stop_event = threading.Event()
         self._stream_lock = threading.Lock()
+        self._clock_lock = threading.Lock()
         self._stream: Any = None
         self._thread: Optional[threading.Thread] = None
+        self._sr = 0
+        self._stream_latency = 0.0
+        self._total_frames_written = 0
+        self._last_write_mono = 0.0
+        self._playback_failed = False
 
     @staticmethod
     def _pick_local_output_devices() -> list[Optional[int]]:
@@ -640,10 +646,18 @@ class _EasterEggAudioPlayer:
     def start(self) -> bool:
         path = self._audio_path or get_easter_egg_audio_path(self._audio_filename)
         if path is None or not path.is_file():
+            with self._clock_lock:
+                self._playback_failed = True
             return False
         if self._thread is not None and self._thread.is_alive():
             return True
         self._stop_event.clear()
+        with self._clock_lock:
+            self._sr = 0
+            self._stream_latency = 0.0
+            self._total_frames_written = 0
+            self._last_write_mono = 0.0
+            self._playback_failed = False
         self._thread = threading.Thread(
             target=self._play_loop,
             args=(path,),
@@ -653,22 +667,40 @@ class _EasterEggAudioPlayer:
         self._thread.start()
         return True
 
+    def get_playback_time(self) -> Optional[float]:
+        """Повертає поточний чутний час відтворення в секундах (із компенсацією буфера аудіо)."""
+        with self._clock_lock:
+            if self._total_frames_written <= 0 or self._sr <= 0:
+                return None
+            written_s = self._total_frames_written / float(self._sr)
+            since_write = max(0.0, min(0.12, time.perf_counter() - self._last_write_mono))
+            lat = self._stream_latency
+        return max(0.0, written_s + since_write - lat)
+
+    def is_unavailable(self) -> bool:
+        with self._clock_lock:
+            return self._playback_failed
+
     def _open_stream(self, sd: Any, samplerate: int, channels: int) -> Any:
         candidates = self._pick_local_output_devices()
         last_exc: Optional[Exception] = None
         for dev in candidates:
-            try:
-                stream = sd.OutputStream(
-                    samplerate=samplerate,
-                    channels=channels,
-                    dtype="float32",
-                    device=dev,
-                    blocksize=2048,
-                )
-                stream.start()
-                return stream
-            except Exception as exc:
-                last_exc = exc
+            for kwargs in (
+                {"blocksize": 1024, "latency": "low"},
+                {"blocksize": 2048},
+            ):
+                try:
+                    stream = sd.OutputStream(
+                        samplerate=samplerate,
+                        channels=channels,
+                        dtype="float32",
+                        device=dev,
+                        **kwargs,
+                    )
+                    stream.start()
+                    return stream
+                except Exception as exc:
+                    last_exc = exc
         if last_exc is not None:
             raise last_exc
         return None
@@ -682,6 +714,8 @@ class _EasterEggAudioPlayer:
             import sounddevice as sd
             import soundfile as sf
         except Exception:
+            with self._clock_lock:
+                self._playback_failed = True
             return
 
         try:
@@ -692,14 +726,23 @@ class _EasterEggAudioPlayer:
                     return
                 stream = self._open_stream(sd, sr, ch)
                 if stream is None:
+                    with self._clock_lock:
+                        self._playback_failed = True
                     return
                 with self._stream_lock:
                     self._stream = stream
+                with self._clock_lock:
+                    self._sr = sr
+                    try:
+                        self._stream_latency = max(0.0, float(getattr(stream, "latency", 0.0) or 0.0))
+                    except (TypeError, ValueError):
+                        self._stream_latency = 0.0
 
                 gain = np.float32(self._get_playback_gain())
-                fade_frames = max(1, int(sr * 0.35))
+                fade_sec = 0.08 if self._start_delay_sec <= 0.0 else 0.35
+                fade_frames = max(1, int(sr * fade_sec))
                 played_frames = 0
-                block_size = 2048
+                block_size = 1024
 
                 while not self._stop_event.is_set():
                     chunk = audio_file.read(block_size, dtype="float32", always_2d=True)
@@ -722,7 +765,13 @@ class _EasterEggAudioPlayer:
                     if self._stop_event.is_set():
                         break
                     stream.write(chunk)
+                    with self._clock_lock:
+                        self._total_frames_written += int(chunk.shape[0])
+                        self._last_write_mono = time.perf_counter()
         except Exception as exc:
+            with self._clock_lock:
+                if self._total_frames_written <= 0:
+                    self._playback_failed = True
             print(f"[EasterEgg] Помилка відтворення музики: {exc}")
         finally:
             with self._stream_lock:

@@ -623,6 +623,8 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             aborted = {"called": False}
 
             class _FakeStream:
+                latency = 0.09
+
                 def start(self) -> None:
                     pass
 
@@ -640,9 +642,18 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                     pass
 
             player = _EasterEggAudioPlayer(audio_path, start_delay_sec=0.0, audio_filename=audio_name)
+            self.assertIsNone(player.get_playback_time())
             with patch.object(player, "_open_stream", return_value=_FakeStream()):
                 self.assertTrue(player.start())
                 self.assertTrue(wrote_ev.wait(timeout=2.0))
+                import time as _t
+                deadline = _t.monotonic() + 1.0
+                pt = player.get_playback_time()
+                while pt is None and _t.monotonic() < deadline:
+                    _t.sleep(0.01)
+                    pt = player.get_playback_time()
+                self.assertIsNotNone(pt)
+                self.assertGreaterEqual(pt, 0.0)
                 player.stop()
                 self.assertTrue(aborted["called"])
 

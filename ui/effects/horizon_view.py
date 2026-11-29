@@ -13,7 +13,7 @@ import re
 import threading
 import time
 import tokenize
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import (
@@ -1065,10 +1065,19 @@ class _AsciiCanvasWidget(QWidget):
 
     _frame_ready = Signal()
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        time_provider: Optional[Callable[[], Optional[float]]] = None,
+        audio_unavailable: Optional[Callable[[], bool]] = None,
+    ) -> None:
         super().__init__(parent)
         import numpy as np
 
+        self._time_provider = time_provider
+        self._audio_unavailable = audio_unavailable
+        self._wait_audio_t0 = 0.0
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
 
         self._scene = _make_scene()
@@ -1106,6 +1115,7 @@ class _AsciiCanvasWidget(QWidget):
             return
         self._stop_event.clear()
         self._start_t = time.perf_counter()
+        self._wait_audio_t0 = self._start_t
         self._sim = _Sim(self._scene)
         self._worker = threading.Thread(
             target=self._render_loop,
@@ -1126,7 +1136,19 @@ class _AsciiCanvasWidget(QWidget):
         next_t = time.perf_counter()
         while not self._stop_event.is_set():
             now = time.perf_counter()
-            t = (now - self._start_t) % CYCLE_DURATION
+            raw_t: Optional[float] = self._time_provider() if self._time_provider is not None else None
+            if raw_t is None:
+                if (
+                    self._time_provider is not None
+                    and not (self._audio_unavailable is not None and self._audio_unavailable())
+                    and (now - self._wait_audio_t0) < 1.5
+                ):
+                    self._start_t = now
+                    raw_t = 0.0
+                else:
+                    self._time_provider = None
+                    raw_t = now - self._start_t
+            t = raw_t % CYCLE_DURATION
             if t < self._sim.t - 1e-6:
                 self._sim = _Sim(self._scene)
             self._sim.advance_to(t)
@@ -1218,15 +1240,20 @@ class DedProgerEasterEggDialog(QDialog):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        self._canvas = _AsciiCanvasWidget(self)
-        lay.addWidget(self._canvas)
-
         self._audio_player = _EasterEggAudioPlayer(
             audio_path=get_easter_egg_audio_path("core/presets/deep_field.ogg"),
             start_delay_sec=0.0,
             audio_filename="core/presets/deep_field.ogg",
         )
         should_play_audio = enable_audio if enable_audio is not None else (not is_offscreen)
+
+        self._canvas = _AsciiCanvasWidget(
+            self,
+            time_provider=self._audio_player.get_playback_time if should_play_audio else None,
+            audio_unavailable=self._audio_player.is_unavailable if should_play_audio else None,
+        )
+        lay.addWidget(self._canvas)
+
         if should_play_audio:
             self._audio_player.start()
 
