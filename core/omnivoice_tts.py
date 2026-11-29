@@ -424,8 +424,8 @@ def get_omnivoice_cache_signature() -> str:
         except OSError:
             ref_stat = ref_path_val
         ref_txt = str(config.get("omnivoice_ref_text", "") or "").strip()
-        reaction_seed = get_active_omnivoice_seed()
-        return f"ov:clone:{quant}:s{steps}:d{denoise}:{ref_stat}:{ref_txt}:reaction-seed-v1-{reaction_seed}"
+        clone_seed = get_active_omnivoice_seed()
+        return f"ov:clone:{quant}:s{steps}:d{denoise}:{ref_stat}:{ref_txt}:clone-seed-v2-{clone_seed}"
 
     instruct = get_active_omnivoice_design_instruct()
     seed = get_active_omnivoice_seed()
@@ -1861,27 +1861,27 @@ def _resolve_active_synth_params(lang: str, *, whisper: bool = False) -> Dict[st
 
 
 def _resolve_segment_synth_params(lang: str, seg_text: str, *, whisper: bool = False) -> Dict[str, Any]:
-    """Use a stable seed for native reaction tags when cloning, so laughter and similar sounds don't vary randomly."""
+    """Use a repeatable, text-specific seed for all cloned OmniVoice segments."""
     params = _resolve_active_synth_params(lang, whisper=whisper)
-    if params.get("ref_wav") is None or params.get("seed") is not None:
+    ref_raw = str(config.get("omnivoice_ref_path", "") or "").strip()
+    if normalize_omnivoice_mode() != "clone" or not ref_raw or not Path(ref_raw).is_file():
         return params
 
-    from core.omnivoice_tags import OMNIVOICE_REACTION_TAGS
-
-    lowered = str(seg_text or "").lower()
-    has_native_reaction = any(
-        spec.tag != "[whisper]" and spec.tag.lower() in lowered
-        for spec in OMNIVOICE_REACTION_TAGS
+    try:
+        ref_stat = Path(ref_raw).stat()
+        ref_identity = f"{Path(ref_raw).resolve()}|{ref_stat.st_size}|{ref_stat.st_mtime_ns}"
+    except OSError:
+        ref_identity = ref_raw
+    base_seed = params.get("seed")
+    if base_seed is None:
+        base_seed = get_active_omnivoice_seed()
+    seed_material = (
+        f"silentvoice-omnivoice-clone-seed-v2\0{ref_identity}\0{base_seed}"
+        f"\0{str(lang or '').strip().lower()}\0{str(seg_text or '')}"
     )
-    if not has_native_reaction:
-        return params
-
-    # Clone mode normally leaves seed unset. That makes an emotion tag such as
-    # [laughter] produce different sounds for the same input and leaves an
-    # arbitrary sample pinned in the audio cache. Use the configured seed for
-    # reaction-bearing segments while preserving untagged clone synthesis.
     stable_params = dict(params)
-    stable_params["seed"] = get_active_omnivoice_seed()
+    digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
+    stable_params["seed"] = int.from_bytes(digest[:4], "big") % 2_000_000_000
     return stable_params
 
 

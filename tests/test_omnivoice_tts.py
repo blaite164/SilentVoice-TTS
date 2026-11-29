@@ -226,19 +226,32 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
             config.set("omnivoice_design_seed", old_seed)
             config.set("omnivoice_ref_path", old_ref)
 
-    def test_clone_reaction_segments_use_configured_seed(self) -> None:
+    def test_clone_segments_use_repeatable_text_specific_seeds(self) -> None:
         from core import omnivoice_tts as ov
 
-        base_params = {"ref_wav": Path("clone.wav"), "seed": None}
-        with (
-            mock.patch.object(ov, "_resolve_active_synth_params", return_value=base_params),
-            mock.patch.object(ov, "get_active_omnivoice_seed", return_value=2468),
-        ):
-            reaction = ov._resolve_segment_synth_params("uk", "[laughter]", whisper=False)
-            plain = ov._resolve_segment_synth_params("uk", "Привіт.", whisper=False)
+        old_mode = config.get("omnivoice_mode", "clone")
+        old_ref = config.get("omnivoice_ref_path", "")
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                ref_path = Path(td) / "clone.wav"
+                ref_path.write_bytes(b"reference")
+                config.set("omnivoice_mode", "clone")
+                config.set("omnivoice_ref_path", str(ref_path))
+                base_params = {"ref_wav": ref_path, "seed": None}
+                with (
+                    mock.patch.object(ov, "_resolve_active_synth_params", return_value=base_params),
+                    mock.patch.object(ov, "get_active_omnivoice_seed", return_value=2468),
+                ):
+                    laugh_a = ov._resolve_segment_synth_params("uk", "[laughter]", whisper=False)
+                    laugh_b = ov._resolve_segment_synth_params("uk", "[laughter]", whisper=False)
+                    phrase = ov._resolve_segment_synth_params("uk", "Привіт.", whisper=False)
 
-        self.assertEqual(reaction["seed"], 2468)
-        self.assertIsNone(plain["seed"])
+                self.assertIsInstance(laugh_a["seed"], int)
+                self.assertEqual(laugh_a["seed"], laugh_b["seed"])
+                self.assertNotEqual(laugh_a["seed"], phrase["seed"])
+        finally:
+            config.set("omnivoice_mode", old_mode)
+            config.set("omnivoice_ref_path", old_ref)
 
     def test_omnivoice_settings_dialog_roundtrip(self) -> None:
         from PySide6.QtWidgets import QApplication
