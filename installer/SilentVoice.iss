@@ -171,14 +171,17 @@ begin
   end;
 end;
 
-procedure KillProcessTree(const ImageName: String; var KilledAny: Boolean);
+procedure ForceKillProcessByName(const ImageName: String; var KilledAny: Boolean);
 var
   Attempt: Integer;
   ResultCode: Integer;
 begin
+  // Важливо: НЕ використовувати /T для SilentVoice.exe, інакше при запуску
+  // автооновлення через ShellExecute("runas") інсталятор може бути в дереві
+  // дочірніх процесів SilentVoice.exe і вб'є сам себе.
   for Attempt := 1 to 10 do
   begin
-    if Exec('taskkill.exe', '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    if Exec('taskkill.exe', '/F /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
     begin
       KilledAny := True;
       Sleep(200);
@@ -202,11 +205,11 @@ begin
   // але сам процес ще може висіти при вивантаженні локальних моделей.
   // Тому завжди примусово завершуємо процес за ім'ям без опори лише на м'ютекс.
   KilledAny := False;
-  KillProcessTree('{#AppExeName}', KilledAny);
-  KillProcessTree('llama-server.exe', KilledAny);
-  KillProcessTree('llama-tts.exe', KilledAny);
-  KillProcessTree('tts-server.exe', KilledAny);
-  KillProcessTree('whisper-cli.exe', KilledAny);
+  ForceKillProcessByName('{#AppExeName}', KilledAny);
+  ForceKillProcessByName('llama-server.exe', KilledAny);
+  ForceKillProcessByName('llama-tts.exe', KilledAny);
+  ForceKillProcessByName('tts-server.exe', KilledAny);
+  ForceKillProcessByName('whisper-cli.exe', KilledAny);
 
   if CheckForMutexes('{#AppMutexName}') then
   begin
