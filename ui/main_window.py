@@ -2122,11 +2122,11 @@ class MainWindow(QMainWindow):
             "zonos3_mini": 4.0,
         }
         engine_vram_hints = {
-            "omnivoice": ("2", False),
-            "zonos3_mini": ("4", False),
-            "qwen3_tts": ("4", False),
-            "kokoro_82m": ("1", True),
-            "soprano_1_1": ("1", True),
+            "omnivoice": ("1", False),
+            "zonos3_mini": ("2.5", False),
+            "qwen3_tts": ("3.5", False),
+            "kokoro_82m": ("0.5", True),
+            "soprano_1_1": ("0.5", True),
         }
         has_gpu = has_hardware_gpu()
         vram_gb = get_discrete_gpu_vram_gb() if has_gpu else None

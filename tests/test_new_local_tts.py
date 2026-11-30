@@ -537,7 +537,7 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                         self.assertIn("omnivoice", win._engine_cards_ui)
                         ov_meta = win._engine_cards_ui["omnivoice"]["meta_label"].text()
                         self.assertIn("1.2", ov_meta)
-                        self.assertIn("VRAM ~2", ov_meta)
+                        self.assertIn("VRAM ~1", ov_meta)
                         piper_meta = win._engine_cards_ui["piper"]["meta_label"].text()
                         self.assertNotIn("VRAM", piper_meta)
                     finally:
