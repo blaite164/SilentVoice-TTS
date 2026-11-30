@@ -13,6 +13,7 @@ import ctypes
 from ctypes import wintypes
 import math
 import time
+import unicodedata
 from typing import Callable, Optional, Union
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
@@ -100,6 +101,17 @@ def find_screen_for_rect(rect: QRect):
             best_dist = dist
             best_screen = s
     return best_screen
+
+
+def _contains_emoji_glyph(text: str) -> bool:
+    """Detect emoji glyphs that color fonts render independently of the painter pen."""
+    for char in text:
+        codepoint = ord(char)
+        if 0x1F000 <= codepoint <= 0x1FAFF or 0x2600 <= codepoint <= 0x27BF:
+            return True
+        if codepoint == 0xFE0F and unicodedata.category(char) == "Mn":
+            return True
+    return False
 
 
 def calc_screen_relative_offsets(rect: QRect) -> tuple[str, int, int]:
@@ -1632,7 +1644,7 @@ class ScreenOverlayWindow(QWidget):
         total_text_h = len(lines) * line_h
         start_y = text_area.y() + (text_area.height() - total_text_h) / 2.0 + fm.ascent()
 
-        if ow > 3.5:
+        if ow > 3.5 and not _contains_emoji_glyph(display_text):
             # Для дуже товстої обводки (> 3.5 px) використовуємо векторний QPainterPath з RoundJoin,
             # але без повторного важкого strokePath для тіні. Результат кешується в QImage
             # без запікання eff_opacity — зміна прозорості тексту застосовується миттєво через painter.setOpacity.
@@ -1716,13 +1728,16 @@ class ScreenOverlayWindow(QWidget):
                 lw = fm.horizontalAdvance(line)
                 lx = text_area.x() + (text_area.width() - lw) / 2.0
                 ly = start_y + i * line_h
+                has_emoji = _contains_emoji_glyph(line)
 
-                if shadow_blur > 0:
+                # Color emoji fonts ignore the painter pen. Repainting them for
+                # shadows/outlines creates smaller colored copies over the glyph.
+                if shadow_blur > 0 and not has_emoji:
                     sh_off = max(1.5, min(4.0, shadow_blur / 5.0))
                     painter.setPen(sh_col)
                     painter.drawText(QPointF(lx, ly + sh_off + ow * 0.5), line)
 
-                if outline_offsets:
+                if outline_offsets and not has_emoji:
                     painter.setPen(outline_col)
                     for dx, dy in outline_offsets:
                         painter.drawText(QPointF(lx + dx, ly + dy), line)
@@ -2176,7 +2191,9 @@ class ReactionInputController(QObject):
             before, pos, after = self._text_before_cursor()
             sep = "" if (not before or before[-1].isspace()) else " "
             if after.startswith(" "):
-                self._replace_slice(pos, pos, f"{sep}{disp}", move_forward=1)
+                inserted = f"{sep}{disp}"
+                inserted_u16_len = self._py_to_utf16_offset(inserted, len(inserted))
+                self._replace_slice(pos, pos, inserted, move_forward=inserted_u16_len)
             else:
                 self._replace_slice(pos, pos, f"{sep}{disp} ")
         finally:
