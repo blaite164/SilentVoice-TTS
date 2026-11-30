@@ -10016,6 +10016,8 @@ class MainWindow(QMainWindow):
             obs_server.broadcast_style()
         except Exception:
             pass
+        # Відкладаємо перебудову на наступний тік циклу подій, щоб поточний сигнал QComboBox коректно завершився
+        QTimer.singleShot(0, lambda s=state: self._apply_ui_language_live(s))
         return True
 
     def _on_ui_lang_changed(self) -> None:

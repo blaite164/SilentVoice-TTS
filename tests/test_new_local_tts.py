@@ -933,6 +933,69 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 win.close()
                 win.deleteLater()
 
+    def test_live_ui_language_switch_and_sidebar_language_switch(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from core.i18n import get_ui_language, set_ui_language
+        from ui.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        orig_ui = get_ui_language()
+        orig_data = dict(config._data)
+        state = {"ui_language": "uk", "app_language": "uk", "first_run_lang_checked": True}
+        base_get = config.get
+
+        def _fake_get(k, d=None):
+            if k in state:
+                return state[k]
+            return base_get(k, d)
+
+        def _fake_set(k, v):
+            state[k] = v
+
+        def _fake_update(d, **_kw):
+            state.update(d)
+
+        try:
+            set_ui_language("uk")
+            with (
+                patch.object(config, "get", side_effect=_fake_get),
+                patch.object(config, "set", side_effect=_fake_set),
+                patch.object(config, "update", side_effect=_fake_update),
+                patch.object(config, "schedule_save", lambda *a, **k: None),
+                patch.object(config, "save", lambda *a, **k: None),
+                patch("ui.main_window.obs_server.broadcast_style"),
+                patch.object(tts_manager, "schedule_smart_warmup"),
+            ):
+                win = MainWindow()
+                try:
+                    uk_title = win.windowTitle()
+                    win.switch_page(5)
+                    en_idx = win.ui_lang_combo.findData("en")
+                    self.assertGreaterEqual(en_idx, 0)
+                    win.ui_lang_combo.setCurrentIndex(en_idx)
+                    app.processEvents()
+                    app.processEvents()
+
+                    self.assertEqual(get_ui_language(), "en")
+                    self.assertEqual(state["ui_language"], "en")
+                    self.assertNotEqual(win.windowTitle(), uk_title)
+                    self.assertEqual(win.ui_lang_combo.currentData(), "en")
+                    self.assertEqual(win.pages.currentIndex(), 5)
+
+                    de_idx = win.sidebar_lang_combo.findData("de")
+                    self.assertGreaterEqual(de_idx, 0)
+                    win.sidebar_lang_combo.setCurrentIndex(de_idx)
+                    app.processEvents()
+                    self.assertEqual(state["app_language"], "de")
+                    self.assertEqual(get_ui_language(), "en")
+                finally:
+                    win.close()
+                    win.deleteLater()
+                    app.processEvents()
+        finally:
+            config._data = orig_data
+            set_ui_language(orig_ui)
+
 
 if __name__ == "__main__":
     unittest.main()
