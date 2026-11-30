@@ -417,7 +417,11 @@ class OmniVoiceTagPickerPopup(QWidget):
         self._rebuild_hit_rects()
 
         screen = find_screen_for_rect(QRect(anchor_top_center.x() - 10, anchor_top_center.y() - 10, 20, 20))
-        geom = screen.geometry() if screen else QRect(0, 0, 1920, 1080)
+        geom = (
+            (screen.availableGeometry() if prefer_below else screen.geometry())
+            if screen
+            else QRect(0, 0, 1920, 1080)
+        )
         px = anchor_top_center.x() - w // 2
         if prefer_below:
             py = anchor_bottom_y + 6

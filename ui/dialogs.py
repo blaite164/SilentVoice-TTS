@@ -209,6 +209,9 @@ QCheckBox::indicator:checked:disabled {
     background-color: #3A3866;
     border-color: #4D4B80;
 }
+QComboBox {
+    combobox-popup: 0;
+}
 QComboBox QAbstractItemView {
     background-color: #262B3D;
     color: #FFFFFF;
@@ -277,12 +280,116 @@ def center_dialog_on_screen(dlg: QDialog, *, adjust_size: bool = False) -> None:
         pass
 
 
+def _resolve_widget_screen(widget: QWidget):
+    screen = None
+    try:
+        top_win = widget.window()
+        if top_win is not None and top_win.windowHandle() is not None:
+            screen = top_win.windowHandle().screen()
+        if screen is None:
+            center_pt = widget.mapToGlobal(QPoint(widget.width() // 2, widget.height() // 2))
+            screen = QGuiApplication.screenAt(center_pt)
+        if screen is None and top_win is not None:
+            screen = QGuiApplication.screenAt(top_win.frameGeometry().center())
+    except Exception:
+        screen = None
+    if screen is None:
+        try:
+            screen = widget.screen()
+        except Exception:
+            screen = None
+    return screen or QGuiApplication.primaryScreen()
+
+
+def clamp_combo_popup_to_screen(
+    combo: QComboBox,
+    popup: Optional[QWidget] = None,
+    available_rect: Optional[QRect] = None,
+) -> None:
+    """Утримує випадаючий список QComboBox у межах доступної області екрана (не виходить за край і не заїжджає під панель завдань)."""
+    try:
+        view = combo.view()
+        target = popup or (view.window() if view is not None else None)
+        if target is None or target is combo.window():
+            return
+
+        avail = available_rect
+        if avail is None:
+            screen = _resolve_widget_screen(combo)
+            if screen is None:
+                return
+            avail = screen.availableGeometry()
+        if avail.isEmpty():
+            return
+
+        margin = 6
+        avail_left = avail.left() + margin
+        avail_right = avail.right() - margin
+        avail_top = avail.top() + margin
+        avail_bottom = avail.bottom() - margin
+        avail_w = max(80, avail_right - avail_left + 1)
+        avail_h = max(80, avail_bottom - avail_top + 1)
+
+        combo_tl = combo.mapToGlobal(QPoint(0, 0))
+        combo_rect = QRect(combo_tl, combo.size())
+
+        cur_geo = target.geometry()
+        desired_w = max(combo_rect.width(), cur_geo.width(), target.sizeHint().width())
+        desired_h = cur_geo.height()
+        if desired_h <= 0:
+            desired_h = target.sizeHint().height()
+
+        w = min(max(60, desired_w), avail_w)
+        x_raw = cur_geo.x() if cur_geo.width() > 0 else combo_rect.left()
+        x = max(avail_left, min(x_raw, avail_right - w + 1))
+
+        space_below = avail_bottom - combo_rect.bottom()
+        space_above = combo_rect.top() - avail_top
+        desired_h = max(1, min(desired_h, avail_h))
+
+        if desired_h <= space_below:
+            h = desired_h
+            y = combo_rect.bottom() + 1
+        elif desired_h <= space_above:
+            h = desired_h
+            y = combo_rect.top() - h
+        elif space_below >= space_above:
+            h = max(min(desired_h, 60), space_below) if space_below > 0 else min(desired_h, avail_h)
+            y = combo_rect.bottom() + 1
+        else:
+            h = max(min(desired_h, 60), space_above) if space_above > 0 else min(desired_h, avail_h)
+            y = combo_rect.top() - h
+
+        h = min(h, avail_h)
+        y = max(avail_top, min(y, avail_bottom - h + 1))
+
+        if target.minimumHeight() > h:
+            target.setMinimumHeight(h)
+        target.setMaximumHeight(avail_h)
+        if target.minimumWidth() > w:
+            target.setMinimumWidth(w)
+        target.setMaximumWidth(avail_w)
+
+        new_geo = QRect(x, y, w, h)
+        if new_geo != cur_geo:
+            target.setGeometry(new_geo)
+            if view is not None:
+                view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+                view.updateGeometries()
+                cur_idx = view.currentIndex()
+                if cur_idx.isValid():
+                    view.scrollTo(cur_idx)
+    except Exception:
+        pass
+
+
 class _DialogCenterEventFilter(QObject):
-    """Автоматично центрує кожне діалогове вікно (крім нативного QFileDialog) по центру активного екрана при показі."""
+    """Автоматично центрує діалоги та утримує випадаючі списки QComboBox у межах доступної області екрана."""
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        et = event.type()
         if (
-            event.type() == QEvent.Type.Show
+            et == QEvent.Type.Show
             and not event.spontaneous()
             and isinstance(obj, QDialog)
             and not isinstance(obj, QFileDialog)
@@ -290,6 +397,20 @@ class _DialogCenterEventFilter(QObject):
             dlg = obj
             center_dialog_on_screen(dlg)
             QTimer.singleShot(0, lambda w=dlg: center_dialog_on_screen(w) if w.isVisible() else None)
+        elif (
+            et == QEvent.Type.Show
+            and isinstance(obj, QWidget)
+            and bool(obj.windowFlags() & Qt.WindowType.Popup)
+        ):
+            parent = obj.parentWidget()
+            if isinstance(parent, QComboBox):
+                clamp_combo_popup_to_screen(parent, popup=obj)
+                QTimer.singleShot(
+                    0,
+                    lambda cb=parent, p=obj: clamp_combo_popup_to_screen(cb, popup=p)
+                    if p.isVisible()
+                    else None,
+                )
         return super().eventFilter(obj, event)
 
 
@@ -1280,6 +1401,10 @@ class DialogComboBox(QComboBox):
 
     def wheelEvent(self, event) -> None:
         event.ignore()
+
+    def showPopup(self) -> None:
+        super().showPopup()
+        clamp_combo_popup_to_screen(self)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -4231,7 +4356,7 @@ class _SettingsComboBox(QComboBox):
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
-            "QComboBox { background-color: #1B1F2D; color: #F8FAFC; border: 1px solid #3E4766; "
+            "QComboBox { combobox-popup: 0; background-color: #1B1F2D; color: #F8FAFC; border: 1px solid #3E4766; "
             "border-radius: 8px; padding: 6px 8px; font-size: 13px; }"
             "QComboBox:focus { border: 1px solid #3E4766; }"
             "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 36px; "
@@ -4260,6 +4385,10 @@ class _SettingsComboBox(QComboBox):
         chevron.lineTo(cx + 4.5, cy - 2.0)
         painter.drawPath(chevron)
         painter.end()
+
+    def showPopup(self) -> None:
+        super().showPopup()
+        clamp_combo_popup_to_screen(self)
 
 
 class Socks5SettingsDialog(QDialog):

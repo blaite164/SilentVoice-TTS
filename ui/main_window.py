@@ -165,6 +165,7 @@ from ui.dialogs import (
     VoiceSamplesDialog,
     WrappingCheckBox,
     WrappingRowLayout,
+    clamp_combo_popup_to_screen,
     run_in_background,
     sync_collapsible_parent_layout,
     toggle_collapsible_widget,
@@ -273,6 +274,9 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border: 1px solid #7C5CFF;
+}
+QComboBox {
+    combobox-popup: 0;
 }
 QComboBox QAbstractItemView {
     background-color: #262B3D;
@@ -595,6 +599,10 @@ class VoiceComboBox(QtComboBox):
     def wheelEvent(self, event) -> None:
         event.ignore()
 
+    def showPopup(self) -> None:
+        super().showPopup()
+        clamp_combo_popup_to_screen(self)
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -664,6 +672,7 @@ class ModelComboBox(QtComboBox):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setStyleSheet(
+            "QComboBox { combobox-popup: 0; }"
             "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; "
             "width: 44px; border-left: 1px solid #323A54; "
             "border-top-right-radius: 8px; border-bottom-right-radius: 8px; background-color: #23283B; }"
@@ -692,6 +701,10 @@ class ModelComboBox(QtComboBox):
         chevron.lineTo(cx + 4.5, cy - 2.0)
         painter.drawPath(chevron)
         painter.end()
+
+    def showPopup(self) -> None:
+        super().showPopup()
+        clamp_combo_popup_to_screen(self)
 
 
 def _paint_spinbox_arrows(widget: QWidget, hover_part: int) -> None:

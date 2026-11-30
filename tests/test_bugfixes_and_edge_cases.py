@@ -2251,5 +2251,83 @@ class KeyboardHookKeyupSwallowTests(unittest.TestCase):
             self.assertEqual(mock_next.call_count, 1)
 
 
+class ComboPopupScreenBoundsTests(unittest.TestCase):
+    def test_combo_popup_clamped_within_available_screen_and_scrollable_to_bottom(self) -> None:
+        from PySide6.QtCore import QRect, Qt
+        from PySide6.QtWidgets import QApplication, QWidget
+        from ui.dialogs import DIALOG_STYLESHEET, DialogComboBox, _SettingsComboBox, clamp_combo_popup_to_screen, install_global_dialog_centering
+        from ui.main_window import ModelComboBox, VoiceComboBox
+
+        app = QApplication.instance() or QApplication([])
+        install_global_dialog_centering(app)
+        self.assertIn("combobox-popup: 0", DIALOG_STYLESHEET)
+
+        host = QWidget()
+        host.setStyleSheet(DIALOG_STYLESHEET)
+        for cls in (DialogComboBox, _SettingsComboBox, VoiceComboBox, ModelComboBox):
+            cb = cls(host)
+            for i in range(40):
+                cb.addItem(f"Option {i}", i)
+            cb.setMaxVisibleItems(20)
+            host.resize(300, 50)
+            host.move(100, 650)
+            host.show()
+
+            cb.showPopup()
+            popup = cb.view().window()
+            # Simulate a 1280x768 monitor with a 48px bottom taskbar (available bottom = 719)
+            avail = QRect(0, 0, 1280, 720)
+            clamp_combo_popup_to_screen(cb, popup=popup, available_rect=avail)
+            geo = popup.geometry()
+            self.assertGreaterEqual(geo.top(), avail.top())
+            self.assertLessEqual(geo.bottom(), avail.bottom())
+            self.assertLess(geo.bottom(), cb.mapToGlobal(cb.rect().topLeft()).y())
+
+            # Simulate tight screen where neither above nor below fits full popup -> height clamps & scrolls to last item
+            host.move(100, 140)
+            tight_avail = QRect(0, 0, 500, 300)
+            clamp_combo_popup_to_screen(cb, popup=popup, available_rect=tight_avail)
+            tight_geo = popup.geometry()
+            self.assertGreaterEqual(tight_geo.top(), tight_avail.top())
+            self.assertLessEqual(tight_geo.bottom(), tight_avail.bottom())
+            self.assertLessEqual(tight_geo.right(), tight_avail.right())
+
+            cb.view().scrollToBottom()
+            last_rect = cb.view().visualRect(cb.model().index(cb.count() - 1, 0))
+            self.assertTrue(last_rect.isValid())
+            self.assertLessEqual(last_rect.bottom(), cb.view().viewport().rect().bottom() + 2)
+            cb.hidePopup()
+
+        host.deleteLater()
+        app.processEvents()
+
+    def test_omnivoice_tag_picker_prefers_available_geometry_when_prefer_below(self) -> None:
+        from PySide6.QtCore import QPoint, QRect
+        from PySide6.QtWidgets import QApplication
+        from core.omnivoice_tags import OMNIVOICE_REACTION_TAGS
+        from ui.overlay_window import OmniVoiceTagPickerPopup
+
+        _app = QApplication.instance() or QApplication([])
+        picker = OmniVoiceTagPickerPopup()
+        fake_screen = MagicMock()
+        fake_screen.geometry.return_value = QRect(0, 0, 1920, 1080)
+        fake_screen.availableGeometry.return_value = QRect(0, 0, 1920, 1020)
+        try:
+            with patch("ui.overlay_window.find_screen_for_rect", return_value=fake_screen):
+                picker.sync_state(
+                    style="menu_mini",
+                    matches=list(OMNIVOICE_REACTION_TAGS[:5]),
+                    ui_lang="uk",
+                    selected_idx=0,
+                    anchor_top_center=QPoint(500, 960),
+                    anchor_bottom_y=990,
+                    prefer_below=True,
+                )
+            self.assertLessEqual(picker.y() + picker.height(), 1020)
+        finally:
+            picker.hide_picker()
+            picker.deleteLater()
+
+
 if __name__ == "__main__":
     unittest.main()
