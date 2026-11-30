@@ -29,11 +29,13 @@ Watch the overview covering installation, local & cloud TTS models, AI typo corr
 
 <div align="center">
 
-[![SilentVoice — Video Overview](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://youtu.be/YOUR_VIDEO_ID)
+[![SilentVoice — Video Overview](https://img.youtube.com/vi/YOUR_VIDEO_ID/maxresdefault.jpg)](https://github.com/blaite164/SilentVoice-TTS)
 
 *Click the preview above to watch the overview on YouTube*
 
 </div>
+
+<img width="1247" height="957" alt="image" src="https://github.com/user-attachments/assets/945454d6-1af0-4da2-a248-a0542a69bbe8" />
 
 ---
 
