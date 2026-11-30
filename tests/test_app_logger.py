@@ -255,6 +255,15 @@ class AppLoggerTests(unittest.TestCase):
                 )
             self.assertIsNone(consume_pending_crash_report(data_dir, crash_log, logs_dir))
 
+            # 3e. Тимчасовий [UI FREEZE] з подальшим [UI RECOVERED] у crash.log навіть при clean_exit=False (напр. після taskkill) — НЕ є крашем
+            mark_session_started(data_dir, "app_3e.log", crash_log)
+            with open(crash_log, "a", encoding="utf-8") as fh:
+                fh.write(
+                    "[2026-11-30 03:45:52] [UI FREEZE] Головний потік не відповідає вже 12.3 с:\n"
+                    "[2026-11-30 03:46:08] [UI RECOVERED] Головний потік відновив роботу після 28.2 с.\n"
+                )
+            self.assertIsNone(consume_pending_crash_report(data_dir, crash_log, logs_dir))
+
             # 4. Коректне завершення — не показує діалог
             mark_session_started(data_dir, "app_4.log", crash_log)
             mark_session_clean_exit(data_dir)

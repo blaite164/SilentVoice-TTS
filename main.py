@@ -455,6 +455,10 @@ def main() -> int:
         return 0
 
     pending_crash_report = consume_pending_crash_report(DATA_DIR, CRASH_LOG_PATH, LOGS_DIR)
+    if str(config.get("pending_update_target_version", "") or "").strip():
+        # Попередній екземпляр міг бути примусово закритий інсталятором під час автооновлення —
+        # не показуємо після оновлення хибне попередження про «аварійне завершення».
+        pending_crash_report = None
     _init_session_logging()
     mark_session_started(DATA_DIR, APP_LOG_PATH.name, CRASH_LOG_PATH)
     print(f"[SilentVoice] Запуск програми... (лог: {APP_LOG_PATH.name})", flush=True)

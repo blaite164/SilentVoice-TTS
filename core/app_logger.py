@@ -539,7 +539,12 @@ def _extract_real_native_crash_summary(delta_text: str) -> str | None:
             if is_foreign_no_frame:
                 continue
             return line[:300]
-        if "[ERROR]" in line or "[Qt FATAL]" in line or "[UI FREEZE]" in line:
+        if "[UI FREEZE]" in line:
+            has_recovered_after = any("[UI RECOVERED]" in raw_nxt for raw_nxt in lines[idx + 1 :])
+            if has_recovered_after:
+                continue
+            return line[:300]
+        if "[ERROR]" in line or "[Qt FATAL]" in line:
             return line[:300]
     return None
 
