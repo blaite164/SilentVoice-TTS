@@ -35,6 +35,8 @@ Watch the overview covering installation, local & cloud TTS models, AI typo corr
 
 </div>
 
+<img width="1247" height="957" alt="image" src="https://github.com/user-attachments/assets/945454d6-1af0-4da2-a248-a0542a69bbe8" />
+
 ---
 
 ## ✨ Key Features
