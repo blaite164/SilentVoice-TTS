@@ -174,6 +174,16 @@ class UpdaterUxTests(unittest.TestCase):
         finally:
             dlg.close()
 
+    def test_installer_kills_app_unconditionally_without_mutex_gate(self) -> None:
+        iss_path = Path(__file__).resolve().parent.parent / "installer" / "SilentVoice.iss"
+        iss_text = iss_path.read_text(encoding="utf-8")
+        self.assertIn("procedure KillProcessTree(", iss_text)
+        self.assertIn("KillProcessTree('{#AppExeName}', KilledAny);", iss_text)
+        self.assertIn("KillProcessTree('tts-server.exe', KilledAny);", iss_text)
+        close_block = iss_text.split("procedure CloseRunningApp();", 1)[1].split("function InitializeSetup()", 1)[0]
+        self.assertNotIn("if CheckForMutexes('{#AppMutexName}') then\n  begin\n    Exec('taskkill.exe'", close_block)
+        self.assertNotIn("if CheckForMutexes('{#AppMutexName}') then\r\n  begin\r\n    Exec('taskkill.exe'", close_block)
+
 
 if __name__ == "__main__":
     unittest.main()

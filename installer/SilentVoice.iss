@@ -171,33 +171,57 @@ begin
   end;
 end;
 
+procedure KillProcessTree(const ImageName: String; var KilledAny: Boolean);
+var
+  Attempt: Integer;
+  ResultCode: Integer;
+begin
+  for Attempt := 1 to 10 do
+  begin
+    if Exec('taskkill.exe', '/F /T /IM ' + ImageName, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    begin
+      KilledAny := True;
+      Sleep(200);
+    end
+    else
+      Break;
+  end;
+end;
+
 procedure CloseRunningApp();
 var
-  ResultCode: Integer;
   WaitIdx: Integer;
   WasRunning: Boolean;
+  KilledAny: Boolean;
 begin
   WasRunning := CheckForMutexes('{#AppMutexName}');
   if WasRunning then
     SignalGracefulQuit();
 
+  // Старі версії (зокрема v1.0.3) закривають м'ютекс на початку force_quit_app(),
+  // але сам процес ще може висіти при вивантаженні локальних моделей.
+  // Тому завжди примусово завершуємо процес за ім'ям без опори лише на м'ютекс.
+  KilledAny := False;
+  KillProcessTree('{#AppExeName}', KilledAny);
+  KillProcessTree('llama-server.exe', KilledAny);
+  KillProcessTree('llama-tts.exe', KilledAny);
+  KillProcessTree('tts-server.exe', KilledAny);
+  KillProcessTree('whisper-cli.exe', KilledAny);
+
   if CheckForMutexes('{#AppMutexName}') then
   begin
-    Exec('taskkill.exe', '/F /T /IM {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('taskkill.exe', '/F /T /IM llama-server.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('taskkill.exe', '/F /T /IM llama-tts.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     for WaitIdx := 1 to 10 do
     begin
       if not CheckForMutexes('{#AppMutexName}') then
         Break;
       Sleep(250);
     end;
-    Sleep(400);
-  end
-  else if WasRunning then
+  end;
+
+  if WasRunning or KilledAny then
   begin
-    // Коротка пауза, щоб Windows повністю звільнила файли після коректного виходу програми
-    Sleep(300);
+    // Пауза, щоб Windows повністю звільнила файли й DLL перед [InstallDelete]
+    Sleep(600);
   end;
 end;
 
