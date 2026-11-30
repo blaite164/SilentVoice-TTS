@@ -28,7 +28,7 @@ from core.config import DATA_DIR, config
 from core.i18n import get_ui_language, tr
 from core.proxy_helper import get_active_api_proxies
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 _INNO_SUPPORTED_LANGS = {"uk", "en", "pl", "de", "fr", "es", "ru"}
 _SECTION_HEADING_RE = re.compile(r"(?m)^##\s+(.+)$")
 _LANG_SECTION_MARKERS = {
