@@ -807,6 +807,23 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                         ),
                     )
                     self.assertEqual(mock_open.call_count, 2)
+
+            # 3) Opening easter eggs is non-modal (does not block MainWindow) and reuses existing window per nick
+            win._open_blaite_easter_egg()
+            win._open_dedproger_easter_egg()
+            win._open_alexxa_easter_egg()
+            eggs = getattr(win, "_easter_egg_dialogs", {})
+            self.assertEqual(set(eggs.keys()), {"blaite", "dedproger", "alexxa"})
+            first_alexxa = eggs["alexxa"]
+            for egg in eggs.values():
+                self.assertFalse(egg.isModal())
+                self.assertEqual(egg.windowModality(), Qt.WindowModality.NonModal)
+                self.assertTrue(egg.isVisible())
+            win._open_alexxa_easter_egg()
+            self.assertIs(eggs["alexxa"], first_alexxa)
+            for egg in list(eggs.values()):
+                egg.close()
+            app.processEvents()
         finally:
             win.close()
             win.deleteLater()

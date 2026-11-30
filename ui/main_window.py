@@ -9720,26 +9720,62 @@ class MainWindow(QMainWindow):
             self._last_core_audio_devices = live
             self._populate_audio_devices(refresh_backend=True)
 
+    def _show_easter_egg_dialog(self, key: str, dialog_cls: Any) -> Any:
+        """Відкриває вікно пасхалки немодально, щоб не блокувати головне вікно."""
+        dialogs = getattr(self, "_easter_egg_dialogs", None)
+        if dialogs is None:
+            dialogs = {}
+            self._easter_egg_dialogs = dialogs
+
+        existing = dialogs.get(key)
+        if existing is not None:
+            try:
+                if existing.isVisible():
+                    existing.raise_()
+                    existing.activateWindow()
+                    return existing
+            except RuntimeError:
+                dialogs.pop(key, None)
+
+        dlg = dialog_cls(None)
+        dlg.setModal(False)
+        dlg.setWindowModality(Qt.WindowModality.NonModal)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        try:
+            center_pt = self.frameGeometry().center()
+            dlg.move(center_pt.x() - dlg.width() // 2, center_pt.y() - dlg.height() // 2)
+        except Exception:
+            pass
+        dialogs[key] = dlg
+
+        def _cleanup(*_args) -> None:
+            if dialogs.get(key) is dlg:
+                dialogs.pop(key, None)
+
+        dlg.finished.connect(_cleanup)
+        dlg.destroyed.connect(_cleanup)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        return dlg
+
     def _open_blaite_easter_egg(self) -> None:
         """Відкриває анімацію при натисканні на нік Blaite."""
         from core.fx.wing_shader import BlaiteEasterEggDialog
 
-        dlg = BlaiteEasterEggDialog(self)
-        dlg.exec()
+        self._show_easter_egg_dialog("blaite", BlaiteEasterEggDialog)
 
     def _open_dedproger_easter_egg(self) -> None:
         """Відкриває анімацію при натисканні на нік DedProger."""
         from ui.effects.horizon_view import DedProgerEasterEggDialog
 
-        dlg = DedProgerEasterEggDialog(self)
-        dlg.exec()
+        self._show_easter_egg_dialog("dedproger", DedProgerEasterEggDialog)
 
     def _open_alexxa_easter_egg(self) -> None:
         """Відкриває анімацію при натисканні на нік alexxa69419."""
         from ui.theme_canvas import AlexxaEasterEggDialog
 
-        dlg = AlexxaEasterEggDialog(self)
-        dlg.exec()
+        self._show_easter_egg_dialog("alexxa", AlexxaEasterEggDialog)
 
     def _open_update_dialog(self, initial_release: Optional[Any] = None) -> None:
         dlg = AppUpdateDialog(
@@ -10853,6 +10889,11 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         obs_server.stop()
+        for egg_dlg in list((getattr(self, "_easter_egg_dialogs", None) or {}).values()):
+            try:
+                egg_dlg.close()
+            except Exception:
+                pass
         self.overlay.close()
         self.fallback_window.close()
         self.tray.hide()
