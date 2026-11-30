@@ -521,6 +521,22 @@ class LocalLlmGpuTests(unittest.TestCase):
                     dlg.close()
                     app.processEvents()
 
+    def test_unload_saved_local_models_skips_unreachable_servers_fast(self) -> None:
+        items = [
+            {"id": "ol_1", "provider": "ollama", "base_url": "http://127.0.0.1:59991", "model": "gemma3:4b"},
+            {"id": "lm_1", "provider": "local_api", "managed_backend": "lmstudio", "base_url": "http://127.0.0.1:59992/v1", "model": "gemma-3-4b-it"},
+        ]
+        with (
+            patch.object(local_llm, "_is_local_port_open", return_value=False) as mock_port,
+            patch.object(local_llm.requests, "post") as mock_post,
+            patch.object(local_llm, "_run_lms") as mock_lms,
+        ):
+            local_llm.unload_saved_local_models(items)
+
+        self.assertEqual(mock_port.call_count, 2)
+        mock_post.assert_not_called()
+        mock_lms.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

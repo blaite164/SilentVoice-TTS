@@ -10768,6 +10768,21 @@ class MainWindow(QMainWindow):
                 release_lock()
             except Exception:
                 pass
+        if app is not None:
+            for prop_name in ("_ui_watchdog_timer", "_ui_watchdog"):
+                wd_obj = app.property(prop_name)
+                if wd_obj is not None:
+                    try:
+                        wd_obj.stop()
+                    except Exception:
+                        pass
+            wd_data_dir = app.property("_data_dir_for_quit")
+            if wd_data_dir:
+                try:
+                    from core.app_logger import clear_pending_freeze
+                    clear_pending_freeze(Path(str(wd_data_dir)))
+                except Exception:
+                    pass
         for t_attr in ("_ollama_install_check_timer", "_lang_net_retry_timer", "_ov_preview_timer"):
             t_obj = getattr(self, t_attr, None)
             if t_obj is not None:
@@ -10785,7 +10800,15 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         stop_managed_llama_server()
-        unload_saved_local_models(list(config.get("ai_items", [])))
+        _unload_items = list(config.get("ai_items", []))
+        _unload_t = threading.Thread(
+            target=unload_saved_local_models,
+            args=(_unload_items,),
+            daemon=True,
+            name="LocalLLMUnload",
+        )
+        _unload_t.start()
+        _unload_t.join(timeout=2.0)
         self.keyboard_hook.stop()
         if getattr(self, "_vban_health_monitor", None) is not None:
             self._vban_health_monitor.shutdown()

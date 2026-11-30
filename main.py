@@ -632,6 +632,9 @@ def main() -> int:
     watchdog_timer.timeout.connect(ui_watchdog.heartbeat)
     watchdog_timer.start()
     ui_watchdog.start()
+    app.setProperty("_ui_watchdog", ui_watchdog)
+    app.setProperty("_ui_watchdog_timer", watchdog_timer)
+    app.setProperty("_data_dir_for_quit", str(DATA_DIR))
 
     if pending_crash_report is not None:
         def _show_pending_crash_dialog() -> None:

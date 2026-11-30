@@ -646,6 +646,20 @@ def stop_managed_llama_server() -> None:
             _close_process_entry(entry)
 
 
+def _is_local_port_open(host: str, port: int, timeout: float = 0.15) -> bool:
+    """Quickly checks whether a local TCP port is listening without long OS connect/DNS stalls."""
+    if not port or port <= 0:
+        return False
+    targets = ("127.0.0.1", "::1") if host in ("localhost", "") else (host,)
+    for target in targets:
+        try:
+            with socket.create_connection((target, int(port)), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def unload_saved_local_models(items: List[Dict[str, Any]]) -> None:
     """Unload configured Ollama and LM Studio models when SilentVoice exits."""
     seen: set[Tuple[str, str, str]] = set()
@@ -660,7 +674,9 @@ def unload_saved_local_models(items: List[Dict[str, Any]]) -> None:
         if provider == "ollama":
             base_url = str(item.get("base_url") or "http://localhost:11434").strip().rstrip("/")
             try:
-                host = urlsplit(base_url).hostname
+                parsed = urlsplit(base_url)
+                host = parsed.hostname
+                port = parsed.port or (443 if parsed.scheme == "https" else 11434)
             except ValueError:
                 continue
             # SilentVoice only manages the local Ollama instance. Avoid sending
@@ -671,32 +687,46 @@ def unload_saved_local_models(items: List[Dict[str, Any]]) -> None:
             if key in seen:
                 continue
             seen.add(key)
+            if not _is_local_port_open(host, port, timeout=0.15):
+                continue
             try:
                 response = requests.post(
                     f"{base_url}/api/chat",
                     json={"model": model, "messages": [], "keep_alive": 0, "stream": False},
-                    timeout=3,
+                    timeout=1.5,
                 )
                 response.raise_for_status()
-            except Exception as exc:
+            except requests.RequestException as exc:
+                if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+                    print(f"[LocalLLM] Could not unload Ollama model {model}: {exc}", flush=True)
+                    continue
                 try:
                     resp2 = requests.post(
                         f"{base_url}/api/generate",
                         json={"model": model, "prompt": "", "keep_alive": 0, "stream": False},
-                        timeout=3,
+                        timeout=1.5,
                     )
                     resp2.raise_for_status()
                 except Exception:
                     print(f"[LocalLLM] Could not unload Ollama model {model}: {exc}", flush=True)
         elif provider == "local_api" and str(item.get("managed_backend", "")).strip().lower() == "lmstudio":
+            lms_url = str(item.get("base_url") or "http://127.0.0.1:1234/v1").strip()
+            try:
+                parsed = urlsplit(lms_url)
+                lms_host = parsed.hostname or "127.0.0.1"
+                lms_port = parsed.port or 1234
+            except ValueError:
+                lms_host, lms_port = "127.0.0.1", 1234
             key = ("lmstudio", "", model)
             if key in seen:
                 continue
             seen.add(key)
+            if lms_host not in ("localhost", "127.0.0.1", "::1") or not _is_local_port_open(lms_host, lms_port, timeout=0.15):
+                continue
             try:
-                result = _run_lms(["unload", model], timeout=10)
+                result = _run_lms(["unload", model], timeout=3.0)
                 if result.returncode != 0:
-                    fallback_res = _run_lms(["unload", "--all"], timeout=10)
+                    fallback_res = _run_lms(["unload", "--all"], timeout=3.0)
                     if fallback_res.returncode != 0:
                         detail = (result.stderr or result.stdout or "").strip()
                         if detail:
