@@ -1212,6 +1212,8 @@
   "ov.ref_selected": "🎤 {name}",
   "ov.ref_missing": "⚠️ Audiodatei wählen oder ablegen",
   "tts.size.qwen3_tts": "~2.1 GB",
+  "tts.vram.gb": "VRAM ~{gb} GB",
+  "tts.vram.hybrid_gb": "VRAM ~{gb} GB / CPU",
   "tts.dl.llama_runtime": "Lade llama.cpp-Laufzeit (Vulkan GPU) (~37 MB) herunter...",
   "tts.dl.llama_runtime_cuda": "Lade llama.cpp-Laufzeit (NVIDIA CUDA) herunter...",
   "tts.dl.llama_cudart": "Lade NVIDIA CUDA Runtime-Bibliotheken herunter...",

@@ -1212,6 +1212,8 @@
   "ov.ref_selected": "🎤 {name}",
   "ov.ref_missing": "⚠️ Выберите или перетащите аудиофайл",
   "tts.size.qwen3_tts": "~2.1 ГБ",
+  "tts.vram.gb": "VRAM ~{gb} ГБ",
+  "tts.vram.hybrid_gb": "VRAM ~{gb} ГБ / CPU",
   "tts.dl.llama_runtime": "Загрузка движка llama.cpp (Vulkan GPU) (~37 МБ)...",
   "tts.dl.llama_runtime_cuda": "Загрузка движка llama.cpp (NVIDIA CUDA)...",
   "tts.dl.llama_cudart": "Загрузка библиотек NVIDIA CUDA Runtime...",

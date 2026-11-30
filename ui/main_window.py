@@ -9,6 +9,7 @@ ui/main_window.py — Головне вікно додатку SilentVoice TTS (
 from __future__ import annotations
 
 import os
+import html as _html
 import json
 import re
 import secrets
@@ -2120,6 +2121,13 @@ class MainWindow(QMainWindow):
             "qwen3_tts": 4.0,
             "zonos3_mini": 4.0,
         }
+        engine_vram_hints = {
+            "omnivoice": ("2", False),
+            "zonos3_mini": ("4", False),
+            "qwen3_tts": ("4", False),
+            "kokoro_82m": ("1", True),
+            "soprano_1_1": ("1", True),
+        }
         has_gpu = has_hardware_gpu()
         vram_gb = get_discrete_gpu_vram_gb() if has_gpu else None
         for spec in visible_engines:
@@ -2152,7 +2160,22 @@ class MainWindow(QMainWindow):
             t_lbl.setStyleSheet("color: #FFFFFF; font-size: 14px;")
             top_r.addWidget(t_lbl)
 
-            meta_lbl = QLabel(tr(f"tts.size.{eng_id}", str(spec["size_label"])))
+            size_txt = tr(f"tts.size.{eng_id}", str(spec["size_label"]))
+            vram_info = engine_vram_hints.get(eng_id)
+            if vram_info is not None:
+                vram_gb_str, is_hybrid = vram_info
+                vram_txt = (
+                    tr("tts.vram.hybrid_gb", "VRAM ~{gb} ГБ / CPU", gb=vram_gb_str)
+                    if is_hybrid
+                    else tr("tts.vram.gb", "VRAM ~{gb} ГБ", gb=vram_gb_str)
+                )
+                meta_lbl = QLabel(
+                    f"<span>{_html.escape(size_txt)}</span><br>"
+                    f"<span style='color:#64748B;font-size:10.5px;'>{_html.escape(vram_txt)}</span>"
+                )
+            else:
+                meta_lbl = QLabel(size_txt)
+            meta_lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             meta_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
             top_r.addWidget(meta_lbl)
             top_r.addStretch(1)
@@ -2213,6 +2236,7 @@ class MainWindow(QMainWindow):
             c_lay.addWidget(prog_lbl)
 
             card_entry: Dict[str, Any] = {
+                "meta_label": meta_lbl,
                 "progress": prog_bar,
                 "prog_label": prog_lbl,
                 "action_btn": action_btn,
