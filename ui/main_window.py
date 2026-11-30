@@ -2122,11 +2122,9 @@ class MainWindow(QMainWindow):
             "zonos3_mini": 4.0,
         }
         engine_vram_hints = {
-            "omnivoice": ("1", False),
-            "zonos3_mini": ("2.5", False),
-            "qwen3_tts": ("3.5", False),
-            "kokoro_82m": ("0.5", True),
-            "soprano_1_1": ("0.5", True),
+            "omnivoice": "1",
+            "zonos3_mini": "2.5",
+            "qwen3_tts": "3.5",
         }
         has_gpu = has_hardware_gpu()
         vram_gb = get_discrete_gpu_vram_gb() if has_gpu else None
@@ -2161,14 +2159,9 @@ class MainWindow(QMainWindow):
             top_r.addWidget(t_lbl)
 
             size_txt = tr(f"tts.size.{eng_id}", str(spec["size_label"]))
-            vram_info = engine_vram_hints.get(eng_id)
-            if vram_info is not None:
-                vram_gb_str, is_hybrid = vram_info
-                vram_txt = (
-                    tr("tts.vram.hybrid_gb", "VRAM ~{gb} ГБ / CPU", gb=vram_gb_str)
-                    if is_hybrid
-                    else tr("tts.vram.gb", "VRAM ~{gb} ГБ", gb=vram_gb_str)
-                )
+            vram_gb_str = engine_vram_hints.get(eng_id)
+            if vram_gb_str is not None:
+                vram_txt = tr("tts.vram.gb", "VRAM ~{gb} ГБ", gb=vram_gb_str)
                 meta_lbl = QLabel(
                     f"<span>{_html.escape(size_txt)}</span><br>"
                     f"<span style='color:#64748B;font-size:10.5px;'>{_html.escape(vram_txt)}</span>"

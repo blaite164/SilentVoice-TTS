@@ -464,7 +464,7 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
     "piper": {
         "id": "piper",
         "title": "Piper TTS",
-        "size_label": "~75–185 МБ",
+        "size_label": "~125 МБ",
         "voices": [
             # Українська (uk)
             {"id": "piper_ua_tetiana", "name": "Tetiana (High)", "gender": "female", "lang": "uk", "onnx": "uk_UA-tetiana-high.onnx", "speaker": None},
@@ -569,7 +569,7 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
     "holos": {
         "id": "holos",
         "title": "HolosTTS (StyleTTS2)",
-        "size_label": "~547 МБ",
+        "size_label": "~540 МБ",
         "voices": [
             {"id": "holos_ua_haska", "name": "Haska Shyyan", "gender": "female", "lang": "uk", "speaker": "Гаська Шиян"},
             {"id": "holos_ua_spk0", "name": "Speaker 0", "gender": "male", "lang": "uk", "speaker": "Speaker_0"},
@@ -610,7 +610,7 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
     "teratts": {
         "id": "teratts",
         "title": "TeraTTS (VITS)",
-        "size_label": "~715 МБ",
+        "size_label": "~950 МБ",
         "voices": [
             {"id": "teratts_ru_natasha", "name": "Natasha (VITS)", "gender": "female", "lang": "ru", "repo": "TeraTTS/natasha-g2p-vits"},
         ],
@@ -619,7 +619,7 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
     "kokoro_82m": {
         "id": "kokoro_82m",
         "title": "Kokoro-82M",
-        "size_label": "~258–337 МБ",
+        "size_label": "~340 МБ",
         "voices": [
             {"id": "kokoro_af_heart", "name": "Heart (US)", "gender": "female", "lang": "en", "speaker": "af_heart"},
             {"id": "kokoro_af_bella", "name": "Bella (US)", "gender": "female", "lang": "en", "speaker": "af_bella"},
@@ -642,7 +642,7 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
     "soprano_1_1": {
         "id": "soprano_1_1",
         "title": "Soprano-1.1-80M",
-        "size_label": "~139 МБ",
+        "size_label": "~140 МБ",
         "voices": [
             {"id": "soprano_en_default", "name": "Soprano (EN, 32kHz)", "gender": "female", "lang": "en"},
         ],
