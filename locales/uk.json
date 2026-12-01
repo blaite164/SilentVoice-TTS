@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Висота хвилі",
   "obs.ctrl.glow_max": "Макс. світіння",
   "obs.ctrl.jitter_px": "Сила вібрації",
+  "obs.ctrl.all_lines": "Застосовувати одразу до всіх рядків (не по рядках)",
   "obs.anim_dlg.test": "✨ Тест",
   "obs.preview.error_style": "Невідомий вигляд субтитрів",
   "obs.preview.error_entry": "Невідома анімація появи",

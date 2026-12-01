@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Wave height",
   "obs.ctrl.glow_max": "Max glow",
   "obs.ctrl.jitter_px": "Jitter strength",
+  "obs.ctrl.all_lines": "Apply to all lines at once (not line-by-line)",
   "obs.anim_dlg.test": "✨ Test",
   "obs.preview.error_style": "Unknown subtitle style",
   "obs.preview.error_entry": "Unknown entry animation",

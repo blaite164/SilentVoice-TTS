@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Hauteur de vague",
   "obs.ctrl.glow_max": "Lueur maximale",
   "obs.ctrl.jitter_px": "Intensité de vibration",
+  "obs.ctrl.all_lines": "Appliquer à toutes les lignes à la fois (pas ligne par ligne)",
   "obs.anim_dlg.test": "✨ Tester",
   "obs.preview.error_style": "Style de sous-titre inconnu",
   "obs.preview.error_entry": "Animation d’apparition inconnue",

@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Wellenhöhe",
   "obs.ctrl.glow_max": "Maximales Leuchten",
   "obs.ctrl.jitter_px": "Vibrationsstärke",
+  "obs.ctrl.all_lines": "Auf alle Zeilen gleichzeitig anwenden (nicht zeilenweise)",
   "obs.anim_dlg.test": "✨ Testen",
   "obs.preview.error_style": "Unbekannter Untertitelstil",
   "obs.preview.error_entry": "Unbekannte Einblendanimation",

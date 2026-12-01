@@ -284,8 +284,15 @@ MOTION_ANIMATIONS: List[Dict[str, Any]] = [
         "category": "Колір",
         "description": "Плавний рухомий веселковий градієнт по тексту.",
         "supports_split": False,
-        "defaults": {"duration": 3600, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous"},
-        "controls": [],
+        "defaults": {"duration": 3600, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous", "allLines": False},
+        "controls": [
+            {
+                "key": "allLines",
+                "i18n": "obs.ctrl.all_lines",
+                "label": "Застосовувати одразу до всіх рядків (не по рядках)",
+                "type": "checkbox",
+            },
+        ],
     },
     {
         "id": "shimmer",
@@ -294,8 +301,15 @@ MOTION_ANIMATIONS: List[Dict[str, Any]] = [
         "category": "Колір",
         "description": "Яскравий промінь світла, що пробігає по літерах.",
         "supports_split": False,
-        "defaults": {"duration": 2200, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous"},
-        "controls": [],
+        "defaults": {"duration": 2200, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous", "allLines": False},
+        "controls": [
+            {
+                "key": "allLines",
+                "i18n": "obs.ctrl.all_lines",
+                "label": "Застосовувати одразу до всіх рядків (не по рядках)",
+                "type": "checkbox",
+            },
+        ],
     },
     {
         "id": "pulse-breathe",

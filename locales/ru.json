@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Высота волны",
   "obs.ctrl.glow_max": "Макс. свечение",
   "obs.ctrl.jitter_px": "Сила вибрации",
+  "obs.ctrl.all_lines": "Применять сразу ко всем строкам (не построчно)",
   "obs.anim_dlg.test": "✨ Тест",
   "obs.preview.error_style": "Неизвестный стиль субтитров",
   "obs.preview.error_entry": "Неизвестная анимация появления",

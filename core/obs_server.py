@@ -585,26 +585,102 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       el.style.backgroundClip = '';
     }
 
+    function isGradientAllLines() {
+      const mDef = MOTION_DEFS[currentStyle.motion_effect];
+      if (!mDef || !mDef.isTextGradient) return false;
+      const mp = Object.assign({}, mDef.defaults || {}, currentStyle.motion_params || {});
+      return !!mp.allLines;
+    }
+
     function applyTextFillAndShadow(isSplitGradient) {
       const mDef = MOTION_DEFS[currentStyle.motion_effect];
       const isGradientMotion = !!(mDef && mDef.isTextGradient);
       textEl.style.textShadow = '';
       if (isGradientMotion) {
+        const allLines = isGradientAllLines();
         contentEl.style.textShadow = 'none';
         textEl.style.filter = baseDropShadowCss;
         if (isSplitGradient) {
+          textEl.style.display = 'inline';
+          textEl.style.maxWidth = '';
           clearGradientOnEl(textEl);
           textEl.style.color = baseTextColorCss;
           textEl.querySelectorAll('.anim-inner').forEach(el => applyGradientToEl(el, mDef));
         } else {
+          textEl.style.display = allLines ? 'inline-block' : 'inline';
+          textEl.style.maxWidth = allLines ? '100%' : '';
           applyGradientToEl(textEl, mDef);
         }
       } else {
+        textEl.style.display = 'inline';
+        textEl.style.maxWidth = '';
         clearGradientOnEl(textEl);
         textEl.style.color = baseTextColorCss;
         textEl.style.filter = '';
         contentEl.style.textShadow = baseTextShadowCss;
       }
+    }
+
+    function prepareGradientMotionPlan(motionUnits, mDef, mp) {
+      if (!mDef || !mDef.isTextGradient || !motionUnits.length) return null;
+      const isSplit = motionUnits.length > 1 || motionUnits[0] !== textEl;
+      if (!isSplit) {
+        return motionUnits.map(el => ({ el, keyframes: mDef.getKeyframes(mp) }));
+      }
+      const allLines = !!mp.allLines;
+      const baseEl = contentEl || textEl;
+      const baseRect = baseEl.getBoundingClientRect ? baseEl.getBoundingClientRect() : null;
+      const rects = motionUnits.map(el => (el.getBoundingClientRect ? el.getBoundingClientRect() : null));
+      if (!baseRect || baseRect.width <= 0 || rects.some(r => !r || r.width <= 0)) {
+        return motionUnits.map(el => ({ el, keyframes: mDef.getKeyframes(mp) }));
+      }
+      const scale = mDef.gradientSize === '200% 100%' ? 2 : 3;
+      const makePlan = (totalW, boxH, offsets) => {
+        const w = Math.max(1, totalW);
+        const h = Math.max(1, boxH);
+        const startX = scale === 2 ? (-2 * w) : 0;
+        const endX = scale === 2 ? 0 : (-6 * w);
+        const bgSize = `${(w * scale).toFixed(1)}px ${h.toFixed(1)}px`;
+        return motionUnits.map((el, idx) => {
+          el.style.backgroundSize = bgSize;
+          const { dx, dy } = offsets[idx];
+          const yCss = allLines ? `${(-dy).toFixed(1)}px` : '0px';
+          return {
+            el,
+            keyframes: [
+              { backgroundPosition: `${(startX - dx).toFixed(1)}px ${yCss}` },
+              { backgroundPosition: `${(endX - dx).toFixed(1)}px ${yCss}` }
+            ]
+          };
+        });
+      };
+      if (allLines) {
+        const offsets = rects.map(r => ({ dx: r.left - baseRect.left, dy: r.top - baseRect.top }));
+        return makePlan(baseRect.width, baseRect.height, offsets);
+      }
+      const lines = [];
+      rects.forEach((r, idx) => {
+        const lastLine = lines[lines.length - 1];
+        if (!lastLine || Math.abs(r.top - lastLine.refTop) > Math.max(6, r.height * 0.55)) {
+          lines.push({ refTop: r.top, minLeft: r.left, maxRight: r.right, maxH: r.height, items: [{ idx, r }] });
+        } else {
+          lastLine.minLeft = Math.min(lastLine.minLeft, r.left);
+          lastLine.maxRight = Math.max(lastLine.maxRight, r.right);
+          lastLine.maxH = Math.max(lastLine.maxH, r.height);
+          lastLine.items.push({ idx, r });
+        }
+      });
+      const totalW = lines.reduce((sum, ln) => sum + Math.max(1, ln.maxRight - ln.minLeft), 0);
+      const maxH = Math.max(1, ...lines.map(ln => ln.maxH));
+      const offsets = new Array(motionUnits.length);
+      let prefixW = 0;
+      lines.forEach(ln => {
+        ln.items.forEach(({ idx, r }) => {
+          offsets[idx] = { dx: prefixW + (r.left - ln.minLeft), dy: 0 };
+        });
+        prefixW += Math.max(1, ln.maxRight - ln.minLeft);
+      });
+      return makePlan(totalW, maxH, offsets);
     }
 
     function applyStyle(s) {
@@ -927,6 +1003,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       textEl.textContent = text;
       applyTextFillAndShadow(false);
       boxEl.classList.add('visible', 'live-typing');
+      cursorEl.style.display = currentStyle.show_cursor ? 'inline-block' : 'none';
       if (currentStyle.show_cursor) cursorEl.classList.add('active');
       else cursorEl.classList.remove('active');
       updateScrollAndMask();
@@ -1112,6 +1189,8 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       const mTrigger = mp ? (mp.trigger || mDef.defaults.trigger || 'after') : 'after';
 
       if (mDef && mp && mTrigger === 'only') {
+        cursorEl.classList.remove('active');
+        cursorEl.style.display = 'none';
         textEl.textContent = fullText;
         const mKeyframes = mDef.getKeyframes(mp);
         const mDur = Number(mp.duration || mDef.defaults.duration || 1600);
@@ -1143,6 +1222,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       // 1) Режим появи з каталогу Test (WAAPI), завжди поєднаний із рухом (якщо обрано)
       if (eDef) {
         cursorEl.classList.remove('active');
+        cursorEl.style.display = 'none';
         const ap = Object.assign({}, eDef.defaults, currentStyle.anim_params || {});
         const entrySplit = eDef.supportsSplit ? (ap.split || eDef.defaults.split || 'whole') : 'whole';
         const motionSplit = (mDef && mDef.supportsSplit && !mDef.isTextGradient)
@@ -1154,6 +1234,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         const { entryUnits, motionUnits } = buildEntryAndMotionTree(textEl, fullText, entrySplit, motionSplit, gradientMotion);
         applyTextFillAndShadow(isSplitGradient);
         if (motionId === 'pulse-breathe' && !gradientMotion) reservePulsePadding(mp);
+        const gradientPlan = gradientMotion ? prepareGradientMotionPlan(motionUnits, mDef, mp) : null;
 
         const eKeyframes = eDef.getKeyframes(ap);
         const eDuration = Number(ap.duration || eDef.defaults.duration || 700);
@@ -1231,12 +1312,10 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
             });
           }
 
-          if (mDef.isTextGradient) {
-            const multiGrad = motionUnits.length > 1 || (motionUnits[0] && motionUnits[0] !== textEl);
-            motionUnits.forEach((target, idx) => target.animate(mKeyframes, {
+          if (gradientPlan) {
+            gradientPlan.forEach(item => item.el.animate(item.keyframes, {
               duration: mDur,
               delay: mDelay,
-              iterationStart: multiGrad ? ((idx * 0.08) % 1) : 0,
               easing: mEase,
               direction: mDir,
               fill: 'backwards',
@@ -1260,6 +1339,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       }
 
       // 2) Стандартний режим: Друкарська машинка (по буквах) + опційна анімація руху
+      cursorEl.style.display = currentStyle.show_cursor ? 'inline-block' : 'none';
       if (currentStyle.show_cursor) cursorEl.classList.add('active');
       else cursorEl.classList.remove('active');
 
@@ -1462,6 +1542,20 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       wrap.append(head, range);
       parent.appendChild(wrap);
     }
+    function addPreviewCheckbox(parent, label, key, value, onChange) {
+      const wrap = document.createElement('label');
+      wrap.className = 'preview-check';
+      wrap.style.margin = '10px 0 4px';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.dataset.key = key;
+      input.checked = !!value;
+      input.addEventListener('change', () => onChange(input.checked));
+      const span = document.createElement('span');
+      span.textContent = label;
+      wrap.append(input, span);
+      parent.appendChild(wrap);
+    }
     function previewControlChanged(kind, key, value) {
       const spec = previewSpec(kind, kind === 'entry' ? currentStyle.anim_style : currentStyle.motion_effect);
       const params = previewParams(kind, spec);
@@ -1566,6 +1660,8 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
             label: t(option.i18n, option.label)
           }));
           setOptions(t(control.i18n, control.label), control.key, params[control.key], options);
+        } else if (control.type === 'checkbox') {
+          addPreviewCheckbox(host, t(control.i18n, control.label), control.key, !!params[control.key], (next) => previewControlChanged(kind, control.key, next));
         }
       });
     }
@@ -2584,6 +2680,11 @@ class OBSSubtitleServer(QObject):
                 continue
             value = min(maximum, max(minimum, value))
             params[key] = int(round(value)) if float(step).is_integer() else round(value, 4)
+        for control in controls:
+            if control.get("type") == "checkbox" and control.get("key"):
+                ckey = str(control["key"])
+                if ckey in raw:
+                    params[ckey] = bool(raw[ckey])
         return params
 
     def _save_preview_settings(self, payload: Dict[str, Any]) -> Dict[str, Any]:

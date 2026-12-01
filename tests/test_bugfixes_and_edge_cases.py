@@ -476,6 +476,15 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
             self.assertIsInstance(vkey, str)
             self.assertIsInstance(vdefs, dict)
 
+        from core.obs_server import OBSSubtitleServer
+
+        for mid in ("shimmer", "rainbow-flow"):
+            spec = get_motion_spec(mid)
+            cleaned = OBSSubtitleServer._clean_preview_params("motion", spec, {"allLines": True, "trigger": "simultaneous"})
+            self.assertTrue(cleaned["allLines"])
+            resolved = resolve_anim_params("motion", mid, {mid: {"by_variant": {"simultaneous": cleaned}, "trigger": "simultaneous"}})
+            self.assertTrue(resolved["allLines"])
+
     def test_obs_html_glitch_whole_and_word_split_with_motion(self) -> None:
         import json
         import re
@@ -524,7 +533,21 @@ function makeEl(tag, id = '') {
     clientHeight: 100,
     scrollWidth: 200,
     scrollTop: 0,
-    getBoundingClientRect: () => ({ width: 200, height: 40 }),
+    getBoundingClientRect() {
+      if (this.id === 'subtitle-content') return { left: 100, top: 200, right: 300, width: 200, height: 80 };
+      if (String(this.className || '').includes('anim-inner')) {
+        const all = ids['subtitle-text'].querySelectorAll('.anim-inner');
+        const i = all.indexOf(this);
+        if (i >= 0) {
+          const line = i < 2 ? 0 : 1;
+          const col = i % 2;
+          const left = 100 + col * 100;
+          const top = 200 + line * 40;
+          return { left, top, right: left + 90, width: 90, height: 36 };
+        }
+      }
+      return { left: 100, top: 200, right: 300, width: 200, height: 40 };
+    },
     addEventListener: () => {},
     setAttribute: () => {},
     getAttribute: () => '',
@@ -669,6 +692,51 @@ assert.deepStrictEqual(wordOuters.map(w => w._anims[0].opts.delay), [0, 100, 200
 const charInners = ids['subtitle-text'].querySelectorAll('.anim-inner');
 assert.strictEqual(charInners.length, 15, 'motion must stay split into 15 chars');
 assert.strictEqual(charInners[0]._anims[0].opts.delay, 500 + 3 * 100, 'after-entry motion starts after last word finishes');
+
+// 4) Shimmer with word-split entry must sweep across the WHOLE text (never per-word),
+//    supporting both line-by-line (allLines: false) and all-lines-at-once (allLines: true)
+allAnims = [];
+applyStyle({
+  style: 'text_only',
+  anim_style: 'fade-in',
+  anim_params: { split: 'words', duration: 600, stagger: 100 },
+  motion_effect: 'shimmer',
+  motion_params: { trigger: 'simultaneous', duration: 2200, allLines: false },
+});
+playSpeech({ text: 'One two three four', duration: 3.0 });
+let shimInners = ids['subtitle-text'].querySelectorAll('.anim-inner');
+assert.strictEqual(shimInners.length, 4);
+// Line 1 width = 190 (100..290), Line 2 width = 190 -> totalW = 380, bgSize = 760px x 36px
+assert.strictEqual(shimInners[0].style.backgroundSize, '760.0px 36.0px');
+// Word 0 at inlineX=0, Word 2 (first word of line 2) at inlineX=190 -> startX=-760 vs -950
+assert.strictEqual(shimInners[0]._anims[0].keyframes[0].backgroundPosition, '-760.0px 0px');
+assert.strictEqual(shimInners[2]._anims[0].keyframes[0].backgroundPosition, '-950.0px 0px');
+assert.strictEqual(shimInners[2]._anims[0].opts.iterationStart, undefined);
+
+allAnims = [];
+applyStyle({
+  style: 'text_only',
+  anim_style: 'fade-in',
+  anim_params: { split: 'words', duration: 600, stagger: 100 },
+  motion_effect: 'shimmer',
+  motion_params: { trigger: 'simultaneous', duration: 2200, allLines: true },
+});
+playSpeech({ text: 'One two three four', duration: 3.0 });
+shimInners = ids['subtitle-text'].querySelectorAll('.anim-inner');
+// Unified box = 200x80 -> bgSize = 400.0px 80.0px; Word 0 (dx=0, dy=0) & Word 2 (dx=0, dy=40) align vertically!
+assert.strictEqual(shimInners[0].style.backgroundSize, '400.0px 80.0px');
+assert.strictEqual(shimInners[0]._anims[0].keyframes[0].backgroundPosition, '-400.0px 0.0px');
+assert.strictEqual(shimInners[2]._anims[0].keyframes[0].backgroundPosition, '-400.0px -40.0px');
+assert.strictEqual(shimInners[1]._anims[0].keyframes[0].backgroundPosition, '-500.0px 0.0px');
+
+// 5) Whole-text shimmer switches #subtitle-text display between inline (line-by-line) and inline-block (all lines)
+applyStyle({ style: 'text_only', anim_style: 'fade-in', anim_params: { split: 'whole' }, motion_effect: 'shimmer', motion_params: { allLines: false } });
+playSpeech({ text: 'One two three four', duration: 3.0 });
+assert.strictEqual(ids['subtitle-text'].style.display, 'inline');
+
+applyStyle({ style: 'text_only', anim_style: 'fade-in', anim_params: { split: 'whole' }, motion_effect: 'shimmer', motion_params: { allLines: true } });
+playSpeech({ text: 'One two three four', duration: 3.0 });
+assert.strictEqual(ids['subtitle-text'].style.display, 'inline-block');
 console.log('JS_OBS_ANIM_OK');
 """
         proc = subprocess.run(

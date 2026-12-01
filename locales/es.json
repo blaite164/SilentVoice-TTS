@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Altura de onda",
   "obs.ctrl.glow_max": "Resplandor máximo",
   "obs.ctrl.jitter_px": "Intensidad de vibración",
+  "obs.ctrl.all_lines": "Aplicar a todas las líneas a la vez (no línea por línea)",
   "obs.anim_dlg.test": "✨ Probar",
   "obs.preview.error_style": "Estilo de subtítulo desconocido",
   "obs.preview.error_entry": "Animación de aparición desconocida",

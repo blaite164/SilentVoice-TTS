@@ -6410,6 +6410,23 @@ class ObsAnimationSettingsDialog(QDialog):
             c_lay.addWidget(wrap)
             return wrap
 
+        def _add_checkbox(key: str, label: str) -> QWidget:
+            chk = WrappingCheckBox(label)
+
+            def _sync() -> None:
+                chk.blockSignals(True)
+                chk.setChecked(bool(self._params.get(key, False)))
+                chk.blockSignals(False)
+
+            def _on_toggled(checked: bool) -> None:
+                self._params[key] = bool(checked)
+
+            chk.toggled.connect(_on_toggled)
+            _sync()
+            self._sync_callbacks.append(_sync)
+            c_lay.addWidget(chk)
+            return chk
+
         if kind == "motion":
             _add_select(
                 "trigger",
@@ -6452,6 +6469,8 @@ class ObsAnimationSettingsDialog(QDialog):
         for ctrl in self._spec.get("controls", []):
             if ctrl.get("type") == "select":
                 _add_select(ctrl["key"], tr(ctrl.get("i18n", ""), ctrl["label"]) + ":", ctrl["options"])
+            elif ctrl.get("type") == "checkbox":
+                _add_checkbox(ctrl["key"], tr(ctrl.get("i18n", ""), ctrl["label"]))
             else:
                 _add_range(
                     ctrl["key"],

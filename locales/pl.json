@@ -1126,6 +1126,7 @@
   "obs.ctrl.wave_height": "Wysokość fali",
   "obs.ctrl.glow_max": "Maksymalna poświata",
   "obs.ctrl.jitter_px": "Siła drżenia",
+  "obs.ctrl.all_lines": "Zastosuj do wszystkich wierszy naraz (nie wiersz po wierszu)",
   "obs.anim_dlg.test": "✨ Testuj",
   "obs.preview.error_style": "Nieznany styl napisów",
   "obs.preview.error_entry": "Nieznana animacja pojawiania się",
