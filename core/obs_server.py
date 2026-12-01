@@ -904,7 +904,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         isTextGradient: true,
         gradient: 'linear-gradient(90deg, #ff0080, #ff8c00, #ffd700, #00e676, #00e5ff, #7c4dff, #ff0080)',
         gradientSize: '300% 100%',
-        defaults: { duration: 3600, split: 'whole', stagger: 0, easing: 'linear', trigger: 'simultaneous' },
+        defaults: { duration: 3600, split: 'whole', stagger: 0, easing: 'linear', trigger: 'simultaneous', allLines: true },
         getKeyframes: () => [{ backgroundPosition: '0% 50%' }, { backgroundPosition: '300% 50%' }]
       },
       'shimmer': {
@@ -912,7 +912,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         isTextGradient: true,
         gradient: 'linear-gradient(110deg, #94a3b8 0%, #94a3b8 38%, #ffffff 50%, #94a3b8 62%, #94a3b8 100%)',
         gradientSize: '200% 100%',
-        defaults: { duration: 2200, split: 'whole', stagger: 0, easing: 'linear', trigger: 'simultaneous' },
+        defaults: { duration: 2200, split: 'whole', stagger: 0, easing: 'linear', trigger: 'simultaneous', allLines: true },
         getKeyframes: () => [{ backgroundPosition: '200% 0%' }, { backgroundPosition: '0% 0%' }]
       },
       'pulse-breathe': {

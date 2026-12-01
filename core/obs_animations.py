@@ -284,7 +284,7 @@ MOTION_ANIMATIONS: List[Dict[str, Any]] = [
         "category": "Колір",
         "description": "Плавний рухомий веселковий градієнт по тексту.",
         "supports_split": False,
-        "defaults": {"duration": 3600, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous", "allLines": False},
+        "defaults": {"duration": 3600, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous", "allLines": True},
         "controls": [
             {
                 "key": "allLines",
@@ -301,7 +301,7 @@ MOTION_ANIMATIONS: List[Dict[str, Any]] = [
         "category": "Колір",
         "description": "Яскравий промінь світла, що пробігає по літерах.",
         "supports_split": False,
-        "defaults": {"duration": 2200, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous", "allLines": False},
+        "defaults": {"duration": 2200, "split": "whole", "stagger": 0, "easing": "linear", "trigger": "simultaneous", "allLines": True},
         "controls": [
             {
                 "key": "allLines",

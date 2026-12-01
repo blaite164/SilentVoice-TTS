@@ -480,10 +480,11 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
 
         for mid in ("shimmer", "rainbow-flow"):
             spec = get_motion_spec(mid)
-            cleaned = OBSSubtitleServer._clean_preview_params("motion", spec, {"allLines": True, "trigger": "simultaneous"})
-            self.assertTrue(cleaned["allLines"])
-            resolved = resolve_anim_params("motion", mid, {mid: {"by_variant": {"simultaneous": cleaned}, "trigger": "simultaneous"}})
-            self.assertTrue(resolved["allLines"])
+            self.assertTrue(resolve_anim_params("motion", mid, {})["allLines"])
+            cleaned_off = OBSSubtitleServer._clean_preview_params("motion", spec, {"allLines": False, "trigger": "simultaneous"})
+            self.assertFalse(cleaned_off["allLines"])
+            resolved = resolve_anim_params("motion", mid, {mid: {"by_variant": {"simultaneous": cleaned_off}, "trigger": "simultaneous"}})
+            self.assertFalse(resolved["allLines"])
 
     def test_obs_html_glitch_whole_and_word_split_with_motion(self) -> None:
         import json
