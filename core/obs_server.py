@@ -331,7 +331,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       letter-spacing: 0.015em;
       perspective: 700px;
     }
-    .anim-outer, .anim-inner {
+    .anim-motion, .anim-outer, .anim-entry-inner, .anim-inner {
       display: inline-block;
       transform-style: preserve-3d;
     }
@@ -566,6 +566,47 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       return `rgba(${r}, ${g}, ${b}, ${(alphaPct / 100).toFixed(2)})`;
     }
 
+    let baseTextShadowCss = 'none';
+    let baseTextColorCss = '#FFFFFF';
+    let baseDropShadowCss = 'none';
+
+    function applyGradientToEl(el, mDef) {
+      el.style.backgroundImage = mDef.gradient;
+      el.style.backgroundSize = mDef.gradientSize || '300% 100%';
+      el.style.webkitBackgroundClip = 'text';
+      el.style.backgroundClip = 'text';
+      el.style.color = 'transparent';
+    }
+
+    function clearGradientOnEl(el) {
+      el.style.backgroundImage = 'none';
+      el.style.backgroundSize = '';
+      el.style.webkitBackgroundClip = '';
+      el.style.backgroundClip = '';
+    }
+
+    function applyTextFillAndShadow(isSplitGradient) {
+      const mDef = MOTION_DEFS[currentStyle.motion_effect];
+      const isGradientMotion = !!(mDef && mDef.isTextGradient);
+      textEl.style.textShadow = '';
+      if (isGradientMotion) {
+        contentEl.style.textShadow = 'none';
+        textEl.style.filter = baseDropShadowCss;
+        if (isSplitGradient) {
+          clearGradientOnEl(textEl);
+          textEl.style.color = baseTextColorCss;
+          textEl.querySelectorAll('.anim-inner').forEach(el => applyGradientToEl(el, mDef));
+        } else {
+          applyGradientToEl(textEl, mDef);
+        }
+      } else {
+        clearGradientOnEl(textEl);
+        textEl.style.color = baseTextColorCss;
+        textEl.style.filter = '';
+        contentEl.style.textShadow = baseTextShadowCss;
+      }
+    }
+
     function applyStyle(s) {
       if (!s) return;
       currentStyle = Object.assign(currentStyle, s);
@@ -574,7 +615,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       textEl.style.fontSize = currentStyle.font_size + 'px';
       cursorEl.style.fontSize = currentStyle.font_size + 'px';
       const txtOpacity = Number(currentStyle.text_opacity !== undefined ? currentStyle.text_opacity : 100);
-      textEl.style.color = hexToRgba(currentStyle.text_color || '#FFFFFF', txtOpacity);
+      baseTextColorCss = hexToRgba(currentStyle.text_color || '#FFFFFF', txtOpacity);
 
       const shadows = [];
       const w = Math.max(0, Math.min(16, Number(currentStyle.outline_width || 0)));
@@ -606,23 +647,9 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       }
       const isGradientMotion = !!(MOTION_DEFS[currentStyle.motion_effect] && MOTION_DEFS[currentStyle.motion_effect].isTextGradient);
       const shadowCss = shadows.length ? shadows.join(', ') : 'none';
-      if (isGradientMotion) {
-        const mDef = MOTION_DEFS[currentStyle.motion_effect];
-        textEl.style.backgroundImage = mDef.gradient;
-        textEl.style.backgroundSize = mDef.gradientSize || '300% 100%';
-        textEl.style.webkitBackgroundClip = 'text';
-        textEl.style.backgroundClip = 'text';
-        textEl.style.color = 'transparent';
-        textEl.style.textShadow = 'none';
-        textEl.style.filter = (w > 0 || shBlur > 0) ? `drop-shadow(0 2px ${Math.max(2, Math.round(shBlur * 0.5))}px rgba(0,0,0,0.85))` : 'none';
-      } else {
-        textEl.style.backgroundImage = 'none';
-        textEl.style.backgroundSize = '';
-        textEl.style.webkitBackgroundClip = '';
-        textEl.style.backgroundClip = '';
-        textEl.style.filter = '';
-        textEl.style.textShadow = shadowCss;
-      }
+      baseTextShadowCss = isGradientMotion ? 'none' : shadowCss;
+      baseDropShadowCss = (w > 0 || shBlur > 0) ? `drop-shadow(0 2px ${Math.max(2, Math.round(shBlur * 0.5))}px rgba(0,0,0,0.85))` : 'none';
+      applyTextFillAndShadow(isGradientMotion && !!textEl.querySelector('.anim-inner'));
       cursorEl.style.textShadow = shadowCss;
       // Товста обводка «наїжджала» на сусідні слова/рядки — додаємо трохи простору пропорційно товщині
       const fs = Number(currentStyle.font_size || 24);
@@ -760,6 +787,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
           const [c1, c2] = palettes[p.glitchPalette] || palettes.cyber;
           const d = Number(p.intensity || 5);
           const dHalf = Math.max(1, Math.round(d * 0.5));
+          const restShadow = baseTextShadowCss || 'none';
           return [
             { opacity: 0, clipPath: 'inset(45% 0 40% 0)', transform: `translateX(-${d}px) skewX(3deg)`, textShadow: `${d}px 0 ${c1}, -${d}px 0 ${c2}`, filter: 'brightness(1.35)', offset: 0 },
             { opacity: 0.95, clipPath: 'inset(10% 0 60% 0)', transform: `translateX(${d}px) skewX(-2deg)`, textShadow: `-${d}px 0 ${c1}, ${d}px 0 ${c2}`, filter: 'brightness(1.65)', offset: 0.16 },
@@ -767,7 +795,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
             { opacity: 1, clipPath: 'inset(0% 0 0% 0)', transform: `translateX(${dHalf}px)`, textShadow: `-${dHalf}px 0 ${c1}, ${dHalf}px 0 ${c2}`, filter: 'brightness(1.25)', offset: 0.48 },
             { opacity: 0.75, clipPath: 'inset(22% 0 20% 0)', transform: 'translateX(-2px)', textShadow: `3px 0 ${c1}, -3px 0 ${c2}`, filter: 'brightness(1.15)', offset: 0.66 },
             { opacity: 1, clipPath: 'inset(0% 0 0% 0)', transform: 'translateX(1px)', textShadow: `-2px 0 ${c1}, 2px 0 ${c2}`, filter: 'brightness(1.08)', offset: 0.84 },
-            { opacity: 1, clipPath: 'inset(0% 0 0% 0)', transform: 'translateX(0)', textShadow: '0 0 transparent, 0 0 transparent', filter: 'brightness(1)', offset: 1 }
+            { opacity: 1, clipPath: 'inset(0% 0 0% 0)', transform: 'translateX(0)', textShadow: restShadow, filter: 'brightness(1)', offset: 1 }
           ];
         }
       },
@@ -882,6 +910,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       fadeTimer = setTimeout(() => {
         if (!boxEl.classList.contains('visible')) {
           textEl.innerHTML = '';
+          applyTextFillAndShadow(false);
         }
       }, 500);
     }
@@ -896,6 +925,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         return;
       }
       textEl.textContent = text;
+      applyTextFillAndShadow(false);
       boxEl.classList.add('visible', 'live-typing');
       if (currentStyle.show_cursor) cursorEl.classList.add('active');
       else cursorEl.classList.remove('active');
@@ -939,6 +969,116 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       return units;
     }
 
+    function buildEntryAndMotionTree(container, fullText, entrySplit, motionSplit, gradientMotion) {
+      container.innerHTML = '';
+      const entryUnits = [];
+      const motionUnits = [];
+      const makeSpan = (cls, text) => {
+        const el = document.createElement('span');
+        el.className = cls;
+        if (text !== undefined) el.textContent = text;
+        return el;
+      };
+
+      if (entrySplit === 'whole') {
+        if (gradientMotion) {
+          container.textContent = fullText;
+          entryUnits.push({ box: contentEl || container, inner: contentEl || container });
+          motionUnits.push(container);
+          return { entryUnits, motionUnits };
+        }
+        const units = buildSplitUnits(container, fullText, motionSplit);
+        entryUnits.push({ box: contentEl || container, inner: contentEl || container });
+        units.forEach(u => motionUnits.push(u.inner));
+        return { entryUnits, motionUnits };
+      }
+
+      if (entrySplit === 'words') {
+        fullText.split(/(\s+)/).forEach(part => {
+          if (!part) return;
+          if (/^\s+$/.test(part)) {
+            container.appendChild(document.createTextNode(part));
+            return;
+          }
+          const outer = makeSpan('anim-outer');
+          if (!gradientMotion && motionSplit === 'words') {
+            const motionWrap = makeSpan('anim-motion');
+            const inner = makeSpan('anim-inner', part);
+            outer.appendChild(inner);
+            motionWrap.appendChild(outer);
+            container.appendChild(motionWrap);
+            entryUnits.push({ box: outer, inner });
+            motionUnits.push(motionWrap);
+          } else if (!gradientMotion && motionSplit === 'chars') {
+            const entryInner = makeSpan('anim-entry-inner');
+            Array.from(part).forEach(ch => {
+              const inner = makeSpan('anim-inner', ch);
+              entryInner.appendChild(inner);
+              motionUnits.push(inner);
+            });
+            outer.appendChild(entryInner);
+            container.appendChild(outer);
+            entryUnits.push({ box: outer, inner: entryInner });
+          } else {
+            const inner = makeSpan('anim-inner', part);
+            outer.appendChild(inner);
+            container.appendChild(outer);
+            entryUnits.push({ box: outer, inner });
+            if (gradientMotion) motionUnits.push(inner);
+          }
+        });
+        if (!gradientMotion && motionSplit === 'whole') {
+          motionUnits.push(contentEl || container);
+        }
+        return { entryUnits, motionUnits };
+      }
+
+      if (!gradientMotion && motionSplit === 'words') {
+        fullText.split(/(\s+)/).forEach(part => {
+          if (!part) return;
+          if (/^\s+$/.test(part)) {
+            container.appendChild(document.createTextNode(part));
+            return;
+          }
+          const motionWrap = makeSpan('anim-motion');
+          Array.from(part).forEach(ch => {
+            const outer = makeSpan('anim-outer');
+            const inner = makeSpan('anim-inner', ch);
+            outer.appendChild(inner);
+            motionWrap.appendChild(outer);
+            entryUnits.push({ box: outer, inner });
+          });
+          container.appendChild(motionWrap);
+          motionUnits.push(motionWrap);
+        });
+        return { entryUnits, motionUnits };
+      }
+
+      Array.from(fullText).forEach(ch => {
+        if (/\s/.test(ch)) {
+          container.appendChild(document.createTextNode(ch));
+          return;
+        }
+        const outer = makeSpan('anim-outer');
+        const inner = makeSpan('anim-inner', ch);
+        outer.appendChild(inner);
+        if (!gradientMotion && motionSplit === 'chars') {
+          const motionWrap = makeSpan('anim-motion');
+          motionWrap.appendChild(outer);
+          container.appendChild(motionWrap);
+          motionUnits.push(motionWrap);
+        } else {
+          container.appendChild(outer);
+          if (gradientMotion) motionUnits.push(inner);
+        }
+        entryUnits.push({ box: outer, inner });
+      });
+      if (!gradientMotion && motionSplit === 'whole') {
+        motionUnits.push(contentEl || container);
+      }
+      return { entryUnits, motionUnits };
+    }
+
     function playSpeech(data) {
       clearTimers();
       cancelAllTextAnimations();
@@ -951,6 +1091,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       const eDef = ENTRY_DEFS[animId];
       if (eDef) boxEl.classList.add('waapi-entry');
       textEl.innerHTML = '';
+      applyTextFillAndShadow(false);
       boxEl.classList.add('visible');
 
       const fadeMs = Math.max(500, Number(currentStyle.fade_sec || 3.5) * 1000);
@@ -1007,23 +1148,19 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         const motionSplit = (mDef && mDef.supportsSplit && !mDef.isTextGradient)
           ? (mp.split || mDef.defaults.split || 'whole')
           : 'whole';
-        // Test applies gradient motions to one intact text node. Splitting it into
-        // child spans prevents background-clip:text from painting the gradient.
         const gradientMotion = !!(mDef && mDef.isTextGradient);
-        const effectiveEntrySplit = gradientMotion ? 'whole' : entrySplit;
+        const isSplitGradient = gradientMotion && entrySplit !== 'whole';
 
-        const domSplit = (effectiveEntrySplit === 'chars' || motionSplit === 'chars')
-          ? 'chars'
-          : ((effectiveEntrySplit === 'words' || motionSplit === 'words') ? 'words' : 'whole');
-
-        const units = gradientMotion ? [] : buildSplitUnits(textEl, fullText, domSplit);
+        const { entryUnits, motionUnits } = buildEntryAndMotionTree(textEl, fullText, entrySplit, motionSplit, gradientMotion);
+        applyTextFillAndShadow(isSplitGradient);
         if (motionId === 'pulse-breathe' && !gradientMotion) reservePulsePadding(mp);
-        if (gradientMotion) textEl.textContent = fullText;
+
         const eKeyframes = eDef.getKeyframes(ap);
         const eDuration = Number(ap.duration || eDef.defaults.duration || 700);
         const eDelay = Number(ap.delay || 0);
         const eEasing = ap.easing || eDef.defaults.easing || 'ease-out';
-        const eStagger = effectiveEntrySplit === 'whole' ? 0 : Number(ap.stagger || eDef.defaults.stagger || 45);
+        const eStagger = entrySplit === 'whole' ? 0 : Number(ap.stagger || eDef.defaults.stagger || 45);
+        const entryFill = (animId === 'neon-flicker' && (!mDef || motionId !== 'neon-breathe')) ? 'both' : 'backwards';
         const isBoxed = currentStyle.style === 'boxed' || (currentStyle.style === undefined && !!currentStyle.bg_enabled);
         const animateBlockWithEntry = !!currentStyle.animate_block && isBoxed;
         // These effects animate their word/letter units. Keep the block still
@@ -1037,7 +1174,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
             duration: eDuration,
             delay: eDelay,
             easing: eEasing,
-            fill: 'both'
+            fill: entryFill
           });
         }
 
@@ -1047,36 +1184,36 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
             { transform: `translateY(${Number(ap.distance || 105)}%)`, opacity: 0 },
             { transform: 'translateY(0)', opacity: 1 }
           ];
-          if (effectiveEntrySplit === 'whole') {
-            (contentEl || textEl).animate(riseFrames, { duration: eDuration, delay: eDelay, easing: eEasing, fill: 'both' });
+          if (entrySplit === 'whole') {
+            (contentEl || textEl).animate(riseFrames, { duration: eDuration, delay: eDelay, easing: eEasing, fill: entryFill });
           } else {
-            units.forEach((unit, idx) => {
+            entryUnits.forEach((unit, idx) => {
               const delay = eDelay + idx * eStagger;
-              unit.outer.classList.add('mask-rise-window');
-              unit.inner.animate(riseFrames, { duration: eDuration, delay, easing: eEasing, fill: 'both' });
+              unit.box.classList.add('mask-rise-window');
+              unit.inner.animate(riseFrames, { duration: eDuration, delay, easing: eEasing, fill: entryFill });
             });
           }
-        } else if (animId === 'wave-stagger' && effectiveEntrySplit !== 'whole') {
+        } else if (animId === 'wave-stagger' && entrySplit !== 'whole') {
           // Keep each glyph's line box fixed and animate only its inner glyph.
           // The parent block clips any bounce outside its padded content area.
           const waveEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
           const waveFrames = eKeyframes.map((frame, idx, frames) => idx === frames.length - 1
             ? Object.assign({}, frame, { transform: 'none' })
             : frame);
-          units.forEach((unit, idx) => {
-            unit.inner.animate(waveFrames, { duration: eDuration, delay: eDelay + idx * eStagger, easing: waveEasing, fill: 'both' });
+          entryUnits.forEach((unit, idx) => {
+            unit.inner.animate(waveFrames, { duration: eDuration, delay: eDelay + idx * eStagger, easing: waveEasing, fill: entryFill });
           });
-        } else if (effectiveEntrySplit === 'whole') {
-          (contentEl || textEl).animate(eKeyframes, { duration: eDuration, delay: eDelay, easing: eEasing, fill: 'both' });
+        } else if (entrySplit === 'whole') {
+          (contentEl || textEl).animate(eKeyframes, { duration: eDuration, delay: eDelay, easing: eEasing, fill: entryFill });
         } else {
-          units.forEach((u, idx) => {
-            u.outer.animate(eKeyframes, { duration: eDuration, delay: eDelay + idx * eStagger, easing: eEasing, fill: 'both' });
+          entryUnits.forEach((u, idx) => {
+            u.box.animate(eKeyframes, { duration: eDuration, delay: eDelay + idx * eStagger, easing: eEasing, fill: entryFill });
           });
         }
-        const entryTotalMs = eDelay + eDuration + (effectiveEntrySplit === 'whole' ? 0 : Math.max(0, units.length - 1) * eStagger);
+        const entryTotalMs = eDelay + eDuration + (entrySplit === 'whole' ? 0 : Math.max(0, entryUnits.length - 1) * eStagger);
 
         if (mDef && mp) {
-          const mDelay = mTrigger === 'after' ? eDelay + eDuration : 0;
+          const mDelay = mTrigger === 'after' ? entryTotalMs : 0;
           const mKeyframes = mDef.getKeyframes(mp);
           const mDur = Number(mp.duration || mDef.defaults.duration || 1600);
           const mEase = mp.easing || mDef.defaults.easing || 'ease-in-out';
@@ -1095,17 +1232,25 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
           }
 
           if (mDef.isTextGradient) {
-            textEl.animate(mKeyframes, { duration: mDur, delay: mDelay, easing: mEase, direction: mDir, fill: 'backwards', iterations: Infinity });
-          } else if (motionSplit === 'whole') {
-            if (entrySplit === 'whole' && units[0]) {
-              units[0].inner.animate(mKeyframes, { duration: mDur, delay: mDelay, easing: mEase, direction: mDir, fill: 'backwards', iterations: Infinity });
-            } else {
-              (contentEl || textEl).animate(mKeyframes, { duration: mDur, delay: mDelay, easing: mEase, direction: mDir, fill: 'backwards', iterations: Infinity });
-            }
+            const multiGrad = motionUnits.length > 1 || (motionUnits[0] && motionUnits[0] !== textEl);
+            motionUnits.forEach((target, idx) => target.animate(mKeyframes, {
+              duration: mDur,
+              delay: mDelay,
+              iterationStart: multiGrad ? ((idx * 0.08) % 1) : 0,
+              easing: mEase,
+              direction: mDir,
+              fill: 'backwards',
+              iterations: Infinity
+            }));
           } else {
-            units.forEach((u, idx) => {
-              u.inner.animate(mKeyframes, { duration: mDur, delay: mDelay + idx * mStagger, easing: mEase, direction: mDir, fill: 'backwards', iterations: Infinity });
-            });
+            motionUnits.forEach((target, idx) => target.animate(mKeyframes, {
+              duration: mDur,
+              delay: mDelay + idx * mStagger,
+              easing: mEase,
+              direction: mDir,
+              fill: 'backwards',
+              iterations: Infinity
+            }));
           }
         }
 
@@ -1540,6 +1685,10 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
           }
           if (msg.type === 'style') {
             if (msg.i18n) applyI18n(msg.i18n);
+            if (isPreviewMode && msg.style) {
+              if (msg.style.anim_style) delete previewParamCache.entry[msg.style.anim_style];
+              if (msg.style.motion_effect) delete previewParamCache.motion[msg.style.motion_effect];
+            }
             applyStyle(msg.style);
             if (isPreviewMode && !previewInitialShown) {
               previewInitialShown = true;

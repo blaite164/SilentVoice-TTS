@@ -476,6 +476,212 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
             self.assertIsInstance(vkey, str)
             self.assertIsInstance(vdefs, dict)
 
+    def test_obs_html_glitch_whole_and_word_split_with_motion(self) -> None:
+        import json
+        import re
+        import shutil
+        import subprocess
+        from core.obs_server import OBS_HTML_PAGE
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is not available")
+
+        match = re.search(r"<script>\s*(.*?)\s*</script>", OBS_HTML_PAGE, re.DOTALL)
+        self.assertIsNotNone(match)
+        assert match is not None
+        script = (
+            match.group(1)
+            .replace("__SV_I18N_JSON__", "{}")
+            .replace("__SV_ANIM_META_JSON__", json.dumps({"entry": ENTRY_ANIMATIONS, "motion": MOTION_ANIMATIONS}))
+        )
+        # Stub connectWS network call so the script runs cleanly offline
+        script = script.replace("connectWS();", "")
+
+        harness = r"""
+const assert = require('assert');
+function makeClassList(el) {
+  const set = new Set();
+  return {
+    add: (...c) => c.forEach(x => set.add(x)),
+    remove: (...c) => c.forEach(x => set.delete(x)),
+    toggle: (x, force) => force === undefined ? (set.has(x) ? set.delete(x) : set.add(x)) : (force ? set.add(x) : set.delete(x)),
+    contains: (x) => set.has(x),
+  };
+}
+function makeEl(tag, id = '') {
+  const el = {
+    tagName: tag.toUpperCase(),
+    id,
+    className: '',
+    style: {},
+    dataset: {},
+    children: [],
+    parentNode: null,
+    _text: '',
+    _anims: [],
+    scrollHeight: 0,
+    clientHeight: 100,
+    scrollWidth: 200,
+    scrollTop: 0,
+    getBoundingClientRect: () => ({ width: 200, height: 40 }),
+    addEventListener: () => {},
+    setAttribute: () => {},
+    getAttribute: () => '',
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    append(...nodes) { nodes.forEach(n => this.appendChild(n)); },
+    replaceChildren(...nodes) { this.children = []; this.append(...nodes); },
+    querySelectorAll(sel) {
+      const cls = sel.startsWith('.') ? sel.slice(1) : '';
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (cls && String(c.className || '').split(/\s+/).includes(cls)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    animate(keyframes, opts) {
+      const rec = { el: this, keyframes, opts, cancel: () => { this._anims = this._anims.filter(a => a !== rec); } };
+      this._anims.push(rec);
+      allAnims.push(rec);
+      return rec;
+    },
+    getAnimations() {
+      const collect = (n) => {
+        let res = [...(n._anims || [])];
+        for (const c of n.children || []) res = res.concat(collect(c));
+        return res;
+      };
+      return collect(this);
+    },
+  };
+  el.classList = makeClassList(el);
+  Object.defineProperty(el, 'textContent', {
+    get() { return this.children.length ? this.children.map(c => c.textContent).join('') : this._text; },
+    set(v) { this.children = []; this._text = String(v || ''); }
+  });
+  Object.defineProperty(el, 'innerHTML', {
+    get() { return this.textContent; },
+    set(v) { if (v === '') { this.children = []; this._text = ''; } }
+  });
+  return el;
+}
+let allAnims = [];
+const ids = {
+  'subtitle-box': makeEl('div', 'subtitle-box'),
+  'subtitle-entry': makeEl('div', 'subtitle-entry'),
+  'subtitle-panel': makeEl('div', 'subtitle-panel'),
+  'text-wrap': makeEl('div', 'text-wrap'),
+  'subtitle-content': makeEl('span', 'subtitle-content'),
+  'subtitle-text': makeEl('span', 'subtitle-text'),
+  'cursor': makeEl('span', 'cursor'),
+  'preview-status': makeEl('span', 'preview-status'),
+  'preview-test-btn': makeEl('button', 'preview-test-btn'),
+  'preview-save-btn': makeEl('button', 'preview-save-btn'),
+  'preview-save-status': makeEl('span', 'preview-save-status'),
+  'preview-entry-select': makeEl('select', 'preview-entry-select'),
+  'preview-motion-select': makeEl('select', 'preview-motion-select'),
+  'preview-animate-entry-block': makeEl('input', 'preview-animate-entry-block'),
+  'preview-animate-motion-block': makeEl('input', 'preview-animate-motion-block'),
+  'preview-animation-reset-btn': makeEl('button', 'preview-animation-reset-btn'),
+  'preview-entry-controls': makeEl('div', 'preview-entry-controls'),
+  'preview-motion-controls': makeEl('div', 'preview-motion-controls'),
+};
+ids['subtitle-content'].append(ids['subtitle-text'], ids['cursor']);
+global.window = { addEventListener: () => {}, location: { reload: () => {} } };
+global.location = { search: '', protocol: 'http:', host: '127.0.0.1:8765' };
+global.document = {
+  body: makeEl('body'),
+  documentElement: makeEl('html'),
+  getElementById: (id) => ids[id] || null,
+  querySelectorAll: () => [],
+  createElement: (tag) => makeEl(tag),
+  createTextNode: (t) => ({ textContent: String(t), children: [] }),
+};
+""" + script + r"""
+// 1) Glitch reveal on 'whole' text must animate contentEl WITH textShadow inherited by textEl
+allAnims = [];
+applyStyle({
+  style: 'text_only',
+  outline_width: 3,
+  shadow_blur: 10,
+  anim_style: 'glitch-reveal',
+  anim_params: { split: 'whole', duration: 700, intensity: 6, glitchPalette: 'cyber' },
+  motion_effect: 'none',
+});
+playSpeech({ text: 'Hello cyber world', duration: 3.0 });
+assert.strictEqual(ids['subtitle-text'].style.textShadow, '', 'textEl must inherit textShadow from contentEl');
+assert.ok(ids['subtitle-content'].style.textShadow && ids['subtitle-content'].style.textShadow !== 'none', 'contentEl must hold base shadow');
+const wholeGlitch = allAnims.find(a => a.el === ids['subtitle-content']);
+assert.ok(wholeGlitch, 'glitch-reveal whole must animate subtitle-content');
+assert.ok(wholeGlitch.keyframes.some(k => String(k.textShadow || '').includes('#00f5d4')), 'whole glitch must include cyber textShadow');
+assert.strictEqual(wholeGlitch.keyframes[wholeGlitch.keyframes.length - 1].textShadow, ids['subtitle-content'].style.textShadow, 'end frame restores base outline/shadow');
+assert.strictEqual(wholeGlitch.opts.fill, 'backwards');
+
+// 2) Entry 'words' + rainbow-flow (simultaneous & after) must preserve word-by-word entry
+for (const trigger of ['simultaneous', 'after']) {
+  allAnims = [];
+  applyStyle({
+    style: 'text_only',
+    anim_style: 'fade-in',
+    anim_params: { split: 'words', duration: 600, stagger: 150 },
+    motion_effect: 'rainbow-flow',
+    motion_params: { trigger, duration: 3600 },
+  });
+  playSpeech({ text: 'One two three four', duration: 3.0 });
+  const entryWords = ids['subtitle-text'].querySelectorAll('.anim-outer');
+  assert.strictEqual(entryWords.length, 4, `rainbow-flow (${trigger}) must keep 4 word units`);
+  const entryAnims = entryWords.map(w => w._anims[0]).filter(Boolean);
+  assert.strictEqual(entryAnims.length, 4, `every word must have entry animation (${trigger})`);
+  assert.deepStrictEqual(entryAnims.map(a => a.opts.delay), [0, 150, 300, 450]);
+  assert.strictEqual(ids['subtitle-text'].style.backgroundImage, 'none', 'parent textEl must not mask inline-block words');
+  const innerWords = ids['subtitle-text'].querySelectorAll('.anim-inner');
+  assert.strictEqual(innerWords.length, 4);
+  innerWords.forEach(inn => {
+    assert.strictEqual(inn.style.backgroundClip, 'text');
+    assert.strictEqual(inn.style.color, 'transparent');
+    assert.strictEqual(inn._anims.length, 1);
+    assert.strictEqual(inn._anims[0].opts.delay, trigger === 'after' ? 600 + 3 * 150 : 0);
+  });
+}
+
+// 3) Entry 'words' + wave-loop ('chars', 'after') must animate entry by words (4) and motion by chars (15)
+allAnims = [];
+applyStyle({
+  style: 'text_only',
+  anim_style: 'glitch-reveal',
+  anim_params: { split: 'words', duration: 500, stagger: 100 },
+  motion_effect: 'wave-loop',
+  motion_params: { split: 'chars', trigger: 'after', duration: 850, stagger: 50 },
+});
+playSpeech({ text: 'One two three four', duration: 3.0 });
+const wordOuters = ids['subtitle-text'].querySelectorAll('.anim-outer');
+assert.strictEqual(wordOuters.length, 4, 'entry must stay split into 4 words');
+assert.deepStrictEqual(wordOuters.map(w => w._anims[0].opts.delay), [0, 100, 200, 300]);
+const charInners = ids['subtitle-text'].querySelectorAll('.anim-inner');
+assert.strictEqual(charInners.length, 15, 'motion must stay split into 15 chars');
+assert.strictEqual(charInners[0]._anims[0].opts.delay, 500 + 3 * 100, 'after-entry motion starts after last word finishes');
+console.log('JS_OBS_ANIM_OK');
+"""
+        proc = subprocess.run(
+            [node, "-"],
+            input=harness,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"Node test failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
+        self.assertIn("JS_OBS_ANIM_OK", proc.stdout)
+
 
 class SecurityHardeningTests(unittest.TestCase):
     def test_obs_server_blocks_cross_origin_csrf_and_cswsh_while_allowing_local_and_streamdeck(self) -> None:
