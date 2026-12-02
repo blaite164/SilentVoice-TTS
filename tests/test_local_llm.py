@@ -216,6 +216,22 @@ class LocalLlmGpuTests(unittest.TestCase):
                 exe.write_bytes(b"mz")
                 self.assertTrue(local_llm.is_lmstudio_installed())
 
+        # Leftover %USERPROFILE%\.lmstudio\bin\lms.exe without LM Studio.exe must NOT count as installed
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            orphaned_lms = fake_home / ".lmstudio" / "bin" / "lms.exe"
+            orphaned_lms.parent.mkdir(parents=True)
+            orphaned_lms.write_bytes(b"mz")
+            env_patch = {"LOCALAPPDATA": str(root / "local"), "ProgramFiles": str(root / "pf")}
+            with (
+                patch("core.local_llm.Path.home", return_value=fake_home),
+                patch.object(local_llm, "find_lms_cli", return_value=str(orphaned_lms)),
+                patch.dict(os.environ, env_patch, clear=False),
+                patch("core.local_llm.os.name", "nt"),
+            ):
+                self.assertFalse(local_llm.is_lmstudio_installed())
+
     def test_prune_ollama_when_local_model_active(self) -> None:
         items = [
             {"id": "ollama_1", "provider": "ollama", "model": "gemma3:4b"},
@@ -291,6 +307,33 @@ class LocalLlmGpuTests(unittest.TestCase):
                 self.assertTrue(dlg.detect_button.isHidden())
                 self.assertTrue(dlg.recommended_section.isHidden())
                 self.assertTrue(dlg.available_models_title.isHidden())
+                self.assertTrue(dlg.model_combo.isHidden())
+                self.assertTrue(dlg.refresh_button.isHidden())
+            finally:
+                t = getattr(dlg, "_lms_fetch_thread", None)
+                if t is not None:
+                    t.join(timeout=2.0)
+                dlg.reject()
+                dlg.close()
+                app.processEvents()
+
+        # Even if CLI reports "no valid installation was found", dialog must fall back to install button
+        with (
+            patch("ui.dialogs.is_lmstudio_installed", return_value=True),
+            patch(
+                "ui.dialogs.list_lmstudio_models",
+                side_effect=RuntimeError("Error: No running LM Studio or Bionic app, and no valid installation was found."),
+            ),
+        ):
+            dlg = LocalModelsDialog()
+            try:
+                dlg._on_lmstudio_models_fetched(
+                    [],
+                    "Error: No running LM Studio or Bionic app, and no valid installation was found.",
+                )
+                self.assertFalse(dlg.install_button.isHidden())
+                self.assertTrue(dlg.detect_button.isHidden())
+                self.assertTrue(dlg.recommended_section.isHidden())
                 self.assertTrue(dlg.model_combo.isHidden())
                 self.assertTrue(dlg.refresh_button.isHidden())
             finally:

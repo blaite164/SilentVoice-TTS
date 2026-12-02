@@ -49,24 +49,41 @@ def find_lms_cli() -> Optional[str]:
     return next((str(path) for path in candidates if path.is_file()), None)
 
 
+def _has_windows_lmstudio_app() -> bool:
+    if os.name != "nt":
+        return False
+    app_candidates = []
+    local_app_str = os.environ.get("LOCALAPPDATA", "").strip()
+    prog_files_str = os.environ.get("ProgramFiles", "").strip()
+    if local_app_str:
+        local_app = Path(local_app_str)
+        app_candidates.extend([
+            local_app / "Programs" / "LM Studio" / "LM Studio.exe",
+            local_app / "LM-Studio" / "LM Studio.exe",
+        ])
+    if prog_files_str:
+        app_candidates.append(Path(prog_files_str) / "LM Studio" / "LM Studio.exe")
+    return any(path.is_file() for path in app_candidates)
+
+
 def is_lmstudio_installed() -> bool:
-    """Return True when LM Studio CLI or desktop executable is installed locally."""
-    if find_lms_cli():
+    """Return True when LM Studio desktop executable or a non-orphaned CLI is installed locally."""
+    if _has_windows_lmstudio_app():
         return True
+    cli_path = find_lms_cli()
+    if not cli_path:
+        return False
     if os.name == "nt":
-        app_candidates = []
-        local_app_str = os.environ.get("LOCALAPPDATA", "").strip()
-        prog_files_str = os.environ.get("ProgramFiles", "").strip()
-        if local_app_str:
-            local_app = Path(local_app_str)
-            app_candidates.extend([
-                local_app / "Programs" / "LM Studio" / "LM Studio.exe",
-                local_app / "LM-Studio" / "LM Studio.exe",
-            ])
-        if prog_files_str:
-            app_candidates.append(Path(prog_files_str) / "LM Studio" / "LM Studio.exe")
-        return any(path.is_file() for path in app_candidates)
-    return False
+        # LM Studio's Windows uninstaller leaves %USERPROFILE%\.lmstudio\bin\lms.exe behind,
+        # which fails with "no valid installation was found" when LM Studio.exe is absent.
+        try:
+            resolved_cli = Path(cli_path).resolve()
+            orphaned_bin = (Path.home() / ".lmstudio" / "bin").resolve()
+            if resolved_cli.parent == orphaned_bin:
+                return False
+        except OSError:
+            pass
+    return True
 
 
 def get_lmstudio_models_dirs() -> List[Path]:

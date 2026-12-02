@@ -3222,14 +3222,24 @@ class LocalModelsDialog(QDialog):
         self.available_models = []
         if error:
             self._lms_installed_models = []
+            err_low = error.lower()
             lms_installed = is_lmstudio_installed()
-            self.install_button.setVisible((not lms_installed) or ("not found" in error.lower()))
-            self.detect_button.setVisible(lms_installed)
-            if not lms_installed:
+            missing_install = (
+                (not lms_installed)
+                or ("not found" in err_low)
+                or ("no valid installation" in err_low)
+            )
+            self.install_button.setVisible(missing_install)
+            self.detect_button.setVisible(not missing_install)
+            if missing_install:
+                self.recommended_section.setVisible(False)
+                self.available_models_title.setVisible(False)
+                self.model_combo.setVisible(False)
+                self.refresh_button.setVisible(False)
                 self._lms_install_check_timer.start()
             self.status_label.setText(
                 tr("ui_local_models_lms_missing", "LM Studio CLI was not found. Install/open LM Studio once, then try again.")
-                if "not found" in error.lower()
+                if missing_install
                 else tr("ui_local_models_lms_error", "Could not read the LM Studio model list. Check that LM Studio is installed and try again.")
             )
             self._refresh_recommended_model_state()
