@@ -11,7 +11,8 @@
 
 🌐 **Language:** **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
-<a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest"><img alt="downloads" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?label=Downloads"></a>
+<a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest"> ➡️
+<img alt="downloads" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?label=Downloads"></a>
 
 </div>
 
