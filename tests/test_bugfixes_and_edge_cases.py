@@ -840,6 +840,17 @@ console.log('JS_OBS_ANIM_OK');
                                     max_alpha = a
                         self.assertGreater(max_alpha, 0)
                         self.assertLessEqual(max_alpha, 90, f"Emoji remained opaque at 30% opacity for ow={ow}")
+
+                        config._data["overlay_text_opacity"] = 0
+                        img_zero = QImage(ov.size(), QImage.Format.Format_ARGB32)
+                        img_zero.fill(0)
+                        ov.render(img_zero)
+                        zero_alpha = max(
+                            img_zero.pixelColor(x, y).alpha()
+                            for y in range(dim_box.top(), dim_box.bottom() + 1)
+                            for x in range(dim_box.left(), dim_box.right() + 1)
+                        )
+                        self.assertEqual(zero_alpha, 0, f"Expected 0 alpha at 0% opacity for ow={ow}")
                     finally:
                         ov.close()
                         ov.deleteLater()

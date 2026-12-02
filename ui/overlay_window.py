@@ -2734,7 +2734,7 @@ class FallbackInputWindow(QWidget):
         text_hex = str(config.get("overlay_text_color", "#FFFFFF"))
         font_sz = max(14, min(28, int(config.get("overlay_font_size", 18))))
         bg_op = max(0, min(100, int(config.get("overlay_bg_opacity", 78))))
-        text_op = max(20, min(100, int(config.get("overlay_text_opacity", 100))))
+        text_op = max(0, min(100, int(config.get("overlay_text_opacity", 100))))
         el_op = max(15, min(100, int(config.get("overlay_elements_opacity", 30))))
         theme_key = (bg_hex, border_hex, text_hex, font_sz, bg_op, text_op, el_op)
         if theme_key == self._last_theme_key:

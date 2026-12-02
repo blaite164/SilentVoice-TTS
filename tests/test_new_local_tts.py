@@ -874,6 +874,8 @@ class NewLocalTtsModelsTests(unittest.TestCase):
 
                 self.assertEqual(win.width(), expected_w)
                 self.assertEqual(win.height(), expected_h)
+                self.assertEqual(win.ov_txt_op_slider.minimum(), 0)
+                self.assertEqual(win.obs_txt_op_slider.minimum(), 0)
 
                 win.resize(900, 500)
                 mock_update.reset_mock()

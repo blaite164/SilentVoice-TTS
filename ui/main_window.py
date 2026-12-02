@@ -7527,7 +7527,7 @@ class MainWindow(QMainWindow):
 
         grid.addWidget(QLabel(tr("ui_311", "Яскравість (непрозорість) тексту:")), 2, 0)
         self.ov_txt_op_slider = self._make_slider_row(
-            grid, 2, 1, 20, 100, int(config.get("overlay_text_opacity", 100)), " %", self._on_overlay_setting_changed
+            grid, 2, 1, 0, 100, int(config.get("overlay_text_opacity", 100)), " %", self._on_overlay_setting_changed
         )
 
         grid.addWidget(QLabel(tr("ui_312", "Товщина темного контуру букв:")), 3, 0)
@@ -8454,7 +8454,7 @@ class MainWindow(QMainWindow):
 
         grid.addWidget(QLabel(tr("ui_311", "Яскравість (непрозорість) тексту:")), 5, 0)
         self.obs_txt_op_slider = self._make_slider_row(
-            grid, 5, 1, 20, 100, int(config.get("obs_text_opacity", 100)), " %", self._on_obs_style_changed
+            grid, 5, 1, 0, 100, int(config.get("obs_text_opacity", 100)), " %", self._on_obs_style_changed
         )
 
         grid.addWidget(QLabel(tr("ui_312", "Товщина темного контуру букв:")), 6, 0)
