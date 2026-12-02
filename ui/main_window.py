@@ -8896,10 +8896,11 @@ class MainWindow(QMainWindow):
         vb_card = QFrame()
         vb_card.setProperty("class", "cardHighlight")
         vb_lay = QVBoxLayout(vb_card)
-        vb_lay.setContentsMargins(16, 12, 16, 12)
-        vb_lay.setSpacing(8)
+        vb_lay.setContentsMargins(14, 10, 14, 10)
+        vb_lay.setSpacing(6)
 
         vb_row = QHBoxLayout()
+        vb_row.setSpacing(8)
         self.vbcable_status_lbl = QLabel()
         self.vbcable_status_lbl.setProperty("class", "cardHeader")
         self.vbcable_status_lbl.setWordWrap(True)
@@ -8918,14 +8919,14 @@ class MainWindow(QMainWindow):
                 ),
             )
         )
-        vb_lay.addLayout(vb_row)
 
-        self.install_vb_btn = QPushButton(tr("ui_370", "⚡ Встановити віртуальний мікрофон (1 клік)"))
+        self.install_vb_btn = QPushButton(tr("ui_370", "⬇️ Встановити віртуальний мікрофон"))
         self.install_vb_btn.setProperty("class", "primaryBtn")
         self.install_vb_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.install_vb_btn.setToolTip(tr("ui_371", "Автоматично скачати та встановити безкоштовний драйвер VB-Cable"))
         self.install_vb_btn.clicked.connect(self._on_install_vbcable)
-        vb_lay.addWidget(self.install_vb_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        vb_row.addWidget(self.install_vb_btn)
+        vb_lay.addLayout(vb_row)
         lay.addWidget(vb_card)
 
         ffmpeg_sys_card = self._create_ffmpeg_notice_widget(scope="system", show_when_installed=True)
@@ -10473,7 +10474,7 @@ class MainWindow(QMainWindow):
 
     def _on_vbcable_done(self, ok: bool, msg: str) -> None:
         self.install_vb_btn.setEnabled(True)
-        self.install_vb_btn.setText(tr("ui_370", "⚡ Встановити віртуальний мікрофон (1 клік)"))
+        self.install_vb_btn.setText(tr("ui_370", "⬇️ Встановити віртуальний мікрофон"))
         if ok and str(config.get("primary_output_device", "")).strip() in ("", "__off__"):
             config.set("primary_output_device", "CABLE Input (VB-Audio Virtual Cable)")
         self._populate_audio_devices(refresh_backend=True)

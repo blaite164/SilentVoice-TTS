@@ -390,7 +390,7 @@
   "ui_367": "<b>Comment fonctionne le routage audio :</b><br>Pour que les autres vous entendent dans Discord, les jeux ou les appels, le son passe par le câble virtuel <b>VB-Cable</b>.<br><br>• <b>Canal 1 (Pour les autres) :</b> envoie la voix comme un micro (<code>CABLE Input</code>). Choisissez <code>CABLE Output</code> comme micro dans Discord ou les jeux.<br>• <b>Canal 2 (Pour vous) :</b> diffuse le son dans votre casque ou vos enceintes pour que vous puissiez vous entendre.",
   "ui_368": "Qu'est-ce que VB-Cable (Microphone virtuel) ?",
   "ui_369": "<b>En bref :</b><br>Windows ne permet pas à une application de « parler » directement dans votre microphone.<br><br>• <b>VB-Cable</b> crée un microphone virtuel.<br>• SilentVoice y transmet la voix, et Discord, Skype ou les jeux le reconnaissent comme votre microphone habituel.",
-  "ui_370": "⚡ Installer le microphone virtuel (1 clic)",
+  "ui_370": "⬇️ Installer le microphone virtuel",
   "ui_371": "Télécharger et installer automatiquement le pilote gratuit VB-Cable",
   "ui_372": "🔄 Actualiser",
   "ui_373": "Actualiser la liste des casques et microphones connectés",

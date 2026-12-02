@@ -390,7 +390,7 @@
   "ui_367": "<b>So funktioniert das Audio-Routing:</b><br>Damit andere Sie in Discord, Spielen oder Calls hören, läuft der Ton über das virtuelle Kabel <b>VB-Cable</b>.<br><br>• <b>Kanal 1 (Für andere):</b> sendet die Stimme als Mikrofon (<code>CABLE Input</code>). In Discord/Spielen als Mikrofon <code>CABLE Output</code> wählen.<br>• <b>Kanal 2 (Für Sie selbst):</b> spielt den Ton über Kopfhörer oder Lautsprecher ab, damit Sie sich selbst hören.",
   "ui_368": "Was ist VB-Cable (Virtuelles Mikrofon)?",
   "ui_369": "<b>Einfach erklärt:</b><br>Windows erlaubt es einem Programm nicht, direkt in Ihr Mikrofon zu „sprechen“.<br><br>• <b>VB-Cable</b> erstellt ein virtuelles Mikrofon.<br>• SilentVoice leitet die Sprachausgabe dorthin weiter. Discord, Skype oder Spiele erkennen es dann wie Ihr normales Mikrofon.",
-  "ui_370": "⚡ Virtuelles Mikrofon installieren (1 Klick)",
+  "ui_370": "⬇️ Virtuelles Mikrofon installieren",
   "ui_371": "Kostenlosen VB-Cable-Treiber automatisch herunterladen und installieren",
   "ui_372": "🔄 Aktualisieren",
   "ui_373": "Liste der angeschlossenen Kopfhörer und Mikrofone aktualisieren",

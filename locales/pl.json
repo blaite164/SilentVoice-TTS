@@ -390,7 +390,7 @@
   "ui_367": "<b>Jak działa przekazywanie dźwięku:</b><br>Aby inni słyszeli Cię na Discordzie, w grach lub podczas rozmów, dźwięk jest przesyłany przez wirtualny kabel <b>VB-Cable</b>.<br><br>• <b>Kanał 1 (Dla innych):</b> wysyła głos jako mikrofon (<code>CABLE Input</code>). W Discordzie lub grze wybierz <code>CABLE Output</code> jako mikrofon.<br>• <b>Kanał 2 (Dla Ciebie):</b> odtwarza dźwięk przez słuchawki lub głośniki, aby można było słyszeć lektora.",
   "ui_368": "Czym jest VB-Cable (Wirtualny mikrofon)?",
   "ui_369": "<b>W prostych słowach:</b><br>Windows nie pozwala aplikacji bezpośrednio „mówić” przez Twój mikrofon.<br><br>• <b>VB-Cable</b> tworzy wirtualny mikrofon.<br>• SilentVoice przekazuje do niego głos, a Discord, Skype lub gry widzą go jako Twój zwykły mikrofon.",
-  "ui_370": "⚡ Zainstaluj wirtualny mikrofon (1 kliknięcie)",
+  "ui_370": "⬇️ Zainstaluj wirtualny mikrofon",
   "ui_371": "Automatycznie pobierz i zainstaluj darmowy sterownik VB-Cable",
   "ui_372": "🔄 Odśwież",
   "ui_373": "Odśwież listę podłączonych słuchawek i mikrofonów",

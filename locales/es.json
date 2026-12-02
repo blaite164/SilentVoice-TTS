@@ -390,7 +390,7 @@
   "ui_367": "<b>Cómo funciona el audio:</b><br>Para que te escuchen en Discord, juegos o llamadas, la voz pasa por el cable virtual <b>VB-Cable</b>.<br><br>• <b>Canal 1 (Para los demás):</b> envía la voz como micrófono (<code>CABLE Input</code>). Elige <code>CABLE Output</code> como micro en Discord o los juegos.<br>• <b>Canal 2 (Para ti):</b> reproduce la voz en tus auriculares o altavoces para que tú también la oigas.",
   "ui_368": "¿Qué es VB-Cable (Micrófono virtual)?",
   "ui_369": "<b>En pocas palabras:</b><br>Windows no permite que una aplicación «hable» directamente por tu micrófono.<br><br>• <b>VB-Cable</b> crea un micrófono virtual.<br>• SilentVoice envía la voz a ese micrófono, y Discord, Skype o los juegos lo reconocen como tu micrófono habitual.",
-  "ui_370": "⚡ Instalar micrófono virtual (1 clic)",
+  "ui_370": "⬇️ Instalar micrófono virtual",
   "ui_371": "Descargar e instalar automáticamente el controlador gratuito VB-Cable",
   "ui_372": "🔄 Actualizar",
   "ui_373": "Actualizar lista de auriculares y micrófonos conectados",
