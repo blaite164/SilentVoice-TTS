@@ -11,6 +11,8 @@
 
 🌐 **Мова:** [English](README.md) | **Українська** | [Русский](README.ru.md)
 
+➡️ <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest"><img alt="Встановити" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?label=Downloads"></a> ⬅️
+
 </div>
 
 ---
@@ -127,3 +129,6 @@
 ## 📄 Ліцензія
 
 Проєкт поширюється за ліцензією [GNU General Public License v3.0](LICENSE) — деталі у файлі `LICENSE`.
+<div align="center">
+➡️ <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest"><img alt="Встановити" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?label=Downloads"></a> ⬅️
+</div>
