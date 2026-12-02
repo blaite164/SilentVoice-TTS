@@ -10,6 +10,7 @@
 [![Audio](https://img.shields.io/badge/Audio-Virtual%20Cable%20%26%20VBAN-2EA44F?style=for-the-badge)](#-audio-routing--system)
 
 🌐 **Language:** **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
+<a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest"><img alt="downloads" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?label=Downloads"></a>
 
 </div>
 
