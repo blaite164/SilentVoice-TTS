@@ -767,6 +767,65 @@ console.log('JS_OBS_ANIM_OK');
         self.assertEqual(proc.returncode, 0, f"Node test failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
         self.assertIn("JS_OBS_ANIM_OK", proc.stdout)
 
+    def test_overlay_outline_and_shadow_preserved_on_line_with_emoji(self) -> None:
+        import copy
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QApplication
+        from core.config import config
+        from ui.overlay_window import ScreenOverlayWindow, _split_emoji_runs
+
+        line = "Привіт світ ✨ далі"
+        runs = [(line[s:e], em) for s, e, em in _split_emoji_runs(line)]
+        self.assertEqual(runs, [("Привіт світ ", False), ("✨", True), (" далі", False)])
+
+        app = QApplication.instance() or QApplication([])
+        orig = copy.deepcopy(config._data)
+        try:
+            with patch.object(config, "save", lambda *a, **k: None):
+                for ow in (3, 6):
+                    config._data.update({
+                        "overlay_style": "text_only",
+                        "overlay_text_color": "#FFFFFF",
+                        "overlay_text_opacity": 100,
+                        "overlay_outline_width": ow,
+                        "overlay_shadow_blur": 10,
+                        "overlay_font_family": "Segoe UI",
+                        "overlay_font_size": 20,
+                    })
+                    ov = ScreenOverlayWindow()
+                    try:
+                        ov.resize(900, 260)
+                        ov._mode = "preview"
+                        ov._text = "Привіт світ ✨ далі\nДругий рядок без емодзі"
+                        ov._text_cache_key = None
+                        ov._text_cache_img = None
+                        img = QImage(ov.size(), QImage.Format.Format_ARGB32)
+                        img.fill(0)
+                        ov.render(img)
+
+                        box = ov._last_box_rect.toAlignedRect()
+                        self.assertFalse(box.isEmpty())
+                        mid_y = box.y() + box.height() // 2
+                        line1_dark = 0
+                        line2_dark = 0
+                        for y in range(box.top(), box.bottom() + 1):
+                            for x in range(box.left(), box.right() + 1):
+                                c = img.pixelColor(x, y)
+                                if c.alpha() > 100 and c.red() < 40 and c.green() < 40 and c.blue() < 40:
+                                    if y < mid_y:
+                                        line1_dark += 1
+                                    else:
+                                        line2_dark += 1
+                        self.assertGreater(line1_dark, 50, f"Line 1 with emoji lost outline/shadow for ow={ow}")
+                        self.assertGreater(line2_dark, 50, f"Line 2 missing outline/shadow for ow={ow}")
+                    finally:
+                        ov.close()
+                        ov.deleteLater()
+        finally:
+            config._data.clear()
+            config._data.update(orig)
+        _ = app
+
 
 class SecurityHardeningTests(unittest.TestCase):
     def test_obs_server_blocks_cross_origin_csrf_and_cswsh_while_allowing_local_and_streamdeck(self) -> None:

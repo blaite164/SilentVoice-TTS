@@ -103,15 +103,36 @@ def find_screen_for_rect(rect: QRect):
     return best_screen
 
 
+def _is_emoji_char(char: str) -> bool:
+    codepoint = ord(char)
+    if 0x1F000 <= codepoint <= 0x1FAFF or 0x2600 <= codepoint <= 0x27BF:
+        return True
+    return codepoint == 0xFE0F and unicodedata.category(char) == "Mn"
+
+
 def _contains_emoji_glyph(text: str) -> bool:
     """Detect emoji glyphs that color fonts render independently of the painter pen."""
-    for char in text:
-        codepoint = ord(char)
-        if 0x1F000 <= codepoint <= 0x1FAFF or 0x2600 <= codepoint <= 0x27BF:
-            return True
-        if codepoint == 0xFE0F and unicodedata.category(char) == "Mn":
-            return True
-    return False
+    return any(_is_emoji_char(char) for char in text)
+
+
+def _split_emoji_runs(text: str) -> list[tuple[int, int, bool]]:
+    """Split text into contiguous `(start, end, is_emoji)` spans."""
+    if not text:
+        return []
+    runs: list[tuple[int, int, bool]] = []
+    cur_start = 0
+    cur_is_emoji = _is_emoji_char(text[0])
+    for idx in range(1, len(text)):
+        ch = text[idx]
+        is_em = True if (cur_is_emoji and ord(ch) == 0x200D) else _is_emoji_char(ch)
+        if cur_is_emoji and ord(text[idx - 1]) == 0x200D:
+            is_em = True
+        if is_em != cur_is_emoji:
+            runs.append((cur_start, idx, cur_is_emoji))
+            cur_start = idx
+            cur_is_emoji = is_em
+    runs.append((cur_start, len(text), cur_is_emoji))
+    return runs
 
 
 def calc_screen_relative_offsets(rect: QRect) -> tuple[str, int, int]:
@@ -1644,7 +1665,7 @@ class ScreenOverlayWindow(QWidget):
         total_text_h = len(lines) * line_h
         start_y = text_area.y() + (text_area.height() - total_text_h) / 2.0 + fm.ascent()
 
-        if ow > 3.5 and not _contains_emoji_glyph(display_text):
+        if ow > 3.5:
             # Для дуже товстої обводки (> 3.5 px) використовуємо векторний QPainterPath з RoundJoin,
             # але без повторного важкого strokePath для тіні. Результат кешується в QImage
             # без запікання eff_opacity — зміна прозорості тексту застосовується миттєво через painter.setOpacity.
@@ -1669,14 +1690,22 @@ class ScreenOverlayWindow(QWidget):
                 cp = QPainter(img)
                 cp.setRenderHint(QPainter.RenderHint.Antialiasing, True)
                 cp.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+                cp.setFont(font)
 
                 local_start_y = (ch - total_text_h) / 2.0 + fm.ascent()
                 path = QPainterPath()
+                emoji_draws: list[tuple[float, float, str]] = []
                 for i, line in enumerate(lines):
                     lw = fm.horizontalAdvance(line)
                     lx = (cw - lw) / 2.0
                     ly = local_start_y + i * line_h
-                    path.addText(QPointF(lx, ly), font, line)
+                    for r_start, r_end, is_emoji in _split_emoji_runs(line):
+                        seg = line[r_start:r_end]
+                        sx = lx if r_start == 0 else lx + fm.horizontalAdvance(line[:r_start])
+                        if is_emoji:
+                            emoji_draws.append((sx, ly, seg))
+                        else:
+                            path.addText(QPointF(sx, ly), font, seg)
 
                 full_text_col = QColor(text_color_hex)
                 full_text_col.setAlpha(255)
@@ -1695,6 +1724,10 @@ class ScreenOverlayWindow(QWidget):
                     QPen(full_outline_col, ow * 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin),
                 )
                 cp.fillPath(path, full_text_col)
+                if emoji_draws:
+                    cp.setPen(full_text_col)
+                    for sx, sy, seg in emoji_draws:
+                        cp.drawText(QPointF(sx, sy), seg)
                 cp.end()
 
                 self._text_cache_key = cache_key
@@ -1728,22 +1761,30 @@ class ScreenOverlayWindow(QWidget):
                 lw = fm.horizontalAdvance(line)
                 lx = text_area.x() + (text_area.width() - lw) / 2.0
                 ly = start_y + i * line_h
-                has_emoji = _contains_emoji_glyph(line)
+                segs = [
+                    (lx if s == 0 else lx + fm.horizontalAdvance(line[:s]), line[s:e], is_em)
+                    for s, e, is_em in _split_emoji_runs(line)
+                ]
 
                 # Color emoji fonts ignore the painter pen. Repainting them for
                 # shadows/outlines creates smaller colored copies over the glyph.
-                if shadow_blur > 0 and not has_emoji:
+                if shadow_blur > 0:
                     sh_off = max(1.5, min(4.0, shadow_blur / 5.0))
                     painter.setPen(sh_col)
-                    painter.drawText(QPointF(lx, ly + sh_off + ow * 0.5), line)
+                    for sx, seg, is_em in segs:
+                        if not is_em:
+                            painter.drawText(QPointF(sx, ly + sh_off + ow * 0.5), seg)
 
-                if outline_offsets and not has_emoji:
+                if outline_offsets:
                     painter.setPen(outline_col)
-                    for dx, dy in outline_offsets:
-                        painter.drawText(QPointF(lx + dx, ly + dy), line)
+                    for sx, seg, is_em in segs:
+                        if not is_em:
+                            for dx, dy in outline_offsets:
+                                painter.drawText(QPointF(sx + dx, ly + dy), seg)
 
                 painter.setPen(text_col)
-                painter.drawText(QPointF(lx, ly), line)
+                for sx, seg, _ in segs:
+                    painter.drawText(QPointF(sx, ly), seg)
 
         # Підказка звукових команд і реакцій (показується поки активний токен `/...`, `\...` або `|...`)
         paint_rect = QRectF(box_rect)
