@@ -185,6 +185,32 @@ class UpdaterUxTests(unittest.TestCase):
         self.assertNotIn("if CheckForMutexes('{#AppMutexName}') then\n  begin\n    Exec('taskkill.exe'", close_block)
         self.assertNotIn("if CheckForMutexes('{#AppMutexName}') then\r\n  begin\r\n    Exec('taskkill.exe'", close_block)
 
+    def test_installer_enables_language_picker_with_autodetect_and_all_languages(self) -> None:
+        import re
+
+        iss_path = Path(__file__).resolve().parent.parent / "installer" / "SilentVoice.iss"
+        iss_text = iss_path.read_text(encoding="utf-8")
+        self.assertIn("ShowLanguageDialog=yes", iss_text)
+        self.assertIn("LanguageDetectionMethod=uilanguage", iss_text)
+
+        langs_section = iss_text.split("[Languages]", 1)[1].split("[CustomMessages]", 1)[0]
+        lang_codes = re.findall(r'^Name:\s*"([^"]+)"', langs_section, flags=re.MULTILINE)
+        self.assertGreaterEqual(len(lang_codes), 30)
+        self.assertEqual(set(lang_codes), updater._INNO_SUPPORTED_LANGS)
+
+        cm_section = iss_text.split("[CustomMessages]", 1)[1].split("[Tasks]", 1)[0]
+        required_keys = ("DesktopIconDesc", "AutostartDesc", "LaunchApp", "RemoveUserDataPrompt")
+        for code in lang_codes:
+            for key in required_keys:
+                self.assertRegex(
+                    cm_section,
+                    rf"(?m)^{re.escape(code)}\.{key}=",
+                    f"Missing {code}.{key} in SilentVoice.iss [CustomMessages]",
+                )
+
+        self.assertIn("/LANG=ja", updater.build_installer_args(silent=True, ui_lang="ja"))
+        self.assertIn("/LANG=pt_br", updater.build_installer_args(silent=True, ui_lang="pt-BR"))
+
 
 if __name__ == "__main__":
     unittest.main()

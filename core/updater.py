@@ -29,7 +29,11 @@ from core.i18n import get_ui_language, tr
 from core.proxy_helper import get_active_api_proxies
 
 APP_VERSION = "1.1.1"
-_INNO_SUPPORTED_LANGS = {"uk", "en", "pl", "de", "fr", "es", "ru"}
+_INNO_SUPPORTED_LANGS = {
+    "en", "uk", "ar", "bg", "ca", "co", "cs", "da", "de", "es",
+    "fi", "fr", "he", "hu", "hy", "it", "ja", "ko", "nl", "no",
+    "pl", "pt", "pt_br", "ru", "sk", "sl", "sv", "ta", "th", "tr",
+}
 _SECTION_HEADING_RE = re.compile(r"(?m)^##\s+(.+)$")
 _LANG_SECTION_MARKERS = {
     "uk": ("🇺🇦", "що нового", "українськ"),
@@ -512,7 +516,7 @@ def build_installer_args(silent: bool = True, ui_lang: Optional[str] = None) -> 
     Використовує /SILENT (замість /VERYSILENT), щоб оновлення відбувалося без кліків,
     але користувач бачив вікно прогресу встановлення до автоматичного перезапуску програми.
     """
-    lang_code = str(ui_lang or get_ui_language() or "en").strip().lower()
+    lang_code = str(ui_lang or get_ui_language() or "en").strip().lower().replace("-", "_")
     if lang_code not in _INNO_SUPPORTED_LANGS:
         lang_code = "en"
     if silent:
