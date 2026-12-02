@@ -738,6 +738,22 @@ assert.strictEqual(ids['subtitle-text'].style.display, 'inline');
 applyStyle({ style: 'text_only', anim_style: 'fade-in', anim_params: { split: 'whole' }, motion_effect: 'shimmer', motion_params: { allLines: true } });
 playSpeech({ text: 'One two three four', duration: 3.0 });
 assert.strictEqual(ids['subtitle-text'].style.display, 'inline-block');
+
+// 6) neon-breathe (split: 'whole', trigger: 'after') runs 1 whole-text animation with fill: 'none'
+//    so it does not glow word-by-word or block glitch-reveal during entry
+allAnims = [];
+applyStyle({
+  style: 'text_only',
+  anim_style: 'fade-in',
+  anim_params: { split: 'words', duration: 600, stagger: 150 },
+  motion_effect: 'neon-breathe',
+  motion_params: { split: 'whole', trigger: 'after', duration: 1400 },
+});
+playSpeech({ text: 'One two three four', duration: 3.0 });
+const neonContentAnims = ids['subtitle-content']._anims;
+assert.strictEqual(neonContentAnims.length, 1);
+assert.strictEqual(neonContentAnims[0].opts.delay, 600 + 3 * 150);
+assert.strictEqual(neonContentAnims[0].opts.fill, 'none');
 console.log('JS_OBS_ANIM_OK');
 """
         proc = subprocess.run(

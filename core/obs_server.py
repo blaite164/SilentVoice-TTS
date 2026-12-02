@@ -933,7 +933,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       'neon-breathe': {
         supportsSplit: true,
         direction: 'alternate',
-        defaults: { duration: 1400, split: 'whole', stagger: 70, easing: 'ease-in-out', glowMax: 28, trigger: 'after' },
+        defaults: { duration: 1400, split: 'whole', stagger: 180, easing: 'ease-in-out', glowMax: 28, trigger: 'after' },
         getKeyframes: (p) => [
           { textShadow: '0 0 6px rgba(99, 102, 241, 0.35)' },
           { textShadow: `0 0 ${p.glowMax}px rgba(129, 140, 248, 0.95), 0 0 ${Math.round(Number(p.glowMax || 28) * 1.5)}px rgba(236, 72, 153, 0.5)` }
@@ -1300,6 +1300,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
           const mEase = mp.easing || mDef.defaults.easing || 'ease-in-out';
           const mDir = mDef.direction || 'normal';
           const mStagger = motionSplit === 'whole' ? 0 : Number(mp.stagger || mDef.defaults.stagger || 70);
+          const motionFill = (motionId === 'neon-breathe' && mTrigger === 'after') ? 'none' : 'backwards';
 
           if (currentStyle.animate_motion_block && !mDef.isTextGradient) {
             panelEl.animate(mKeyframes, {
@@ -1307,7 +1308,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
               delay: mDelay,
               easing: mEase,
               direction: mDir,
-              fill: 'backwards',
+              fill: motionFill,
               iterations: Infinity
             });
           }
@@ -1327,14 +1328,17 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
               delay: mDelay + idx * mStagger,
               easing: mEase,
               direction: mDir,
-              fill: 'backwards',
+              fill: motionFill,
               iterations: Infinity
             }));
           }
         }
 
         updateScrollAndMask();
-        scheduleHide(Math.max(entryTotalMs + 200, durationSec * 1000));
+        const previewExtraMs = (isPreviewMode && mDef && mp)
+          ? (mTrigger === 'after' ? entryTotalMs + Number(mp.duration || mDef.defaults.duration || 1600) * 1.5 : Number(mp.duration || mDef.defaults.duration || 1600))
+          : 0;
+        scheduleHide(Math.max(entryTotalMs + 200, durationSec * 1000, previewExtraMs));
         return;
       }
 
@@ -1356,13 +1360,14 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
 
       if (mDef && mp) {
         const mDelay = mTrigger === 'after' ? maxTypeDelay : 0;
+        const motionFill = (motionId === 'neon-breathe' && mTrigger === 'after') ? 'none' : 'backwards';
         if (currentStyle.animate_motion_block && !mDef.isTextGradient) {
           panelEl.animate(mDef.getKeyframes(mp), {
             duration: Number(mp.duration || mDef.defaults.duration || 1600),
             delay: mDelay,
             easing: mp.easing || mDef.defaults.easing || 'ease-in-out',
             direction: mDef.direction || 'normal',
-            fill: 'backwards',
+            fill: motionFill,
             iterations: Infinity
           });
         }
@@ -1373,7 +1378,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
             delay: mDelay,
             easing: mp.easing || mDef.defaults.easing || 'ease-in-out',
             direction: mDef.direction || 'normal',
-            fill: 'backwards',
+            fill: motionFill,
             iterations: Infinity
           });
         }

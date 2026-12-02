@@ -342,7 +342,7 @@ MOTION_ANIMATIONS: List[Dict[str, Any]] = [
         "category": "Колір",
         "description": "М'яке пульсуюче світіння навколо тексту.",
         "supports_split": True,
-        "defaults": {"duration": 1400, "split": "whole", "stagger": 70, "easing": "ease-in-out", "glowMax": 28, "trigger": "after"},
+        "defaults": {"duration": 1400, "split": "whole", "stagger": 180, "easing": "ease-in-out", "glowMax": 28, "trigger": "after"},
         "controls": [
             {"key": "glowMax", "i18n": "obs.ctrl.glow_max", "label": "Макс. світіння", "type": "range", "min": 10, "max": 50, "step": 2, "unit": "px"},
         ],
