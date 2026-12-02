@@ -497,6 +497,9 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
         if not node:
             self.skipTest("Node.js is not available")
 
+        self.assertIn("width: 0;", OBS_HTML_PAGE)
+        self.assertIn("overflow: visible;", OBS_HTML_PAGE)
+
         match = re.search(r"<script>\s*(.*?)\s*</script>", OBS_HTML_PAGE, re.DOTALL)
         self.assertIsNotNone(match)
         assert match is not None
@@ -758,6 +761,31 @@ assert.strictEqual(neonContentAnims[0].opts.fill, 'none');
 // 7) text_opacity applies via textEl.style.opacity so color emoji fade alongside text
 applyStyle({ style: 'text_only', text_opacity: 30, text_color: '#FFFFFF', anim_style: 'fade-in', motion_effect: 'none' });
 assert.strictEqual(ids['subtitle-text'].style.opacity, '0.30');
+
+// 8) With show_cursor enabled (typewriter or live-typing), #subtitle-text stays inline even for allLines gradient motion
+applyStyle({
+  style: 'boxed',
+  font_size: 24,
+  anim_style: 'typewriter',
+  motion_effect: 'shimmer',
+  motion_params: { allLines: true },
+  show_cursor: true,
+  show_live_typing: true,
+});
+playSpeech({ text: 'First line wraps onto second line here', duration: 3.0 });
+assert.strictEqual(ids['cursor'].style.display, 'inline-block');
+assert.strictEqual(ids['subtitle-text'].style.display, 'inline');
+assert.ok(ids['subtitle-content'].style.paddingRight, 'contentEl reserves horizontal space for zero-width cursor');
+
+showLiveTyping('Live typing multi line text with shimmer');
+assert.strictEqual(ids['cursor'].style.display, 'inline-block');
+assert.strictEqual(ids['subtitle-text'].style.display, 'inline');
+
+// Disabling show_cursor restores inline-block for allLines gradient and clears paddingRight
+applyStyle({ show_cursor: false });
+assert.strictEqual(ids['cursor'].style.display, 'none');
+assert.strictEqual(ids['subtitle-text'].style.display, 'inline-block');
+assert.strictEqual(ids['subtitle-content'].style.paddingRight, '');
 console.log('JS_OBS_ANIM_OK');
 """
         proc = subprocess.run(

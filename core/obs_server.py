@@ -344,6 +344,9 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
     }
     #cursor {
       display: inline-block;
+      width: 0;
+      overflow: visible;
+      white-space: nowrap;
       color: #9B82FF;
       font-size: 24px;
       margin-left: 3px;
@@ -592,6 +595,30 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       return !!mp.allLines;
     }
 
+    function isCursorEnabledForStyle() {
+      if (!currentStyle.show_cursor) return false;
+      if (boxEl.classList.contains('live-typing')) return true;
+      const animId = currentStyle.anim_style || 'typewriter';
+      if (ENTRY_DEFS[animId]) return false;
+      const mDef = MOTION_DEFS[currentStyle.motion_effect];
+      if (mDef) {
+        const mp = Object.assign({}, mDef.defaults || {}, currentStyle.motion_params || {});
+        if ((mp.trigger || mDef.defaults?.trigger || 'after') === 'only') return false;
+      }
+      return true;
+    }
+
+    function setCursorState(visible, active = visible) {
+      const on = !!visible;
+      cursorEl.style.display = on ? 'inline-block' : 'none';
+      if (on && active) cursorEl.classList.add('active');
+      else cursorEl.classList.remove('active');
+      if (contentEl) {
+        const fs = Number(currentStyle.font_size || 24);
+        contentEl.style.paddingRight = on ? `${Math.ceil(fs * 0.78 + 4)}px` : '';
+      }
+    }
+
     function applyTextFillAndShadow(isSplitGradient) {
       const mDef = MOTION_DEFS[currentStyle.motion_effect];
       const isGradientMotion = !!(mDef && mDef.isTextGradient);
@@ -607,8 +634,11 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
           textEl.style.color = baseTextColorCss;
           textEl.querySelectorAll('.anim-inner').forEach(el => applyGradientToEl(el, mDef));
         } else {
-          textEl.style.display = allLines ? 'inline-block' : 'inline';
-          textEl.style.maxWidth = allLines ? '100%' : '';
+          // Keep #subtitle-text inline while cursor is visible so wrapped multi-line
+          // subtitles never push #cursor onto a separate line below the text.
+          const useBlock = allLines && cursorEl.style.display === 'none';
+          textEl.style.display = useBlock ? 'inline-block' : 'inline';
+          textEl.style.maxWidth = useBlock ? '100%' : '';
           applyGradientToEl(textEl, mDef);
         }
       } else {
@@ -734,6 +764,14 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       const cursorShadowCss = cursorShadows.length ? cursorShadows.join(', ') : 'none';
       baseTextShadowCss = isGradientMotion ? 'none' : shadowCss;
       baseDropShadowCss = (w > 0 || shBlur > 0) ? `drop-shadow(0 2px ${Math.max(2, Math.round(shBlur * 0.5))}px rgba(0,0,0,0.85))` : 'none';
+      const curOn = isCursorEnabledForStyle();
+      const wasCurOn = cursorEl.style.display !== 'none';
+      const curActive = curOn && (wasCurOn ? cursorEl.classList.contains('active') : boxEl.classList.contains('visible'));
+      setCursorState(curOn, curActive);
+      if (currentStyle.cursor_char !== undefined) {
+        cursorEl.textContent = currentStyle.cursor_char;
+      }
+      cursorEl.style.color = currentStyle.cursor_color || '#9B82FF';
       applyTextFillAndShadow(isGradientMotion && !!textEl.querySelector('.anim-inner'));
       cursorEl.style.textShadow = cursorShadowCss;
       // Товста обводка «наїжджала» на сусідні слова/рядки — додаємо трохи простору пропорційно товщині
@@ -770,12 +808,6 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         panelEl.style.overflow = 'visible';
         textWrapEl.style.padding = `${safePadY}px ${safePadX}px`;
       }
-      const showCur = !!currentStyle.show_cursor;
-      cursorEl.style.display = showCur ? 'inline-block' : 'none';
-      if (currentStyle.cursor_char !== undefined) {
-        cursorEl.textContent = currentStyle.cursor_char;
-      }
-      cursorEl.style.color = currentStyle.cursor_color || '#9B82FF';
       applyMotionClass();
       updateScrollAndMask();
     }
@@ -995,6 +1027,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       fadeTimer = setTimeout(() => {
         if (!boxEl.classList.contains('visible')) {
           textEl.innerHTML = '';
+          setCursorState(false, false);
           applyTextFillAndShadow(false);
         }
       }, 500);
@@ -1010,11 +1043,9 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
         return;
       }
       textEl.textContent = text;
-      applyTextFillAndShadow(false);
       boxEl.classList.add('visible', 'live-typing');
-      cursorEl.style.display = currentStyle.show_cursor ? 'inline-block' : 'none';
-      if (currentStyle.show_cursor) cursorEl.classList.add('active');
-      else cursorEl.classList.remove('active');
+      setCursorState(!!currentStyle.show_cursor);
+      applyTextFillAndShadow(false);
       updateScrollAndMask();
     }
 
@@ -1177,6 +1208,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       const eDef = ENTRY_DEFS[animId];
       if (eDef) boxEl.classList.add('waapi-entry');
       textEl.innerHTML = '';
+      setCursorState(isCursorEnabledForStyle());
       applyTextFillAndShadow(false);
       boxEl.classList.add('visible');
 
@@ -1198,8 +1230,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       const mTrigger = mp ? (mp.trigger || mDef.defaults.trigger || 'after') : 'after';
 
       if (mDef && mp && mTrigger === 'only') {
-        cursorEl.classList.remove('active');
-        cursorEl.style.display = 'none';
+        setCursorState(false, false);
         textEl.textContent = fullText;
         const mKeyframes = mDef.getKeyframes(mp);
         const mDur = Number(mp.duration || mDef.defaults.duration || 1600);
@@ -1230,8 +1261,7 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
 
       // 1) Режим появи з каталогу Test (WAAPI), завжди поєднаний із рухом (якщо обрано)
       if (eDef) {
-        cursorEl.classList.remove('active');
-        cursorEl.style.display = 'none';
+        setCursorState(false, false);
         const ap = Object.assign({}, eDef.defaults, currentStyle.anim_params || {});
         const entrySplit = eDef.supportsSplit ? (ap.split || eDef.defaults.split || 'whole') : 'whole';
         const motionSplit = (mDef && mDef.supportsSplit && !mDef.isTextGradient)
@@ -1352,9 +1382,8 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       }
 
       // 2) Стандартний режим: Друкарська машинка (по буквах) + опційна анімація руху
-      cursorEl.style.display = currentStyle.show_cursor ? 'inline-block' : 'none';
-      if (currentStyle.show_cursor) cursorEl.classList.add('active');
-      else cursorEl.classList.remove('active');
+      setCursorState(!!currentStyle.show_cursor);
+      applyTextFillAndShadow(false);
 
       const chars = Array.from(fullText);
       const stepMs = (durationSec * 820) / Math.max(1, chars.length);
