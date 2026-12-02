@@ -135,5 +135,6 @@ If SilentVoice helps you communicate, stream, or game more comfortably, consider
 ## 📄 License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE) — see the `LICENSE` file for details.
-
+<div align="center">
 ➡️ <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest"><img alt="downloads" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?label=Downloads"></a> ⬅️
+</div>
