@@ -11,6 +11,12 @@
 
 🌐 **Language:** **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
+<p align="center">
+  <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
+    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2ea4f&logo=windows&logoColor=white">
+  </a>
+</p>
+
 </div>
 
 > **Озвучка тексту для німих людей у реальному часі** | **Бесплатная озвучка текста для немых людей**
@@ -133,3 +139,8 @@ If SilentVoice helps you communicate, stream, or game more comfortably, consider
 ## 📄 License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE) — see the `LICENSE` file for details.
+<p align="center">
+  <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
+    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2ea4f&logo=windows&logoColor=white">
+  </a>
+</p>
