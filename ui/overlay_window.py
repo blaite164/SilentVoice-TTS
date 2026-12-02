@@ -1783,8 +1783,14 @@ class ScreenOverlayWindow(QWidget):
                                 painter.drawText(QPointF(sx + dx, ly + dy), seg)
 
                 painter.setPen(text_col)
-                for sx, seg, _ in segs:
-                    painter.drawText(QPointF(sx, ly), seg)
+                for sx, seg, is_em in segs:
+                    if is_em and eff_opacity < 100:
+                        painter.save()
+                        painter.setOpacity(eff_opacity / 100.0)
+                        painter.drawText(QPointF(sx, ly), seg)
+                        painter.restore()
+                    else:
+                        painter.drawText(QPointF(sx, ly), seg)
 
         # Підказка звукових команд і реакцій (показується поки активний токен `/...`, `\...` або `|...`)
         paint_rect = QRectF(box_rect)

@@ -754,6 +754,10 @@ const neonContentAnims = ids['subtitle-content']._anims;
 assert.strictEqual(neonContentAnims.length, 1);
 assert.strictEqual(neonContentAnims[0].opts.delay, 600 + 3 * 150);
 assert.strictEqual(neonContentAnims[0].opts.fill, 'none');
+
+// 7) text_opacity applies via textEl.style.opacity so color emoji fade alongside text
+applyStyle({ style: 'text_only', text_opacity: 30, text_color: '#FFFFFF', anim_style: 'fade-in', motion_effect: 'none' });
+assert.strictEqual(ids['subtitle-text'].style.opacity, '0.30');
 console.log('JS_OBS_ANIM_OK');
 """
         proc = subprocess.run(
@@ -818,6 +822,24 @@ console.log('JS_OBS_ANIM_OK');
                                         line2_dark += 1
                         self.assertGreater(line1_dark, 50, f"Line 1 with emoji lost outline/shadow for ow={ow}")
                         self.assertGreater(line2_dark, 50, f"Line 2 missing outline/shadow for ow={ow}")
+
+                        # Also verify text_opacity applies to emoji glyphs (not only regular text)
+                        config._data["overlay_text_opacity"] = 30
+                        ov._text = "✨"
+                        ov._text_cache_key = None
+                        ov._text_cache_img = None
+                        img_dim = QImage(ov.size(), QImage.Format.Format_ARGB32)
+                        img_dim.fill(0)
+                        ov.render(img_dim)
+                        dim_box = ov._last_box_rect.toAlignedRect()
+                        max_alpha = 0
+                        for y in range(dim_box.top(), dim_box.bottom() + 1):
+                            for x in range(dim_box.left(), dim_box.right() + 1):
+                                a = img_dim.pixelColor(x, y).alpha()
+                                if a > max_alpha:
+                                    max_alpha = a
+                        self.assertGreater(max_alpha, 0)
+                        self.assertLessEqual(max_alpha, 90, f"Emoji remained opaque at 30% opacity for ow={ow}")
                     finally:
                         ov.close()
                         ov.deleteLater()

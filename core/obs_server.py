@@ -690,43 +690,52 @@ OBS_HTML_PAGE = r"""<!DOCTYPE html>
       document.body.style.fontFamily = `'${currentStyle.font_family}', 'Montserrat', 'Segoe UI', sans-serif`;
       textEl.style.fontSize = currentStyle.font_size + 'px';
       cursorEl.style.fontSize = currentStyle.font_size + 'px';
-      const txtOpacity = Number(currentStyle.text_opacity !== undefined ? currentStyle.text_opacity : 100);
-      baseTextColorCss = hexToRgba(currentStyle.text_color || '#FFFFFF', txtOpacity);
+      const txtOpacity = Math.max(0, Math.min(100, Number(currentStyle.text_opacity !== undefined ? currentStyle.text_opacity : 100)));
+      baseTextColorCss = hexToRgba(currentStyle.text_color || '#FFFFFF', 100);
+      textEl.style.opacity = (txtOpacity / 100).toFixed(2);
 
-      const shadows = [];
+      const buildShadows = (opacityScale) => {
+        const list = [];
+        const w = Math.max(0, Math.min(16, Number(currentStyle.outline_width || 0)));
+        const outAlpha = (0.94 * opacityScale).toFixed(2);
+        const outCol = `rgba(0, 0, 0, ${outAlpha})`;
+        if (w > 0) {
+          // Кругла обводка: кілька кілець тіней із щільним кроком.
+          // Старий варіант (8 тіней по квадрату) на великій товщині давав «рвані» кути й щілини.
+          const radii = [];
+          for (let r = w; r > 0.01; r -= 1.25) radii.push(r);
+          const seen = new Set();
+          radii.forEach(r => {
+            const n = Math.max(8, Math.ceil((2 * Math.PI * r) / 1.1));
+            for (let i = 0; i < n; i++) {
+              const a = (2 * Math.PI * i) / n;
+              const dx = (Math.cos(a) * r).toFixed(2);
+              const dy = (Math.sin(a) * r).toFixed(2);
+              const key = dx + ',' + dy;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              list.push(`${dx}px ${dy}px 0 ${outCol}`);
+            }
+          });
+        }
+        const shBlur = Number(currentStyle.shadow_blur !== undefined ? currentStyle.shadow_blur : (currentStyle.shadow_enabled ? 10 : 0));
+        if (shBlur > 0) {
+          const shAlpha = (0.85 * opacityScale).toFixed(2);
+          list.push(`0 3px ${shBlur}px rgba(0,0,0,${shAlpha})`, `0 0 ${Math.max(4, Math.round(shBlur * 0.8))}px rgba(0,0,0,${shAlpha})`);
+        }
+        return list;
+      };
       const w = Math.max(0, Math.min(16, Number(currentStyle.outline_width || 0)));
-      const outAlpha = (0.94 * (txtOpacity / 100)).toFixed(2);
-      const outCol = `rgba(0, 0, 0, ${outAlpha})`;
-      if (w > 0) {
-        // Кругла обводка: кілька кілець тіней із щільним кроком.
-        // Старий варіант (8 тіней по квадрату) на великій товщині давав «рвані» кути й щілини.
-        const radii = [];
-        for (let r = w; r > 0.01; r -= 1.25) radii.push(r);
-        const seen = new Set();
-        radii.forEach(r => {
-          const n = Math.max(8, Math.ceil((2 * Math.PI * r) / 1.1));
-          for (let i = 0; i < n; i++) {
-            const a = (2 * Math.PI * i) / n;
-            const dx = (Math.cos(a) * r).toFixed(2);
-            const dy = (Math.sin(a) * r).toFixed(2);
-            const key = dx + ',' + dy;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            shadows.push(`${dx}px ${dy}px 0 ${outCol}`);
-          }
-        });
-      }
       const shBlur = Number(currentStyle.shadow_blur !== undefined ? currentStyle.shadow_blur : (currentStyle.shadow_enabled ? 10 : 0));
-      if (shBlur > 0) {
-        const shAlpha = (0.85 * (txtOpacity / 100)).toFixed(2);
-        shadows.push(`0 3px ${shBlur}px rgba(0,0,0,${shAlpha})`, `0 0 ${Math.max(4, Math.round(shBlur * 0.8))}px rgba(0,0,0,${shAlpha})`);
-      }
+      const shadows = buildShadows(1);
+      const cursorShadows = txtOpacity < 100 ? buildShadows(txtOpacity / 100) : shadows;
       const isGradientMotion = !!(MOTION_DEFS[currentStyle.motion_effect] && MOTION_DEFS[currentStyle.motion_effect].isTextGradient);
       const shadowCss = shadows.length ? shadows.join(', ') : 'none';
+      const cursorShadowCss = cursorShadows.length ? cursorShadows.join(', ') : 'none';
       baseTextShadowCss = isGradientMotion ? 'none' : shadowCss;
       baseDropShadowCss = (w > 0 || shBlur > 0) ? `drop-shadow(0 2px ${Math.max(2, Math.round(shBlur * 0.5))}px rgba(0,0,0,0.85))` : 'none';
       applyTextFillAndShadow(isGradientMotion && !!textEl.querySelector('.anim-inner'));
-      cursorEl.style.textShadow = shadowCss;
+      cursorEl.style.textShadow = cursorShadowCss;
       // Товста обводка «наїжджала» на сусідні слова/рядки — додаємо трохи простору пропорційно товщині
       const fs = Number(currentStyle.font_size || 24);
       textEl.style.wordSpacing = `${Math.max(0, 2 * w + 2 - fs * 0.27).toFixed(1)}px`;
