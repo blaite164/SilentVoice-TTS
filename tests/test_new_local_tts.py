@@ -494,7 +494,7 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                     dlg_z_ru.close()
                     dlg_z_ru.deleteLater()
 
-            # 1) PC WITHOUT GPU: ZONOS3 & Qwen3 stay visible (disabled 'No GPU', hidden listen btn)
+            # 1) PC WITHOUT GPU: ZONOS3 & Qwen3 stay visible (disabled 'No GPU', listen btn still visible)
             with (
                 patch.object(config, "save", lambda *a, **k: None),
                 patch("ui.main_window.has_hardware_gpu", return_value=False),
@@ -505,10 +505,10 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 config._data["app_language"] = "en"
                 win = MainWindow()
                 try:
-                    for eid in ("zonos3_mini", "qwen3_tts"):
+                    for eid in ("omnivoice", "zonos3_mini", "qwen3_tts"):
                         self.assertIn(eid, win._engine_cards_ui)
                         ui = win._engine_cards_ui[eid]
-                        self.assertTrue(ui["listen_btn"].isHidden())
+                        self.assertFalse(ui["listen_btn"].isHidden())
                         self.assertFalse(ui["action_btn"].isEnabled())
                         self.assertNotIn("recommended_badge", ui)
                     for eid in ("kokoro_82m", "soprano_1_1"):

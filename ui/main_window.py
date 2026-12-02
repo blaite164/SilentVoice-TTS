@@ -2368,10 +2368,9 @@ class MainWindow(QMainWindow):
         if not ui:
             return
         installed = tts_manager.is_engine_installed(engine_id)
-        has_gpu = has_hardware_gpu()
         listen_btn = ui.get("listen_btn")
         if isinstance(listen_btn, QPushButton):
-            listen_btn.setVisible(has_gpu)
+            listen_btn.setVisible(True)
         choose_btn = ui.get("choose_ref_btn")
         if isinstance(choose_btn, QPushButton):
             choose_btn.setVisible(installed)
