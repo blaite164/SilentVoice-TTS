@@ -18,6 +18,7 @@ import numpy as np
 
 from core.config import ENGINES_DIR
 from core.i18n import tr
+from core.text_normalizer import adapt_text_for_local_tts
 
 KOKORO_ONNX_DIR = ENGINES_DIR / "kokoro_82m" / "onnx"
 KOKORO_ONNX_MODEL_FILE = "kokoro-v1.0.onnx"
@@ -239,7 +240,7 @@ class KokoroOnnxEngine:
         voice: str = "af_heart",
         speed: float = 1.0,
     ) -> Tuple[np.ndarray, int]:
-        clean = str(text or "").strip()
+        clean = adapt_text_for_local_tts(str(text or "").strip(), "en")
         if not clean:
             return np.zeros(0, dtype=np.float32), KOKORO_ONNX_SAMPLE_RATE
 

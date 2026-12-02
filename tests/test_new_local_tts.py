@@ -214,6 +214,66 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             with patch.object(llama_tts, "has_hardware_gpu", return_value=False):
                 self.assertEqual(llama_tts.resolve_soprano_device(), "cpu")
 
+    def test_local_tts_text_adaptation_for_llama_and_kokoro(self) -> None:
+        from core.text_normalizer import adapt_text_for_local_tts
+
+        def _has_cyrillic(value: str) -> bool:
+            return any("а" <= ch.lower() <= "я" or ch.lower() in "іїєґёъыэ" for ch in value)
+
+        # Soprano-1.1 і Kokoro-82M (GPU) завжди транслітерують кирилицю у латиницю
+        for engine_id, lang, voice in (
+            ("soprano_1_1", "uk", ""),
+            ("kokoro_82m", "uk", "af_heart"),
+        ):
+            adapted_text = llama_tts._resolve_llama_call_params(engine_id, "Привіт світ!", lang, voice)[0]
+            self.assertEqual(adapted_text, adapt_text_for_local_tts("Привіт світ!", "en"))
+            self.assertIn("pryvit", adapted_text.lower())
+            self.assertFalse(_has_cyrillic(adapted_text))
+
+        # Zonos-v0.1 адаптує скрипт під вибрану мову, а українську лишає без транслітерації
+        with patch.object(llama_tts, "_resolve_optional_ref_wav", return_value=None):
+            zonos_en = llama_tts._resolve_llama_call_params("zonos3_mini", "Привіт світ!", "en", "")[0]
+            zonos_uk = llama_tts._resolve_llama_call_params("zonos3_mini", "Привіт світ!", "uk", "")[0]
+        self.assertEqual(zonos_en, adapt_text_for_local_tts("Привіт світ!", "en"))
+        self.assertFalse(_has_cyrillic(zonos_en))
+        self.assertEqual(zonos_uk, "Привіт світ!")
+
+        # Kokoro-82M (CPU ONNX) транслітерує кирилицю перед фонімізацією espeak
+        engine = kokoro_onnx_tts.KokoroOnnxEngine()
+        engine._voices = {"af_heart": np.zeros((2, 256), dtype=np.float32)}
+        seen_chunks: list[str] = []
+
+        def _fake_tok(chunk: str, _lang: str) -> list[int]:
+            seen_chunks.append(chunk)
+            return [1, 2, 3]
+
+        with (
+            patch.object(engine, "_ensure_loaded_locked", return_value=None),
+            patch.object(engine, "_text_to_token_ids_locked", side_effect=_fake_tok),
+            patch.object(engine, "_infer_ids_locked", return_value=np.ones(16, dtype=np.float32)),
+        ):
+            engine.synthesize("Привіт світ!", voice="af_heart")
+        self.assertEqual(seen_chunks, [adapt_text_for_local_tts("Привіт світ!", "en")])
+        self.assertFalse(_has_cyrillic(" ".join(seen_chunks)))
+
+        # Qwen3-TTS адаптує текст під мову синтезу (і не латинізує без потреби, коли lang='ru')
+        pcm_24k = np.zeros(120, dtype=np.float32)
+        with (
+            patch.object(llama_tts, "is_qwen3_tts_installed", return_value=True),
+            patch.object(llama_tts, "_resolve_qwen3_reference", return_value=(None, "ref text")),
+            patch.object(llama_tts._qwen3_server, "synthesize", return_value=(pcm_24k, 24000)) as mock_qwen_synth,
+            patch.object(llama_tts._qwen3_server, "synthesize_stream", return_value=iter([(pcm_24k, 24000)])) as mock_qwen_stream,
+        ):
+            llama_tts.synthesize_qwen3_tts("Привіт світ!", lang="en")
+            self.assertEqual(mock_qwen_synth.call_args.args[0], adapt_text_for_local_tts("Привіт світ!", "en"))
+            llama_tts.synthesize_qwen3_tts("Привіт світ!", lang="ru")
+            self.assertEqual(
+                mock_qwen_synth.call_args.args[0],
+                adapt_text_for_local_tts("Привіт світ!", "ru", uk_to_ru=True),
+            )
+            list(llama_tts.synthesize_qwen3_tts_stream("Привіт світ!", lang="en"))
+            self.assertEqual(mock_qwen_stream.call_args.args[0], adapt_text_for_local_tts("Привіт світ!", "en"))
+
     def test_zonos3_stream_plan_resolves_speaker(self) -> None:
         with (
             patch.object(tts_manager, "is_engine_installed", side_effect=lambda eid: eid == "zonos3_mini"),

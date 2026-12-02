@@ -32,6 +32,7 @@ from urllib3.connection import HTTPConnection
 
 from core.config import DATA_DIR, ENGINES_DIR, SAMPLES_DIR, config
 from core.i18n import tr
+from core.text_normalizer import adapt_text_for_local_tts
 from core.win_api import assign_process_to_kill_on_close_job, has_hardware_gpu, has_nvidia_gpu
 
 LLAMA_TTS_DIR = ENGINES_DIR / "llama_tts"
@@ -1337,8 +1338,9 @@ def synthesize_qwen3_tts(
         raise RuntimeError(tr("tts.err.model_not_installed", "Модель {name} не встановлена. Натисніть «Встановити» у списку локальних TTS.", name="Qwen3-TTS"))
 
     ref_wav, ref_text = _resolve_qwen3_reference(lang)
-    lang_code = str(lang or "en").strip().lower()
-    samples, sr = _qwen3_server.synthesize(text, lang_code, ref_wav, ref_text, "gpu")
+    lang_code = str(lang or "en").strip().lower() or "en"
+    adapted_text = adapt_text_for_local_tts(text, lang_code, uk_to_ru=(lang_code == "ru"))
+    samples, sr = _qwen3_server.synthesize(adapted_text, lang_code, ref_wav, ref_text, "gpu")
 
     if abs(speed - 1.0) > 0.04 and len(samples) > 100:
         from scipy.signal import resample
@@ -1363,8 +1365,9 @@ def synthesize_qwen3_tts_stream(
         return
 
     ref_wav, ref_text = _resolve_qwen3_reference(lang)
-    lang_code = str(lang or "en").strip().lower()
-    yield from _qwen3_server.synthesize_stream(text, lang_code, ref_wav, ref_text, "gpu")
+    lang_code = str(lang or "en").strip().lower() or "en"
+    adapted_text = adapt_text_for_local_tts(text, lang_code, uk_to_ru=(lang_code == "ru"))
+    yield from _qwen3_server.synthesize_stream(adapted_text, lang_code, ref_wav, ref_text, "gpu")
 
 
 def is_llama_server_running() -> bool:
@@ -1413,17 +1416,18 @@ def _resolve_llama_call_params(
     if eid == "zonos3_mini":
         ref_wav = _resolve_optional_ref_wav("zonos3_mini", lang_code, fallback_to_default_sample=False)
         req_voice = "" if ref_wav is not None else clean_voice
+        adapted = adapt_text_for_local_tts(clean_text, lang_code, uk_to_ru=(lang_code == "ru"))
         # Завжди передаємо код мови (вкл. uk/ru/pl), інакше при порожньому lang шаблон ZONOS3 вмикає англійську нормалізацію чисел!
-        return clean_text, lang_code, ref_wav, req_voice, "gpu", True, True, 15.0
+        return adapted, lang_code, ref_wav, req_voice, "gpu", True, True, 15.0
 
     if eid == "kokoro_82m":
         # У Kokoro 'b*' — British English (en-gb), 'a*' — American English (en-us); працює на GPU
         req_voice = clean_voice or "af_heart"
         req_lang = "en-gb" if req_voice.startswith("b") else "en-us"
-        return clean_text, req_lang, None, req_voice, "gpu", True, False, 12.5
+        return adapt_text_for_local_tts(clean_text, "en"), req_lang, None, req_voice, "gpu", True, False, 12.5
 
     if eid == "soprano_1_1":
-        return clean_text, "", None, "", resolve_soprano_device(), False, False, 12.5
+        return adapt_text_for_local_tts(clean_text, "en"), "", None, "", resolve_soprano_device(), False, False, 12.5
 
     raise RuntimeError(f"Unsupported llama.cpp TTS engine: {eid}")
 
