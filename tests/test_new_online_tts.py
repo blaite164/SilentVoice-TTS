@@ -1,5 +1,4 @@
 import copy
-from datetime import datetime, timezone
 import io
 from pathlib import Path
 import sys
@@ -20,7 +19,7 @@ except ImportError:
 from core.config import config
 from core.secret_store import NESTED_SECRET_KEYS
 from core.settings_transfer import _SECRET_FIELD_NAMES, _merge_service_items, _without_secrets
-from core.tts.engines.online import _aws_sigv4_headers, _is_loopback_url, _normalize_local_tts_base_url
+from core.tts.engines.online import _is_loopback_url, _normalize_local_tts_base_url
 from core.tts.specs import (
     LOCAL_TTS_API_PRESETS,
     ONLINE_PROVIDERS,
@@ -28,7 +27,6 @@ from core.tts.specs import (
     get_supported_online_providers_for_lang,
     is_deepgram_supported_for_lang,
     is_online_provider_supported_for_lang,
-    is_polly_supported_for_lang,
 )
 from core.tts_manager import tts_manager
 
@@ -130,118 +128,28 @@ class NewOnlineTtsTests(unittest.TestCase):
         self.assertEqual(mock_post.call_args[1]["headers"]["Authorization"], "Token my-dg-key")
         self.assertEqual(mock_post.call_args[1]["params"]["model"], "aura-2-thalia-en")
 
-    # ── Amazon Polly ─────────────────────────────────────────────────────
+    # ── Secret key protection ────────────────────────────────────────────
 
-    def test_polly_language_filtering(self) -> None:
-        for supported in ("en", "ru", "de", "es", "fr", "pl", "ja", "zh", "cmn-CN", "ar", "arb"):
-            self.assertTrue(is_polly_supported_for_lang(supported), supported)
-        for unsupported in ("uk", "uk-UA"):
-            self.assertFalse(is_polly_supported_for_lang(unsupported), unsupported)
-
-        config._data["online_items"] = [{"id": "p1", "provider": "polly", "api_key": "AKIA123", "secret_key": "sec123"}]
-        config._data["app_language"] = "uk"
-        self.assertFalse(any(e["id"] == "online:p1" for e in tts_manager.get_available_active_engines()))
-        config._data["app_language"] = "pl"
-        pl_entry = next((e for e in tts_manager.get_available_active_engines() if e["id"] == "online:p1"), None)
-        self.assertIsNotNone(pl_entry)
-        self.assertTrue(any(v["id"] == "Ola" for v in pl_entry["voices"]))
-        config._data["app_language"] = "ru"
-        ru_entry = next((e for e in tts_manager.get_available_active_engines() if e["id"] == "online:p1"), None)
-        self.assertIsNotNone(ru_entry)
-        self.assertTrue(any(v["id"] == "Tatyana" for v in ru_entry["voices"]))
-
-    def test_aws_sigv4_headers_and_polly_fetch_and_synth(self) -> None:
-        fixed_dt = datetime(2026, 4, 15, 12, 30, 0, tzinfo=timezone.utc)
-        hdrs, qs = _aws_sigv4_headers(
-            method="GET",
-            host="polly.eu-central-1.amazonaws.com",
-            canonical_uri="/v1/voices",
-            query_params={"NextToken": "abc/def=1"},
-            body_bytes=b"",
-            access_key="AKIAEXAMPLE",
-            secret_key="SECRETEXAMPLE",
-            region="eu-central-1",
-            service="polly",
-            now_utc=fixed_dt,
-        )
-        self.assertEqual(qs, "NextToken=abc%2Fdef%3D1")
-        self.assertEqual(hdrs["X-Amz-Date"], "20260415T123000Z")
-        self.assertIn("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20260415/eu-central-1/polly/aws4_request", hdrs["Authorization"])
-        self.assertIn("SignedHeaders=host;x-amz-content-sha256;x-amz-date", hdrs["Authorization"])
-
-        page1 = MagicMock(status_code=200, content=b"{}")
-        page1.json.return_value = {
-            "Voices": [
-                {"Id": "Tatyana", "Name": "Tatyana", "Gender": "Female", "LanguageCode": "ru-RU", "SupportedEngines": ["standard"]},
-                {"Id": "Joanna", "Name": "Joanna", "Gender": "Female", "LanguageCode": "en-US", "SupportedEngines": ["neural", "standard"]},
-            ],
-            "NextToken": "tok2",
-        }
-        page2 = MagicMock(status_code=200, content=b"{}")
-        page2.json.return_value = {
-            "Voices": [
-                {"Id": "Zhiyu", "Name": "Zhiyu", "Gender": "Female", "LanguageCode": "cmn-CN", "SupportedEngines": ["neural", "standard"]},
-            ],
-        }
-        with patch("core.tts_manager.requests.get", side_effect=[page1, page2]) as mock_get:
-            voices = tts_manager.fetch_polly_voices("AKIA123", "SECRET456", region="eu-central-1")
-        self.assertEqual(mock_get.call_count, 2)
-        self.assertIn("NextToken=tok2", mock_get.call_args_list[1][0][0])
-        self.assertEqual(voices[0]["id"], "Joanna")
-        zh_voice = next(v for v in voices if v["id"] == "Zhiyu")
-        self.assertEqual(zh_voice["lang"], "zh")
-
-        # Test neural fallback to standard when Polly rejects neural engine with 400
-        err_400 = MagicMock(status_code=400, text="This voice does not support the selected engine")
-        ok_200 = MagicMock(status_code=200, content=_make_ogg_bytes())
-        item = {"id": "p1", "provider": "polly", "api_key": "AKIA123", "secret_key": "SECRET456", "region": "us-east-1", "polly_engine": "neural"}
-        with patch.object(tts_manager._http_session, "post", side_effect=[err_400, ok_200]) as mock_post:
-            samples, sr = tts_manager._synth_polly("Привет", "Tatyana", "AKIA123", 1.0, item)
-        self.assertEqual(mock_post.call_count, 2)
-        self.assertGreater(len(samples), 100)
-        self.assertEqual(sr, 24000)
-        self.assertIn('"Engine": "standard"', mock_post.call_args_list[1][1]["data"].decode("utf-8"))
-
-    def test_polly_secret_key_protection(self) -> None:
+    def test_secret_key_protection(self) -> None:
+        self.assertNotIn("polly", ONLINE_PROVIDERS)
         self.assertIn("secret_key", NESTED_SECRET_KEYS)
         self.assertIn("secret_key", _SECRET_FIELD_NAMES)
-        stripped = _without_secrets({"id": "p1", "provider": "polly", "api_key": "AKIA", "secret_key": "TOPSECRET"})
+        stripped = _without_secrets({"id": "c1", "provider": "custom_api", "api_key": "KEY123", "secret_key": "TOPSECRET"})
         self.assertNotIn("api_key", stripped)
         self.assertNotIn("secret_key", stripped)
 
         merged = _merge_service_items(
-            incoming=[{"id": "p1", "provider": "polly", "region": "eu-central-1"}],
-            current=[{"id": "p1", "provider": "polly", "api_key": "AKIA_LOCAL", "secret_key": "SEC_LOCAL"}],
+            incoming=[{"id": "c1", "provider": "custom_api", "region": "eu-central-1"}],
+            current=[{"id": "c1", "provider": "custom_api", "api_key": "KEY_LOCAL", "secret_key": "SEC_LOCAL"}],
             allow_imported_keys=False,
         )
-        self.assertEqual(merged[0]["api_key"], "AKIA_LOCAL")
+        self.assertEqual(merged[0]["api_key"], "KEY_LOCAL")
         self.assertEqual(merged[0]["secret_key"], "SEC_LOCAL")
 
-        config._data["online_items"] = [{"id": "p1", "provider": "polly", "api_key": "AKIA_KEY", "secret_key": "SUPER_SECRET_VAL"}]
-        cache_key = tts_manager._build_audio_cache_key("hi", "online:p1", "Joanna")
+        config._data["online_items"] = [{"id": "c1", "provider": "custom_api", "api_key": "KEY_PUBLIC", "secret_key": "SUPER_SECRET_VAL"}]
+        cache_key = tts_manager._build_audio_cache_key("hi", "online:c1", "Voice1")
         self.assertNotIn("SUPER_SECRET_VAL", str(cache_key))
-        self.assertNotIn("AKIA_KEY", str(cache_key))
-
-    def test_polly_scp_explicit_deny_raises_clear_message(self) -> None:
-        from core.i18n import tr
-
-        scp_payload = '{"Message":"User: arn:aws:iam::123:user/test is not authorized to perform: polly:DescribeVoices with an explicit deny in a service control policy: arn:aws:organizations::456:policy/p-123"}'
-        err_403 = MagicMock(status_code=403, text=scp_payload)
-        err_403.json.return_value = {"Message": scp_payload}
-        expected_msg = tr(
-            "polly.err.scp_denied",
-            "Amazon Polly заблоковано політикою вашого AWS-акаунту (Free Plan SCP). Перейдіть в AWS Billing / Settings та переведіть акаунт на Paid Plan (або дочекайтесь активації акаунту).",
-        )
-        with patch("core.tts_manager.requests.get", return_value=err_403):
-            with self.assertRaises(RuntimeError) as ctx_fetch:
-                tts_manager.fetch_polly_voices("AKIA123", "SECRET456", region="us-east-1")
-        self.assertEqual(str(ctx_fetch.exception), expected_msg)
-
-        item = {"id": "p1", "provider": "polly", "api_key": "AKIA123", "secret_key": "SECRET456", "region": "us-east-1"}
-        with patch.object(tts_manager._http_session, "post", return_value=err_403):
-            with self.assertRaises(RuntimeError) as ctx_synth:
-                tts_manager._synth_polly("Hello", "Joanna", "AKIA123", 1.0, item)
-        self.assertEqual(str(ctx_synth.exception), expected_msg)
+        self.assertNotIn("KEY_PUBLIC", str(cache_key))
 
     # ── Local OpenAI-compatible TTS ──────────────────────────────────────
 
@@ -313,7 +221,7 @@ class NewOnlineTtsTests(unittest.TestCase):
         with patch("core.tts_manager.tts_manager.fetch_provider_catalog", return_value={"voices": [], "models": []}):
             win = MainWindow()
         try:
-            # On UK: Deepgram, Polly and Fish Audio are hidden; Local OpenAI-compatible card is visible
+            # On UK: Deepgram and Fish Audio are hidden; Local OpenAI-compatible card is visible
             uk_keys = [win.online_add_combo.itemData(i) for i in range(win.online_add_combo.count())]
             self.assertNotIn("deepgram", uk_keys)
             self.assertNotIn("polly", uk_keys)
@@ -349,23 +257,23 @@ class NewOnlineTtsTests(unittest.TestCase):
             self.assertEqual(saved_loc["base_url"], "http://127.0.0.1:8000/v1")
             self.assertEqual(saved_loc["model"], "tts-1")
 
-            # Switch to RU: Polly and Fish Audio appear, Deepgram stays hidden
+            # Switch to RU: Fish Audio appears, Deepgram stays hidden
             ru_idx = win.sidebar_lang_combo.findData("ru")
             self.assertGreaterEqual(ru_idx, 0)
             win.sidebar_lang_combo.setCurrentIndex(ru_idx)
             ru_keys = [win.online_add_combo.itemData(i) for i in range(win.online_add_combo.count())]
-            self.assertIn("polly", ru_keys)
             self.assertIn("fish_audio", ru_keys)
             self.assertNotIn("deepgram", ru_keys)
+            self.assertNotIn("polly", ru_keys)
 
-            # Switch to EN: Deepgram, Polly and Fish Audio appear
+            # Switch to EN: Deepgram and Fish Audio appear
             en_idx = win.sidebar_lang_combo.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             win.sidebar_lang_combo.setCurrentIndex(en_idx)
             en_keys = [win.online_add_combo.itemData(i) for i in range(win.online_add_combo.count())]
             self.assertIn("deepgram", en_keys)
-            self.assertIn("polly", en_keys)
             self.assertIn("fish_audio", en_keys)
+            self.assertNotIn("polly", en_keys)
         finally:
             win.close()
             win.deleteLater()
@@ -374,12 +282,12 @@ class NewOnlineTtsTests(unittest.TestCase):
     def test_online_provider_language_matrix_all_7_langs(self) -> None:
         expected = {
             "uk": ["edge", "google", "elevenlabs", "openai", "gemini_tts"],
-            "ru": ["edge", "silero_bot", "fish_audio", "elevenlabs", "openai", "gemini_tts", "google", "polly"],
-            "pl": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "polly"],
-            "en": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
-            "de": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
-            "es": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
-            "fr": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
+            "ru": ["edge", "silero_bot", "fish_audio", "elevenlabs", "openai", "gemini_tts", "google"],
+            "pl": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio"],
+            "en": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram"],
+            "de": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram"],
+            "es": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram"],
+            "fr": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram"],
         }
         for lang, exp_list in expected.items():
             self.assertEqual(get_supported_online_providers_for_lang(lang), exp_list, lang)
@@ -462,7 +370,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                     ru_tabs = [dlg_ru._provider_tabs.tabData(i) for i in range(dlg_ru._provider_tabs.count())]
                     self.assertIn("silero_bot", ru_tabs)
                     self.assertIn("fish_audio", ru_tabs)
-                    self.assertIn("polly", ru_tabs)
+                    self.assertNotIn("polly", ru_tabs)
                     self.assertNotIn("deepgram", ru_tabs)
                 finally:
                     dlg_ru.close()
@@ -473,7 +381,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                     en_tabs = [dlg_en._provider_tabs.tabData(i) for i in range(dlg_en._provider_tabs.count())]
                     self.assertIn("azure", en_tabs)
                     self.assertIn("deepgram", en_tabs)
-                    self.assertIn("polly", en_tabs)
+                    self.assertNotIn("polly", en_tabs)
                     self.assertNotIn("silero_bot", en_tabs)
                 finally:
                     dlg_en.close()

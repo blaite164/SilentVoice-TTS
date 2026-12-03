@@ -1368,7 +1368,6 @@ class OnlineVoiceSamplesDialog(QDialog):
         "fish_audio": "Fish Audio",
         "azure": "Azure",
         "deepgram": "Deepgram",
-        "polly": "Amazon Polly",
         "silero_bot": "Silero Bot",
     }
 

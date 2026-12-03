@@ -551,49 +551,6 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": "aura-2-fujin-ja", "name": "Fujin (ja-JP, Aura-2)", "gender": "male", "lang": "ja", "lang_code": "ja-JP"},
         ],
     },
-    "polly": {
-        "provider": "polly",
-        "title": "Amazon Polly TTS API",
-        "subtitle": "AWS Neural / Standard",
-        "voices": [
-            # en
-            {"id": "Joanna", "name": "Joanna (en-US, Neural)", "gender": "female", "lang": "en", "lang_code": "en-US", "engines": ["neural", "standard"]},
-            {"id": "Ruth", "name": "Ruth (en-US, Neural)", "gender": "female", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural", "long-form"]},
-            {"id": "Danielle", "name": "Danielle (en-US, Neural)", "gender": "female", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural", "long-form"]},
-            {"id": "Matthew", "name": "Matthew (en-US, Neural)", "gender": "male", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural", "standard"]},
-            {"id": "Stephen", "name": "Stephen (en-US, Neural)", "gender": "male", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural"]},
-            {"id": "Amy", "name": "Amy (en-GB, Neural)", "gender": "female", "lang": "en", "lang_code": "en-GB", "engines": ["generative", "neural", "standard"]},
-            {"id": "Brian", "name": "Brian (en-GB, Neural)", "gender": "male", "lang": "en", "lang_code": "en-GB", "engines": ["neural", "standard"]},
-            # ru (AWS Polly supports Standard for ru-RU)
-            {"id": "Tatyana", "name": "Tatyana (ru-RU, Standard)", "gender": "female", "lang": "ru", "lang_code": "ru-RU", "engines": ["standard"]},
-            {"id": "Maxim", "name": "Maxim (ru-RU, Standard)", "gender": "male", "lang": "ru", "lang_code": "ru-RU", "engines": ["standard"]},
-            # de
-            {"id": "Vicki", "name": "Vicki (de-DE, Neural)", "gender": "female", "lang": "de", "lang_code": "de-DE", "engines": ["generative", "neural", "standard"]},
-            {"id": "Daniel", "name": "Daniel (de-DE, Neural)", "gender": "male", "lang": "de", "lang_code": "de-DE", "engines": ["generative", "neural"]},
-            # es
-            {"id": "Lucia", "name": "Lucia (es-ES, Neural)", "gender": "female", "lang": "es", "lang_code": "es-ES", "engines": ["generative", "neural", "standard"]},
-            {"id": "Sergio", "name": "Sergio (es-ES, Neural)", "gender": "male", "lang": "es", "lang_code": "es-ES", "engines": ["generative", "neural"]},
-            {"id": "Mia", "name": "Mia (es-MX, Neural)", "gender": "female", "lang": "es", "lang_code": "es-MX", "engines": ["generative", "neural", "standard"]},
-            # fr
-            {"id": "Lea", "name": "Léa (fr-FR, Neural)", "gender": "female", "lang": "fr", "lang_code": "fr-FR", "engines": ["generative", "neural", "standard"]},
-            {"id": "Remi", "name": "Rémi (fr-FR, Neural)", "gender": "male", "lang": "fr", "lang_code": "fr-FR", "engines": ["generative", "neural"]},
-            # pl
-            {"id": "Ola", "name": "Ola (pl-PL, Neural)", "gender": "female", "lang": "pl", "lang_code": "pl-PL", "engines": ["neural"]},
-            {"id": "Ewa", "name": "Ewa (pl-PL, Standard)", "gender": "female", "lang": "pl", "lang_code": "pl-PL", "engines": ["standard"]},
-            {"id": "Jacek", "name": "Jacek (pl-PL, Standard)", "gender": "male", "lang": "pl", "lang_code": "pl-PL", "engines": ["standard"]},
-            # other supported languages (fallback defaults before API sync)
-            {"id": "Bianca", "name": "Bianca (it-IT, Neural)", "gender": "female", "lang": "it", "lang_code": "it-IT", "engines": ["generative", "neural", "standard"]},
-            {"id": "Adriano", "name": "Adriano (it-IT, Neural)", "gender": "male", "lang": "it", "lang_code": "it-IT", "engines": ["neural"]},
-            {"id": "Laura", "name": "Laura (nl-NL, Neural)", "gender": "female", "lang": "nl", "lang_code": "nl-NL", "engines": ["neural"]},
-            {"id": "Kazuha", "name": "Kazuha (ja-JP, Neural)", "gender": "female", "lang": "ja", "lang_code": "ja-JP", "engines": ["neural"]},
-            {"id": "Takumi", "name": "Takumi (ja-JP, Neural)", "gender": "male", "lang": "ja", "lang_code": "ja-JP", "engines": ["neural", "standard"]},
-            {"id": "Seoyeon", "name": "Seoyeon (ko-KR, Neural)", "gender": "female", "lang": "ko", "lang_code": "ko-KR", "engines": ["neural", "standard"]},
-            {"id": "Camila", "name": "Camila (pt-BR, Neural)", "gender": "female", "lang": "pt", "lang_code": "pt-BR", "engines": ["neural", "standard"]},
-            {"id": "Zhiyu", "name": "Zhiyu (cmn-CN, Neural)", "gender": "female", "lang": "zh", "lang_code": "cmn-CN", "engines": ["neural", "standard"]},
-            {"id": "Jitka", "name": "Jitka (cs-CZ, Neural)", "gender": "female", "lang": "cs", "lang_code": "cs-CZ", "engines": ["neural"]},
-            {"id": "Burcu", "name": "Burcu (tr-TR, Neural)", "gender": "female", "lang": "tr", "lang_code": "tr-TR", "engines": ["neural"]},
-        ],
-    },
     "local_tts_api": {
         "provider": "local_tts_api",
         "title": "Локальний TTS-сервер (OpenAI API)",
@@ -657,68 +614,6 @@ def is_deepgram_supported_for_lang(lang_code: str) -> bool:
     norm = str(lang_code or "").strip().lower().replace("_", "-")
     short = norm.split("-", 1)[0] if "-" in norm else norm
     return short in DEEPGRAM_SUPPORTED_LANGS
-
-
-# Базові ISO-коди мов, які підтримує Amazon Polly (українська `uk` наразі не підтримується AWS Polly).
-POLLY_SUPPORTED_LANGS: Tuple[str, ...] = (
-    "ar",
-    "ca",
-    "cs",
-    "cy",
-    "da",
-    "de",
-    "en",
-    "es",
-    "fi",
-    "fr",
-    "hi",
-    "is",
-    "it",
-    "ja",
-    "ko",
-    "nb",
-    "nl",
-    "pl",
-    "pt",
-    "ro",
-    "ru",
-    "sv",
-    "tr",
-    "zh",
-)
-
-POLLY_REGIONS: Tuple[str, ...] = (
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-    "eu-central-1",
-    "eu-west-1",
-    "eu-west-2",
-    "eu-west-3",
-    "eu-north-1",
-    "ap-northeast-1",
-    "ap-northeast-2",
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ap-south-1",
-    "ca-central-1",
-    "sa-east-1",
-)
-
-POLLY_ENGINES: Tuple[str, ...] = ("auto", "neural", "standard", "generative", "long-form")
-
-
-def is_polly_supported_for_lang(lang_code: str) -> bool:
-    """Повертає True лише для мов, які підтримує Amazon Polly."""
-    norm = str(lang_code or "").strip().lower().replace("_", "-")
-    short = norm.split("-", 1)[0] if "-" in norm else norm
-    if short in ("cmn", "yue"):
-        short = "zh"
-    elif short == "arb":
-        short = "ar"
-    elif short == "no":
-        short = "nb"
-    return short in POLLY_SUPPORTED_LANGS
 
 
 # Популярні готові профілі для простого підключення локальних OpenAI-сумісних TTS-серверів.
@@ -787,8 +682,6 @@ def is_online_provider_supported_for_lang(provider: str, lang_code: str) -> bool
         return is_azure_supported_for_lang(short)
     if prov == "deepgram":
         return is_deepgram_supported_for_lang(short)
-    if prov == "polly":
-        return is_polly_supported_for_lang(short)
     if prov == "fish_audio":
         return is_fish_audio_supported_for_lang(short)
     if prov in ("edge", "google", "elevenlabs", "openai", "gemini_tts", "local_tts_api"):
@@ -813,7 +706,6 @@ def get_supported_online_providers_for_lang(lang_code: str, include_local_server
             "google",
             "azure",
             "deepgram",
-            "polly",
         ]
     else:
         order = [
@@ -825,7 +717,6 @@ def get_supported_online_providers_for_lang(lang_code: str, include_local_server
             "fish_audio",
             "azure",
             "deepgram",
-            "polly",
         ]
     if include_local_server:
         order.append("local_tts_api")

@@ -110,9 +110,6 @@ from core.tts.specs import (
     LOCAL_TTS_API_PRESETS,
     ONLINE_PROVIDERS,
     ONLINE_SAMPLES_SUBDIR,
-    POLLY_ENGINES,
-    POLLY_REGIONS,
-    POLLY_SUPPORTED_LANGS,
     SHARED_CLONE_SAMPLES_SUBDIR,
     _SAMPLE_FEMALE_DIR_NAMES,
     _SAMPLE_FEMALE_TOKEN_RE,
@@ -141,7 +138,6 @@ from core.tts.specs import (
     is_fish_audio_supported_for_lang,
     is_network_or_download_error,
     is_online_provider_supported_for_lang,
-    is_polly_supported_for_lang,
     load_google_month_usage_map,
     record_google_usage,
     register_custom_clone_sample,
@@ -268,12 +264,6 @@ class TTSEngineManager(
                     raw_reg = str(item.get("region", "eastus") or "eastus").strip().lower()
                     reg = re.sub(r"[^a-z0-9-]", "", raw_reg) or "eastus"
                     target_url = f"https://{reg}.tts.speech.microsoft.com"
-                elif prov == "polly":
-                    if not str(item.get("secret_key", "")).strip():
-                        continue
-                    raw_reg = str(item.get("region", "us-east-1") or "us-east-1").strip().lower()
-                    reg = re.sub(r"[^a-z0-9-]", "", raw_reg) or "us-east-1"
-                    target_url = f"https://polly.{reg}.amazonaws.com"
                 elif prov in hosts:
                     target_url = hosts[prov]
                 else:
