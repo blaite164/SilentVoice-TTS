@@ -33,17 +33,12 @@ Built specifically for **non-verbal individuals**, people with speech difficulti
 
 Watch the overview covering installation, local & cloud TTS models, AI typo correction, Twitch chat integration, and animated OBS subtitles:
 
-> ℹ️ *Note: Currently, a quick video overview is only available in [Ukrainian](https://youtu.be/qGdbhC7rr3I) and [Russian](https://youtu.be/mXmoLLr2lJI).*
-
 <div align="center">
 
-[![SilentVoice — Video Overview](https://img.youtube.com/vi/qGdbhC7rr3I/maxresdefault.jpg)](https://youtu.be/qGdbhC7rr3I)
-
+[![SilentVoice — Video Overview](https://img.youtube.com/vi/Bnoijm_mtqk/maxresdefault.jpg)](https://youtu.be/Bnoijm_mtqk)
 *Click the preview above to watch the overview on YouTube*
 
 </div>
-
-<img width="1247" height="957" alt="image" src="https://github.com/user-attachments/assets/945454d6-1af0-4da2-a248-a0542a69bbe8" />
 
 ---
 
