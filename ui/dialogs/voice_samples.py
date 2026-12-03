@@ -1594,6 +1594,14 @@ class OnlineVoiceSamplesDialog(QDialog):
             return "https://fish.audio/discovery/"
         return self._MORE_VOICES_URLS.get(prov, "")
 
+    @staticmethod
+    def _open_more_voices_url(provider: str, url: str) -> None:
+        desk = _dlg_ns().QDesktopServices
+        if str(provider or "").strip().lower() == "silero_bot":
+            if desk.openUrl(QUrl("tg://resolve?domain=silero_voice_bot&startapp")):
+                return
+        desk.openUrl(QUrl(url))
+
     def _add_more_voices_button(self, provider: str) -> None:
         url = self._get_more_voices_url(provider)
         if not url:
@@ -1607,7 +1615,7 @@ class OnlineVoiceSamplesDialog(QDialog):
             "border-radius: 8px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; }"
             "QPushButton:hover { background-color: #303A56; color: #FFFFFF; border-color: #635BFF; }"
         )
-        btn.clicked.connect(lambda checked=False, u=url: _dlg_ns().QDesktopServices.openUrl(QUrl(u)))
+        btn.clicked.connect(lambda checked=False, p=provider, u=url: self._open_more_voices_url(p, u))
         self._more_voices_btn = btn
         self._c_lay.addWidget(btn)
 

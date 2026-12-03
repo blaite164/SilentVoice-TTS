@@ -470,8 +470,17 @@ class NewOnlineTtsTests(unittest.TestCase):
                     sil_idx = ru_tabs.index("silero_bot")
                     dlg_ru._provider_tabs.setCurrentIndex(sil_idx)
                     self.assertIsNotNone(dlg_ru._more_voices_btn)
+                    mock_open_url.return_value = True
                     dlg_ru._more_voices_btn.click()
-                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://t.me/silero_voice_bot?startapp")
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "tg://resolve?domain=silero_voice_bot&startapp")
+                    mock_open_url.reset_mock()
+                    mock_open_url.side_effect = [False, True]
+                    dlg_ru._more_voices_btn.click()
+                    self.assertEqual(
+                        [c[0][0].toString() for c in mock_open_url.call_args_list],
+                        ["tg://resolve?domain=silero_voice_bot&startapp", "https://t.me/silero_voice_bot?startapp"],
+                    )
+                    mock_open_url.side_effect = None
                 finally:
                     dlg_ru.close()
                     dlg_ru.deleteLater()
