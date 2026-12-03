@@ -411,18 +411,22 @@ class ApiGuideDialog(QDialog):
                 tr("polly.guide.title", "☁️ Як підключити Amazon Polly (AWS)"),
                 tr(
                     "polly.guide.html",
-                    "<b>1. Акаунт AWS і безкоштовний ліміт:</b>\n"
-                    "• Увійдіть в <b>AWS Console</b> (кнопка нижче). Протягом перших 12 місяців AWS надає <b>5 млн стандартних</b> та <b>1 млн нейронних</b> символів на місяць безкоштовно.\n\n"
-                    "<b>2. Створення Access Key ID та Secret Access Key:</b>\n"
-                    "• Відкрийте сервіс <b>IAM</b> → <b>Users</b> → <b>Create user</b> (наприклад <code>silentvoice-polly</code>).\n"
-                    "• На кроці дозволів оберіть <b>Attach policies directly</b> та додайте політику <b>AmazonPollyReadOnlyAccess</b> (або <b>AmazonPollyFullAccess</b>).\n"
-                    "• Відкрийте створеного користувача → вкладка <b>Security credentials</b> → <b>Create access key</b> → оберіть <b>Application running outside AWS</b>.\n"
-                    "• Скопіюйте <b>Access Key ID</b> та <b>Secret Access Key</b> у відповідні поля SilentVoice, оберіть найближчий <b>Регіон</b> (наприклад <code>eu-central-1</code> або <code>us-east-1</code>) і натисніть <b>🔄 Оновити голоси</b>.\n\n"
-                    "<b>3. Режим рушія:</b>\n"
-                    "• Залиште <b>Авто (Neural)</b> — програма сама обиратиме нейронний голос там, де він доступний, або стандартний для мов без Neural.",
+                    "<b>1. Створення акаунту AWS (якщо ще немає):</b>\n"
+                    "• Перейдіть на <b>aws.amazon.com/polly/</b> (кнопка нижче) → натисніть <b>Create an AWS Account</b>.\n"
+                    "• Введіть пошту, пароль, оберіть тип <b>Personal</b>, вкажіть адресу та прив'яжіть банківську картку (тимчасове списання ~$1 для перевірки одразу повертається) та підтвердіть номер телефону.\n"
+                    "• <b>Дуже важливо:</b> на обмеженому безкоштовному плані (<b>Free Plan</b>) AWS може автоматично блокувати Amazon Polly політикою безпеки (<i>Service Control Policy</i>). Якщо з'явиться помилка доступу 403 SCP — відкрийте в консолі <b>Billing and Cost Management</b> → <b>Settings</b> (<code>settings.aws.amazon.com</code>) і натисніть <b>Upgrade to Paid plan</b> (стартові безкоштовні кредити AWS при цьому зберігаються та витрачаються першими).\n\n"
+                    "<b>2. Створення IAM-користувача з доступом до Polly:</b>\n"
+                    "• Увійдіть у <b>AWS Console</b> як <b>Root user</b>, у верхньому пошуку введіть <b>IAM</b> і відкрийте його.\n"
+                    "• Зліва відкрийте <b>Users</b> → <b>Create user</b> → введіть будь-яке ім'я (наприклад <code>silentvoice-polly</code>) → <b>Next</b>.\n"
+                    "• Оберіть <b>Attach policies directly</b>, у пошуку політик введіть <code>Polly</code>, поставте галочку біля <b>AmazonPollyFullAccess</b> (або <b>AmazonPollyReadOnlyAccess</b>) → <b>Next</b> → <b>Create user</b>.\n\n"
+                    "<b>3. Отримання Access Key ID та Secret Access Key:</b>\n"
+                    "• Натисніть на створеного користувача → вкладка <b>Security credentials</b> → блок <b>Access keys</b> → <b>Create access key</b>.\n"
+                    "• Оберіть <b>Application running outside AWS</b> → <b>Next</b> → <b>Create access key</b> і одразу скопіюйте <b>Access key</b> та <b>Secret access key</b> (секретний ключ показується лише один раз).\n\n"
+                    "<b>4. Підключення в SilentVoice:</b>\n"
+                    "• Вставте обидва ключі в програму, оберіть найближчий регіон (напр. <code>eu-central-1</code> або <code>us-east-1</code>), залиште рушій <b>Авто (Neural)</b> і натисніть <b>🔄 Оновити голоси</b>.",
                 ),
-                tr("polly.guide.btn", "Відкрити AWS IAM Console"),
-                "https://console.aws.amazon.com/iam/home#/users",
+                tr("polly.guide.btn", "Відкрити Amazon Polly (AWS)"),
+                "https://aws.amazon.com/polly/",
             ),
             "local_tts_api": (
                 tr("local_tts.guide.title", "🖥️ Як підключити локальний TTS-сервер (OpenAI API)"),

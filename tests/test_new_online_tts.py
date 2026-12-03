@@ -222,6 +222,27 @@ class NewOnlineTtsTests(unittest.TestCase):
         self.assertNotIn("SUPER_SECRET_VAL", str(cache_key))
         self.assertNotIn("AKIA_KEY", str(cache_key))
 
+    def test_polly_scp_explicit_deny_raises_clear_message(self) -> None:
+        from core.i18n import tr
+
+        scp_payload = '{"Message":"User: arn:aws:iam::123:user/test is not authorized to perform: polly:DescribeVoices with an explicit deny in a service control policy: arn:aws:organizations::456:policy/p-123"}'
+        err_403 = MagicMock(status_code=403, text=scp_payload)
+        err_403.json.return_value = {"Message": scp_payload}
+        expected_msg = tr(
+            "polly.err.scp_denied",
+            "Amazon Polly заблоковано політикою вашого AWS-акаунту (Free Plan SCP). Перейдіть в AWS Billing / Settings та переведіть акаунт на Paid Plan (або дочекайтесь активації акаунту).",
+        )
+        with patch("core.tts_manager.requests.get", return_value=err_403):
+            with self.assertRaises(RuntimeError) as ctx_fetch:
+                tts_manager.fetch_polly_voices("AKIA123", "SECRET456", region="us-east-1")
+        self.assertEqual(str(ctx_fetch.exception), expected_msg)
+
+        item = {"id": "p1", "provider": "polly", "api_key": "AKIA123", "secret_key": "SECRET456", "region": "us-east-1"}
+        with patch.object(tts_manager._http_session, "post", return_value=err_403):
+            with self.assertRaises(RuntimeError) as ctx_synth:
+                tts_manager._synth_polly("Hello", "Joanna", "AKIA123", 1.0, item)
+        self.assertEqual(str(ctx_synth.exception), expected_msg)
+
     # ── Local OpenAI-compatible TTS ──────────────────────────────────────
 
     def test_local_tts_url_normalization_and_loopback_proxy_bypass(self) -> None:
@@ -384,6 +405,10 @@ class NewOnlineTtsTests(unittest.TestCase):
             (uk_dir / "uk-UA-PolinaNeural.ogg").write_bytes(_make_ogg_bytes())
             (uk_dir / "uk-UA-OstapNeural.ogg").write_bytes(_make_ogg_bytes())
             (en_dir / "en-US-AriaNeural.ogg").write_bytes(_make_ogg_bytes())
+            custom_en = samples_root / "online" / "elevenlabs" / "en"
+            custom_en.mkdir(parents=True)
+            (custom_en / "Rachel F.ogg").write_bytes(_make_ogg_bytes())
+            (custom_en / "Roger M.ogg").write_bytes(_make_ogg_bytes())
 
             with patch.object(specs_mod, "SAMPLES_DIR", samples_root), patch.object(tm_mod, "SAMPLES_DIR", samples_root):
                 uk_all = get_online_samples_for_provider("edge", lang="uk", gender="both")
@@ -392,6 +417,8 @@ class NewOnlineTtsTests(unittest.TestCase):
                 self.assertEqual([s["name"] for s in uk_f], ["Polina (Neural)"])
                 en_all = get_online_samples_for_provider("edge", lang="en", gender="both")
                 self.assertEqual([s["name"] for s in en_all], ["Aria (Neural)"])
+                el_en = get_online_samples_for_provider("elevenlabs", lang="en", gender="both")
+                self.assertEqual([(s["name"], s["gender"]) for s in el_en], [("Rachel", "female"), ("Roger", "male")])
 
     def test_online_voice_samples_dialog_tabs_and_playback(self) -> None:
         from core.i18n import tr

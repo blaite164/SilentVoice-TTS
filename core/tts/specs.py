@@ -1827,6 +1827,9 @@ def get_online_samples_for_provider(
         display_name = str(meta.get("name") or "").strip()
         if not display_name:
             base_label = clean_stem.replace("_", " ").strip() or wav_path.name
+            stripped_label = re.sub(r"[\s_\-]+(?:F|M|Ж|М|Ч)$", "", base_label, flags=re.IGNORECASE).strip()
+            if stripped_label:
+                base_label = stripped_label
             display_name = base_label.title() if base_label.islower() else base_label
 
         result.append({

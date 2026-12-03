@@ -1002,16 +1002,7 @@ class OnlineTTSEnginesMixin:
                 resp = _post_polly("standard")
 
         if resp.status_code != 200:
-            err_detail = resp.text[:160]
-            try:
-                err_json = resp.json()
-                if isinstance(err_json, dict):
-                    err_detail = str(err_json.get("message") or err_json.get("Message") or err_detail)[:160]
-            except Exception:
-                pass
-            raise RuntimeError(
-                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Amazon Polly", code=resp.status_code, msg=err_detail)
-            )
+            self._raise_polly_http_error(resp)
 
         data, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
         if data.ndim > 1:
@@ -1020,6 +1011,28 @@ class OnlineTTSEnginesMixin:
             data = _fx_speed_and_pitch_array(data, int(sr), speed_rate=speed)
         return data, int(sr)
 
+
+    @staticmethod
+    def _raise_polly_http_error(resp: Any) -> None:
+        err_detail = str(getattr(resp, "text", "") or "")
+        try:
+            err_json = resp.json()
+            if isinstance(err_json, dict):
+                err_detail = str(err_json.get("message") or err_json.get("Message") or err_detail)
+        except Exception:
+            pass
+        low_detail = err_detail.lower()
+        code = int(getattr(resp, "status_code", 0) or 0)
+        if code == 403 and ("service control policy" in low_detail or "explicit deny" in low_detail):
+            raise RuntimeError(
+                tr(
+                    "polly.err.scp_denied",
+                    "Amazon Polly заблоковано політикою вашого AWS-акаунту (Free Plan SCP). Перейдіть в AWS Billing / Settings та переведіть акаунт на Paid Plan (або дочекайтесь активації акаунту).",
+                )
+            )
+        raise RuntimeError(
+            tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Amazon Polly", code=code, msg=err_detail[:160])
+        )
 
     @staticmethod
     def fetch_polly_voices(api_key: str, secret_key: str, region: str = "us-east-1") -> List[Dict[str, Any]]:
@@ -1055,16 +1068,7 @@ class OnlineTTSEnginesMixin:
             req_url = f"https://{host}{uri}?{canonical_qs}" if canonical_qs else f"https://{host}{uri}"
             resp = (tm_ns() or sys.modules[__name__]).requests.get(req_url, headers=headers, proxies=proxies, timeout=20)
             if resp.status_code != 200:
-                err_detail = resp.text[:160]
-                try:
-                    err_json = resp.json()
-                    if isinstance(err_json, dict):
-                        err_detail = str(err_json.get("message") or err_json.get("Message") or err_detail)[:160]
-                except Exception:
-                    pass
-                raise RuntimeError(
-                    tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Amazon Polly", code=resp.status_code, msg=err_detail)
-                )
+                OnlineTTSEnginesMixin._raise_polly_http_error(resp)
             payload = resp.json() if resp.content else {}
             if not isinstance(payload, dict):
                 break
