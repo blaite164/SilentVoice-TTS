@@ -470,24 +470,40 @@ class NewOnlineTtsTests(unittest.TestCase):
                     sil_idx = ru_tabs.index("silero_bot")
                     dlg_ru._provider_tabs.setCurrentIndex(sil_idx)
                     self.assertIsNotNone(dlg_ru._more_voices_btn)
+                    mock_open_url.return_value = True
                     dlg_ru._more_voices_btn.click()
-                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://t.me/silero_voice_bot?startapp")
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "tg://resolve?domain=silero_voice_bot&startapp")
+                    mock_open_url.reset_mock()
+                    mock_open_url.side_effect = [False, True]
+                    dlg_ru._more_voices_btn.click()
+                    self.assertEqual(
+                        [c[0][0].toString() for c in mock_open_url.call_args_list],
+                        ["tg://resolve?domain=silero_voice_bot&startapp", "https://t.me/silero_voice_bot?startapp"],
+                    )
+                    mock_open_url.side_effect = None
                 finally:
                     dlg_ru.close()
                     dlg_ru.deleteLater()
 
-                # Clicking "+ Додати голос" on Silero Bot card opens the Mini App URL in browser/Telegram
+                # Clicking "+ Додати голос" on Silero Bot card opens Telegram directly via tg:// (with web fallback)
                 from ui.main_window import MainWindow
                 from ui.dialogs import AddSileroVoiceDialog
                 dummy_self = MagicMock()
                 config._data["online_items"] = [{"id": "tg1", "provider": "silero_bot", "saved_voices": []}]
                 with (
-                    patch("ui.main_window.QDesktopServices.openUrl") as mock_mw_open,
+                    patch("ui.main_window.QDesktopServices.openUrl", return_value=True) as mock_mw_open,
                     patch.object(AddSileroVoiceDialog, "__init__", return_value=None),
                     patch.object(AddSileroVoiceDialog, "exec", return_value=0),
                 ):
                     MainWindow._on_silero_add_voice(dummy_self, "tg1")
-                self.assertEqual(mock_mw_open.call_args[0][0].toString(), "https://t.me/silero_voice_bot?startapp")
+                    self.assertEqual(mock_mw_open.call_args[0][0].toString(), "tg://resolve?domain=silero_voice_bot&startapp")
+                    mock_mw_open.reset_mock()
+                    mock_mw_open.side_effect = [False, True]
+                    MainWindow._on_silero_add_voice(dummy_self, "tg1")
+                    self.assertEqual(
+                        [c[0][0].toString() for c in mock_mw_open.call_args_list],
+                        ["tg://resolve?domain=silero_voice_bot&startapp", "https://t.me/silero_voice_bot?startapp"],
+                    )
 
                 dlg_en = OnlineVoiceSamplesDialog(initial_provider="fish_audio", lang="en")
                 try:
