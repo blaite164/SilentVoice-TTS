@@ -1447,7 +1447,7 @@ class OnlineVoiceSamplesDialog(QDialog):
     _MORE_VOICES_URLS: Dict[str, str] = {
         "edge": "https://speech.microsoft.com/portal/voicegallery",
         "google": "https://cloud.google.com/text-to-speech/docs/list-voices-and-types#supported_voices",
-        "elevenlabs": "https://elevenlabs.io/app/voice-library",
+        "elevenlabs": "https://elevenlabs.io/text-to-speech",
         "openai": "https://www.openai.fm/",
         "gemini_tts": "https://aistudio.google.com/generate-speech",
         "fish_audio": "https://fish.audio/discovery/",
@@ -1455,6 +1455,18 @@ class OnlineVoiceSamplesDialog(QDialog):
         "deepgram": "https://developers.deepgram.com/docs/tts-models",
         "silero_bot": "https://t.me/silero_voice_bot",
     }
+
+    _ELEVENLABS_LANG_SLUGS: Dict[str, str] = {
+        "uk": "ukrainian",
+        "en": "english",
+        "ru": "russian",
+        "de": "german",
+        "es": "spanish",
+        "fr": "french",
+        "pl": "polish",
+    }
+
+    _FISH_LOCALIZED_PREFIXES = ("ru", "de", "es", "fr")
 
     def __init__(
         self,
@@ -1582,8 +1594,19 @@ class OnlineVoiceSamplesDialog(QDialog):
         self._stop_preview_playback()
         super().done(result)
 
+    def _get_more_voices_url(self, provider: str) -> str:
+        prov = str(provider or "").strip().lower()
+        if prov == "elevenlabs":
+            slug = self._ELEVENLABS_LANG_SLUGS.get(self._target_lang, "")
+            return f"https://elevenlabs.io/text-to-speech/{slug}" if slug else "https://elevenlabs.io/text-to-speech"
+        if prov == "fish_audio":
+            if self._target_lang in self._FISH_LOCALIZED_PREFIXES:
+                return f"https://fish.audio/{self._target_lang}/discovery/"
+            return "https://fish.audio/discovery/"
+        return self._MORE_VOICES_URLS.get(prov, "")
+
     def _add_more_voices_button(self, provider: str) -> None:
-        url = self._MORE_VOICES_URLS.get(str(provider or "").strip().lower(), "")
+        url = self._get_more_voices_url(provider)
         if not url:
             self._more_voices_btn = None
             return

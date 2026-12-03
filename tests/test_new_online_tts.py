@@ -425,7 +425,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
                     self.assertIsNotNone(dlg_uk._more_voices_btn)
                     dlg_uk._more_voices_btn.click()
-                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/app/voice-library")
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/text-to-speech/ukrainian")
 
                     # Switching tab to google updates external URL to multilingual voices table with audio players
                     dlg_uk._provider_tabs.setCurrentIndex(1)
@@ -452,18 +452,20 @@ class NewOnlineTtsTests(unittest.TestCase):
                     dlg_uk.close()
                     dlg_uk.deleteLater()
 
-                dlg_ru = OnlineVoiceSamplesDialog(lang="ru")
+                dlg_ru = OnlineVoiceSamplesDialog(initial_provider="fish_audio", lang="ru")
                 try:
                     ru_tabs = [dlg_ru._provider_tabs.tabData(i) for i in range(dlg_ru._provider_tabs.count())]
                     self.assertIn("silero_bot", ru_tabs)
                     self.assertIn("fish_audio", ru_tabs)
                     self.assertNotIn("polly", ru_tabs)
                     self.assertNotIn("deepgram", ru_tabs)
+                    dlg_ru._more_voices_btn.click()
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://fish.audio/ru/discovery/")
                 finally:
                     dlg_ru.close()
                     dlg_ru.deleteLater()
 
-                dlg_en = OnlineVoiceSamplesDialog(lang="en")
+                dlg_en = OnlineVoiceSamplesDialog(initial_provider="fish_audio", lang="en")
                 try:
                     en_tabs = [dlg_en._provider_tabs.tabData(i) for i in range(dlg_en._provider_tabs.count())]
                     self.assertIn("azure", en_tabs)
@@ -471,6 +473,8 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertNotIn("polly", en_tabs)
                     self.assertNotIn("silero_bot", en_tabs)
                     self.assertEqual(dlg_en._provider_tabs._grid.rowCount(), 2)
+                    dlg_en._more_voices_btn.click()
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://fish.audio/discovery/")
                 finally:
                     dlg_en.close()
                     dlg_en.deleteLater()
