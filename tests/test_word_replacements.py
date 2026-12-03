@@ -90,6 +90,43 @@ class WordReplacementsTests(unittest.TestCase):
             dlg.deleteLater()
             QApplication.processEvents()
 
+    def test_word_replacements_dialog_escapes_html_and_merges_duplicate_on_edit(self) -> None:
+        from PySide6.QtWidgets import QLabel
+        from ui.dialogs import WordReplacementsDialog
+
+        config._data["word_replacements_enabled"] = True
+        config._data["word_replacements"] = []
+        dlg = WordReplacementsDialog()
+        try:
+            dlg.src_edit.setText("<3")
+            dlg.dst_edit.setText("сердечко & любов")
+            dlg._on_add_or_update()
+
+            row0 = dlg.rules_list.itemWidget(dlg.rules_list.item(0))
+            lbl0 = row0.findChild(QLabel)
+            self.assertIsNotNone(lbl0)
+            assert lbl0 is not None
+            self.assertIn("&lt;3", lbl0.text())
+            self.assertIn("&amp;", lbl0.text())
+
+            dlg.src_edit.setText("brb")
+            dlg.dst_edit.setText("скоро")
+            dlg._on_add_or_update()
+            self.assertEqual(len(dlg._rules), 2)
+
+            # Edit rule #1 ("brb") and rename its source to existing "<3" -> must merge without duplicate
+            dlg._edit_rule(1)
+            dlg.src_edit.setText("<3")
+            dlg.dst_edit.setText("серце")
+            dlg._on_add_or_update()
+            self.assertEqual(len(dlg._rules), 1)
+            self.assertEqual(dlg._rules[0]["source"], "<3")
+            self.assertEqual(dlg._rules[0]["target"], "серце")
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            QApplication.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import time
+import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.config import config
@@ -36,6 +37,14 @@ _ONLINE_STYLE_KEYS = (
     "pitch_pct",
 )
 
+_AZURE_STYLE_DEFAULTS: Dict[str, Any] = {
+    "region": "eastus",
+    "style": "",
+    "style_degree": 1.0,
+    "role": "",
+    "pitch_pct": 0,
+}
+
 
 def capture_current_voice_preset(name: str, preset_id: Optional[str] = None) -> Dict[str, Any]:
     """Формує об'єкт пресета з поточного Головного TTS, голосу, DSP та опцій рушія."""
@@ -61,9 +70,12 @@ def capture_current_voice_preset(name: str, preset_id: Optional[str] = None) -> 
                         for k in _ONLINE_STYLE_KEYS
                         if k in item
                     }
+                    if str(item.get("provider", "")).strip() == "azure":
+                        for k, default_val in _AZURE_STYLE_DEFAULTS.items():
+                            engine_opts.setdefault(k, copy.deepcopy(default_val))
                     break
 
-    clean_id = str(preset_id or f"vp_{int(time.time() * 1000)}").strip()
+    clean_id = str(preset_id or f"vp_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}").strip()
     return {
         "id": clean_id,
         "name": str(name or "").strip(),
@@ -190,10 +202,16 @@ def apply_voice_preset(
             changed_online = False
             for item in online_items:
                 if isinstance(item, dict) and str(item.get("id", "")) == tag:
+                    is_azure = str(item.get("provider", "")).strip() == "azure"
                     for k, val in opts.items():
                         if k in _ONLINE_STYLE_KEYS:
                             item[k] = copy.deepcopy(val)
                             changed_online = True
+                    if is_azure:
+                        for k, default_val in _AZURE_STYLE_DEFAULTS.items():
+                            if k not in opts and item.get(k) != default_val:
+                                item[k] = copy.deepcopy(default_val)
+                                changed_online = True
                     break
             if changed_online:
                 updates["online_items"] = online_items

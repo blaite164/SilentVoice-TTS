@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import html
 import re
 import threading
 import time
+import weakref
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -31,6 +33,17 @@ from core.config import config
 from core.i18n import tr
 from core.text_normalizer import apply_word_replacements
 from .common import DIALOG_STYLESHEET, DialogComboBox, center_dialog_on_screen
+
+
+def _safe_center_dialog(dlg_ref: "weakref.ReferenceType[QDialog]") -> None:
+    dlg = dlg_ref()
+    if dlg is None:
+        return
+    try:
+        if dlg.isVisible():
+            center_dialog_on_screen(dlg)
+    except RuntimeError:
+        pass
 
 
 class WordReplacementsDialog(QDialog):
@@ -194,7 +207,8 @@ class WordReplacementsDialog(QDialog):
         center_dialog_on_screen(self)
         if not getattr(self, "_sv_centered_once", False):
             self._sv_centered_once = True
-            QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
+            dlg_ref = weakref.ref(self)
+            QTimer.singleShot(0, lambda r=dlg_ref: _safe_center_dialog(r))
 
     def _reset_editor(self) -> None:
         self._editing_index = None
@@ -223,6 +237,8 @@ class WordReplacementsDialog(QDialog):
                 r["target"] = dst
                 r["whole_word"] = whole
                 r["enabled"] = True
+                if self._editing_index is not None and 0 <= self._editing_index < len(self._rules):
+                    self._rules.pop(self._editing_index)
                 self._reset_editor()
                 self._rebuild_list()
                 self._update_preview()
@@ -297,11 +313,11 @@ class WordReplacementsDialog(QDialog):
             chk.toggled.connect(lambda val, i=idx: self._toggle_rule_enabled(i, val))
             r_lay.addWidget(chk)
 
-            src = str(rule.get("source", ""))
-            dst = str(rule.get("target", ""))
+            src = html.escape(str(rule.get("source", "")))
+            dst = html.escape(str(rule.get("target", "")))
             txt = f"<b>{src}</b> → {dst}"
             if bool(rule.get("whole_word", True)):
-                txt += f"  <span style='color:#94A3B8; font-size:11px;'>[{whole_badge}]</span>"
+                txt += f"  <span style='color:#94A3B8; font-size:11px;'>[{html.escape(whole_badge)}]</span>"
             lbl = QLabel(txt)
             lbl.setTextFormat(Qt.TextFormat.RichText)
             lbl.setStyleSheet("background: transparent; border: none; color: #E2E8F0; font-size: 13px;")
@@ -550,14 +566,17 @@ class AzureSettingsDialog(QDialog):
         btn_row.addWidget(save_btn)
         lay.addLayout(btn_row)
 
+        self._initialized_voice_ui = False
         self._on_voice_changed()
+        self._initialized_voice_ui = True
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         center_dialog_on_screen(self)
         if not getattr(self, "_sv_centered_once", False):
             self._sv_centered_once = True
-            QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
+            dlg_ref = weakref.ref(self)
+            QTimer.singleShot(0, lambda r=dlg_ref: _safe_center_dialog(r))
 
     def _open_guide(self) -> None:
         from .ai_and_guides import ApiGuideDialog
@@ -607,25 +626,30 @@ class AzureSettingsDialog(QDialog):
         styles = [str(s).strip() for s in (v_entry.get("styles") or []) if str(s).strip()]
         roles = [str(r).strip() for r in (v_entry.get("roles") or []) if str(r).strip()]
 
-        saved_style = str(self._item.get("style", "") or "").strip()
+        if getattr(self, "_initialized_voice_ui", False):
+            desired_style = str(self.style_combo.currentData() or "").strip()
+            desired_role = str(self.role_combo.currentData() or "").strip()
+        else:
+            desired_style = str(self._item.get("style", "") or "").strip()
+            desired_role = str(self._item.get("role", "") or "").strip()
+
         self.style_combo.blockSignals(True)
         self.style_combo.clear()
         self.style_combo.addItem(self._format_style_label("normal"), "")
         for s in styles:
             if s.lower() != "normal":
                 self.style_combo.addItem(self._format_style_label(s), s)
-        s_idx = self.style_combo.findData(saved_style)
+        s_idx = self.style_combo.findData(desired_style)
         self.style_combo.setCurrentIndex(s_idx if s_idx >= 0 else 0)
         self.style_combo.setEnabled(bool(styles))
         self.style_combo.blockSignals(False)
 
-        saved_role = str(self._item.get("role", "") or "").strip()
         self.role_combo.blockSignals(True)
         self.role_combo.clear()
         self.role_combo.addItem(tr("azure.role.default", "За замовчуванням"), "")
         for r in roles:
             self.role_combo.addItem(r, r)
-        r_idx = self.role_combo.findData(saved_role)
+        r_idx = self.role_combo.findData(desired_role)
         self.role_combo.setCurrentIndex(r_idx if r_idx >= 0 else 0)
         self.role_lbl.setVisible(bool(roles))
         self.role_combo.setVisible(bool(roles))

@@ -471,7 +471,8 @@ class OnlineTTSEnginesMixin:
         use_express = bool(style_val or role_val)
         use_prosody = (rate_pct != 0) or (pitch_val != 0)
 
-        inner = _xml_escape(str(text or ""))
+        safe_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(text or ""))
+        inner = _xml_escape(safe_text)
         if use_prosody:
             pros_attrs: List[str] = []
             if rate_pct != 0:
@@ -519,14 +520,23 @@ class OnlineTTSEnginesMixin:
         raw_region = str(cfg_item.get("region", "eastus") or "eastus").strip().lower()
         region = re.sub(r"[^a-z0-9-]", "", raw_region) or "eastus"
 
+        try:
+            style_deg = float(cfg_item.get("style_degree", 1.0) or 1.0)
+        except (TypeError, ValueError):
+            style_deg = 1.0
+        try:
+            pitch_val = int(cfg_item.get("pitch_pct", 0) or 0)
+        except (TypeError, ValueError):
+            pitch_val = 0
+
         ssml = self._build_azure_ssml(
             text=text,
             voice_name=voice_name,
             speed=speed,
             style=str(cfg_item.get("style", "") or ""),
-            style_degree=float(cfg_item.get("style_degree", 1.0) or 1.0),
+            style_degree=style_deg,
             role=str(cfg_item.get("role", "") or ""),
-            pitch_pct=int(cfg_item.get("pitch_pct", 0) or 0),
+            pitch_pct=pitch_val,
         )
         url = f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
         headers = {

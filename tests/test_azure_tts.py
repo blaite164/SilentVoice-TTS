@@ -204,6 +204,63 @@ class AzureTtsTests(unittest.TestCase):
             win.deleteLater()
             QApplication.processEvents()
 
+    def test_azure_ssml_strips_control_chars_handles_bad_numbers_and_preserves_style_in_dialog(self) -> None:
+        from ui.dialogs import AzureSettingsDialog
+
+        ssml = tts_manager._build_azure_ssml("Hi\x00\x0b\x1fthere", "en-US-JennyNeural", 1.0)
+        self.assertIn("Hithere", ssml)
+        self.assertNotIn("\x00", ssml)
+        self.assertNotIn("\x0b", ssml)
+
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.content = _make_wav_bytes()
+        bad_item = {
+            "id": "az_bad",
+            "provider": "azure",
+            "api_key": "k",
+            "region": "eastus",
+            "style": "cheerful",
+            "style_degree": "not_a_float",
+            "pitch_pct": "not_an_int",
+        }
+        with patch.object(tts_manager._http_session, "post", return_value=fake_resp):
+            samples, sr = tts_manager._synth_azure("Hello", "en-US-JennyNeural", "k", 1.0, bad_item)
+        self.assertGreater(len(samples), 0)
+        self.assertEqual(sr, 24000)
+
+        config._data["app_language"] = "en"
+        config._data["voice_gender_filter"] = "both"
+        config._data["online_items"] = [
+            {
+                "id": "az_keep",
+                "provider": "azure",
+                "api_key": "k",
+                "region": "eastus",
+                "style": "",
+                "style_degree": 1.0,
+                "role": "",
+                "pitch_pct": 0,
+            }
+        ]
+        dlg = AzureSettingsDialog("az_keep")
+        try:
+            dlg.voice_combo.setCurrentIndex(dlg.voice_combo.findData("en-US-JennyNeural"))
+            dlg.style_combo.setCurrentIndex(dlg.style_combo.findData("cheerful"))
+            self.assertEqual(dlg.style_combo.currentData(), "cheerful")
+
+            # Switching to another voice that supports cheerful preserves the selection
+            dlg.voice_combo.setCurrentIndex(dlg.voice_combo.findData("en-US-AriaNeural"))
+            self.assertEqual(dlg.style_combo.currentData(), "cheerful")
+
+            # Switching to a voice without cheerful falls back to normal ("")
+            dlg.voice_combo.setCurrentIndex(dlg.voice_combo.findData("en-US-AvaNeural"))
+            self.assertEqual(dlg.style_combo.currentData(), "")
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+            QApplication.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

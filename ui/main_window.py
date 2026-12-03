@@ -6709,6 +6709,7 @@ class MainWindow(QMainWindow):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._rebuild_online_cards()
             self._sync_tts_page_selectors()
+            self._rebuild_dsp_settings_cards()
 
     def _on_all_prim_settings_clicked(self) -> None:
         eng_id = str(config.get("active_engine", "") or "").strip()
@@ -6828,7 +6829,8 @@ class MainWindow(QMainWindow):
         self._sync_tts_page_selectors()
         self._rebuild_dsp_settings_cards()
         self._rebuild_online_cards()
-        self._refresh_clone_card_ui("omnivoice")
+        for clone_eid in ("omnivoice", "qwen3_tts", "zonos3_mini"):
+            self._refresh_clone_card_ui(clone_eid)
         self._refresh_status_banners()
         self._rebuild_voice_presets_ui()
         tts_manager.schedule_smart_warmup(0.25, "voice_preset_changed")

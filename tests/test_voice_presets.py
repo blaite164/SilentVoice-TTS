@@ -168,6 +168,71 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
             win.deleteLater()
             QApplication.processEvents()
 
+    def test_queue_snapshot_preserves_azure_across_app_language_switch(self) -> None:
+        tts_manager.clear_audio_cache()
+        config._data["app_language"] = "en"
+        config._data["online_items"] = [
+            {"id": "az_snap", "provider": "azure", "api_key": "k", "region": "eastus", "style": "excited", "style_degree": 1.3}
+        ]
+        config._data["active_engine"] = "online:az_snap"
+        config._data["active_voice"] = "en-US-JennyNeural"
+        config._data["fallback_engine"] = ""
+        config._data["fallback_voice"] = ""
+
+        snap = tts_manager._capture_queue_snapshot()
+        # Switch sidebar language to Ukrainian (where Azure is hidden) before worker synthesizes
+        config._data["app_language"] = "uk"
+        config._data["active_engine"] = "piper"
+        config._data["active_voice"] = "piper_ua_tetiana"
+
+        captured: dict = {}
+
+        def _fake_dispatch(eng_id, voice_id, text, speed, item_override=None):
+            captured["eng"] = eng_id
+            captured["voice"] = voice_id
+            captured["item"] = item_override
+            return np.zeros(100, dtype=np.float32), 24000
+
+        with (
+            patch.object(tts_manager, "_synthesize_dispatch", side_effect=_fake_dispatch),
+            patch("core.tts_manager.apply_engine_dsp", side_effect=lambda s, sr, *a, **k: (s, sr)),
+        ):
+            tts_manager._synthesize_with_fallback("Hello!", snapshot=snap)
+
+        self.assertEqual(captured["eng"], "online:az_snap")
+        self.assertEqual(captured["voice"], "en-US-JennyNeural")
+        self.assertEqual(captured["item"]["style"], "excited")
+        tts_manager.clear_audio_cache()
+
+    def test_voice_preset_resets_azure_style_to_defaults_and_generates_unique_ids(self) -> None:
+        config._data["online_items"] = [
+            {"id": "az1", "provider": "azure", "api_key": "k", "region": "eastus", "style": "cheerful", "style_degree": 1.5, "pitch_pct": 8}
+        ]
+        config._data["active_engine"] = "online:az1"
+        config._data["active_voice"] = "en-US-JennyNeural"
+
+        p_styled = save_new_voice_preset("Styled")
+        # Simulate legacy/fresh Azure item without explicit style/pitch keys
+        config._data["online_items"] = [{"id": "az1", "provider": "azure", "api_key": "k"}]
+        p_plain = save_new_voice_preset("Plain")
+        self.assertIsNotNone(p_styled)
+        self.assertIsNotNone(p_plain)
+        assert p_styled is not None and p_plain is not None
+        self.assertNotEqual(p_styled["id"], p_plain["id"])
+
+        avail = [{"id": "online:az1", "title": "Microsoft Azure TTS API", "voices": [{"id": "en-US-JennyNeural", "name": "Jenny"}]}]
+        ok1, _, _ = apply_voice_preset(p_styled["id"], available_engines=avail)
+        self.assertTrue(ok1)
+        self.assertEqual(config.get("online_items")[0]["style"], "cheerful")
+        self.assertEqual(config.get("online_items")[0]["pitch_pct"], 8)
+
+        ok2, _, _ = apply_voice_preset(p_plain["id"], available_engines=avail)
+        self.assertTrue(ok2)
+        self.assertEqual(config.get("online_items")[0]["style"], "")
+        self.assertEqual(config.get("online_items")[0]["style_degree"], 1.0)
+        self.assertEqual(config.get("online_items")[0]["role"], "")
+        self.assertEqual(config.get("online_items")[0]["pitch_pct"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

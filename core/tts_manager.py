@@ -247,12 +247,21 @@ class TTSEngineManager(
         try:
             proxies = get_active_api_proxies()
             for item in config.get("online_items", []):
+                if not isinstance(item, dict) or not str(item.get("api_key", "")).strip():
+                    continue
                 prov = str(item.get("provider", "")).strip()
-                if prov in hosts and str(item.get("api_key", "")).strip():
-                    try:
-                        self._http_session.head(hosts[prov], proxies=proxies, timeout=4)
-                    except Exception:
-                        pass
+                if prov == "azure":
+                    raw_reg = str(item.get("region", "eastus") or "eastus").strip().lower()
+                    reg = re.sub(r"[^a-z0-9-]", "", raw_reg) or "eastus"
+                    target_url = f"https://{reg}.tts.speech.microsoft.com"
+                elif prov in hosts:
+                    target_url = hosts[prov]
+                else:
+                    continue
+                try:
+                    self._http_session.head(target_url, proxies=proxies, timeout=4)
+                except Exception:
+                    pass
         except Exception:
             pass
 
@@ -534,8 +543,6 @@ class TTSEngineManager(
         Прогріває клієнтські модулі, проксі-конектор та DNS для онлайн-провайдера
         без витрати платних символів/лімітів.
         """
-        import socket
-
         try:
             get_active_api_proxies()
         except Exception:
@@ -565,6 +572,14 @@ class TTSEngineManager(
                 pass
 
         host = host_map.get(provider)
+        if not host and provider == "azure":
+            reg = "eastus"
+            for entry in config.get("online_items", []):
+                if isinstance(entry, dict) and str(entry.get("provider", "")).strip() == "azure":
+                    raw_reg = str(entry.get("region", "eastus") or "eastus").strip().lower()
+                    reg = re.sub(r"[^a-z0-9-]", "", raw_reg) or "eastus"
+                    break
+            host = f"{reg}.tts.speech.microsoft.com"
         if host:
             try:
                 socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
@@ -1022,7 +1037,7 @@ class TTSEngineManager(
         return items
 
 
-    def get_available_active_engines(self) -> List[Dict[str, Any]]:
+    def get_available_active_engines(self, lang_override: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Повертає список доступних систем TTS для верхнього блоку «Ваш активний голос»
         (відфільтрований за обраною мовою користувача):
@@ -1030,7 +1045,7 @@ class TTSEngineManager(
         2) Додані користувачем онлайн-сервіси
         """
         available: List[Dict[str, Any]] = []
-        cur_lang = self._current_lang()
+        cur_lang = str(lang_override or "").strip().lower() or self._current_lang()
 
         # 1. Встановлені локальні TTS
         for eng_id, spec in ENGINE_SPECS.items():
@@ -1549,7 +1564,12 @@ class TTSEngineManager(
             or ("" if engine_override else config.get("active_voice", ""))
         ).strip()
 
-        available = self.get_available_active_engines()
+        snap_lang = str(snap.get("app_language") or "").strip().lower()
+        available = (
+            self.get_available_active_engines(lang_override=snap_lang)
+            if snap_lang and snap_lang != self._current_lang()
+            else self.get_available_active_engines()
+        )
         if not available:
             raise RuntimeError(tr("tts.err.no_active_tts", "Не вибрано жодного активного TTS. Встановіть голос або додайте онлайн-голос."))
 
@@ -1630,7 +1650,11 @@ class TTSEngineManager(
                     file=sys.stderr,
                 )
                 fb_synth_text = _for_engine_tags(synth_text, fb_id)
-                fb_cache_key = self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice)
+                fb_cache_key = (
+                    self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice, snapshot=snap)
+                    if snap
+                    else self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice)
+                )
                 fb_cached = self._cache_lookup(fb_cache_key)
                 if fb_cached is not None:
                     return fb_cached
@@ -1686,7 +1710,19 @@ class TTSEngineManager(
                 and self._last_corrected_pair is not None
                 and self._last_corrected_pair[0] == self._last_spoken_text
             ):
-                self._queue.put((self._last_corrected_pair[1], False, True, self._last_spoken_mirror_twitch))
+                self._queue.put((
+                    self._last_corrected_pair[1],
+                    False,
+                    True,
+                    self._last_spoken_mirror_twitch,
+                    False,
+                    "",
+                    "",
+                    None,
+                    "",
+                    "",
+                    self._capture_queue_snapshot(),
+                ))
                 return
             self.speak(
                 self._last_spoken_text,
@@ -1929,7 +1965,12 @@ class TTSEngineManager(
             or (snap.get("voice") if (not engine_override or engine_override == snap.get("engine")) else "")
             or ("" if engine_override else config.get("active_voice", ""))
         ).strip()
-        available = self.get_available_active_engines()
+        snap_lang = str(snap.get("app_language") or "").strip().lower()
+        available = (
+            self.get_available_active_engines(lang_override=snap_lang)
+            if snap_lang and snap_lang != self._current_lang()
+            else self.get_available_active_engines()
+        )
         if not available:
             return None
         eng_entry = next((a for a in available if a["id"] == engine_id), available[0])
@@ -2350,12 +2391,20 @@ class TTSEngineManager(
                         next_future = None
                         t_pref = time.perf_counter()
 
-                        def _submit_chunk(c_txt: str):
-                            if snapshot is not None:
-                                return prefetch_pool.submit(
-                                    self._synthesize_with_fallback, c_txt, eff_eng_id, eff_voice_ovr, snapshot=snapshot
+                        def _submit_chunk(
+                            c_txt: str,
+                            _pool=prefetch_pool,
+                            _snap=snapshot,
+                            _eff_eng=eff_eng_id,
+                            _eff_v=eff_voice_ovr,
+                            _eng_ovr=eng_ovr,
+                            _v_ovr=voice_ovr,
+                        ):
+                            if _snap is not None:
+                                return _pool.submit(
+                                    self._synthesize_with_fallback, c_txt, _eff_eng, _eff_v, snapshot=_snap
                                 )
-                            return prefetch_pool.submit(self._synthesize_with_fallback, c_txt, eng_ovr, voice_ovr)
+                            return _pool.submit(self._synthesize_with_fallback, c_txt, _eng_ovr, _v_ovr)
 
                         first_stream_plan = (
                             self._resolve_qwen3_stream_plan(chunks[0], eff_eng_id, eff_voice_ovr, snapshot=snapshot)
@@ -2363,11 +2412,13 @@ class TTSEngineManager(
                             else self._resolve_qwen3_stream_plan(chunks[0], eng_ovr, voice_ovr)
                         )
                         if first_stream_plan is not None:
-                            def _start_chunk1_prefetch() -> None:
+                            _second_chunk = chunks[1]
+
+                            def _start_chunk1_prefetch(_c1: str = _second_chunk) -> None:
                                 nonlocal next_future, t_pref
                                 if next_future is None and not self._cancel_batch and self._running:
                                     t_pref = time.perf_counter()
-                                    next_future = _submit_chunk(chunks[1])
+                                    next_future = _submit_chunk(_c1)
 
                             streamed_first = self._speak_qwen3_streaming_chunk(
                                 chunks[0],

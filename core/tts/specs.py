@@ -69,8 +69,6 @@ FFMPEG_DOWNLOAD_URLS = (
 
 
 def _find_ffmpeg_exe() -> Optional[str]:
-    from core.config import BASE_DIR, BUNDLE_DIR
-
     for local_cand in ((tm_ns() or sys.modules[__name__]).FFMPEG_EXE, (tm_ns() or sys.modules[__name__]).BASE_DIR / "ffmpeg.exe", BUNDLE_DIR / "ffmpeg.exe"):
         if local_cand.exists():
             return str(local_cand)
