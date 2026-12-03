@@ -1658,5 +1658,10 @@
   "local_tts.status.cached": "🟢 {count} Stimmen gespeichert (klicken Sie zum Aktualisieren auf «🔄 Verbinden»)",
   "local_tts.status.offline": "🔴 {err}",
   "local_tts.err.unreachable": "Verbindung zum lokalen TTS-Server ({url}) fehlgeschlagen. Stellen Sie sicher, dass der Server läuft.",
-  "local_tts.err.auth_required": "Der Server meldet einen Zugriffsfehler ({code}). Aktivieren Sie «Server verlangt einen Zugangsschlüssel» und geben Sie den Schlüssel ein."
+  "local_tts.err.auth_required": "Der Server meldet einen Zugriffsfehler ({code}). Aktivieren Sie «Server verlangt einen Zugangsschlüssel» und geben Sie den Schlüssel ein.",
+  "online.samples.btn_tip": "Stimmproben der verfügbaren Online-TTS-Dienste für die ausgewählte Sprache anhören",
+  "online.samples.title": "Online-Stimmen anhören",
+  "online.samples.header": "🎧 Online-Stimmproben ({lang})",
+  "online.samples.count": "Beispiele: {count}",
+  "online.samples.empty_for_provider": "Für {provider} ({lang}) sind noch keine Stimmproben vorhanden.\nSie erscheinen, sobald Audiodateien unter data/samples/online/{provider_id}/{lang}/ hinzugefügt werden."
 }

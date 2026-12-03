@@ -112,8 +112,11 @@ from core.i18n import (
 from core.omnivoice_tts import CLONE_GUIDE_SAMPLE_TEXTS
 from core.tts_manager import (
     FFMPEG_ENGINE_ID,
+    ONLINE_PROVIDERS,
     get_clone_demo_samples,
+    get_online_samples_for_provider,
     get_samples_for_engine,
+    get_supported_online_providers_for_lang,
     is_ffmpeg_installed,
     is_network_or_download_error,
     remove_custom_clone_sample,
@@ -761,7 +764,6 @@ class VoiceCloneGuideDialog(QDialog):
             _dlg_ns().QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
 
 
-
 class OmniVoiceSettingsDialog(QDialog):
     """Налаштування OmniVoice: Клонування (+ Whisper ASR), Конструктор голосу (Voice Design), кроки та шепіт."""
 
@@ -1352,3 +1354,242 @@ class OmniVoiceSettingsDialog(QDialog):
         if not getattr(self, "_sv_centered_once", False):
             self._sv_centered_once = True
             _dlg_ns().QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
+
+
+class OnlineVoiceSamplesDialog(QDialog):
+    """Вікно з вкладками під кожну доступну онлайн-TTS для прослуховування прикладів голосів."""
+
+    _TAB_LABELS: Dict[str, str] = {
+        "edge": "Edge-TTS",
+        "google": "Google Cloud",
+        "elevenlabs": "ElevenLabs",
+        "openai": "OpenAI",
+        "gemini_tts": "Gemini TTS",
+        "fish_audio": "Fish Audio",
+        "azure": "Azure",
+        "deepgram": "Deepgram",
+        "polly": "Amazon Polly",
+        "silero_bot": "Silero Bot",
+    }
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        initial_provider: str = "",
+        lang: Optional[str] = None,
+    ) -> None:
+        super().__init__(parent)
+        raw_lang = str(lang if lang is not None else (config.get("app_language", "uk") or "uk")).strip().lower()
+        self._target_lang = "uk" if raw_lang == "ua" else (raw_lang or "uk")
+        self._providers: List[str] = list(
+            _dlg_ns().get_supported_online_providers_for_lang(self._target_lang, include_local_server=False)
+        )
+
+        self.setWindowTitle(tr("online.samples.title", "Прослухати онлайн-голоси"))
+        self.setMinimumSize(580, 420)
+        self.resize(680, 480)
+        self.setStyleSheet(DIALOG_STYLESHEET)
+
+        try:
+            from core.audio_router import audio_router
+
+            audio_router.prewarm_monitor_device()
+        except Exception:
+            pass
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+
+        lang_badge = "UA" if self._target_lang == "uk" else self._target_lang.upper()
+        hdr_label = ElidedLabel(
+            tr("online.samples.header", "🎧 Приклади онлайн-голосів ({lang})", lang=lang_badge)
+        )
+        hdr_label.setObjectName("dialogTitle")
+        lay.addWidget(hdr_label)
+
+        self._provider_tabs = QTabBar()
+        self._provider_tabs.setExpanding(False)
+        self._provider_tabs.setDrawBase(False)
+        self._provider_tabs.setUsesScrollButtons(True)
+        self._provider_tabs.setStyleSheet(
+            "QTabBar::tab { background-color: #252B3D; color: #CBD5E1; border: 1px solid #38415C; "
+            "border-radius: 8px; padding: 6px 12px; margin-right: 6px; font-size: 12.5px; font-weight: 600; }"
+            "QTabBar::tab:hover { background-color: #30374F; color: #FFFFFF; }"
+            "QTabBar::tab:selected { background-color: #635BFF; color: #FFFFFF; border-color: #827BFF; }"
+        )
+        init_idx = 0
+        init_clean = str(initial_provider or "").strip().lower()
+        for prov_key in self._providers:
+            tab_lbl = self._TAB_LABELS.get(prov_key) or str(ONLINE_PROVIDERS.get(prov_key, {}).get("title", prov_key))
+            t_idx = self._provider_tabs.addTab(tab_lbl)
+            self._provider_tabs.setTabData(t_idx, prov_key)
+            if init_clean and prov_key == init_clean:
+                init_idx = t_idx
+        if self._provider_tabs.count() > 0:
+            self._provider_tabs.setCurrentIndex(init_idx)
+        self._provider_tabs.currentChanged.connect(self._on_provider_tab_changed)
+        lay.addWidget(self._provider_tabs)
+
+        filters_row = QHBoxLayout()
+        filters_row.setSpacing(8)
+
+        self._gender_combo = DialogComboBox()
+        self._gender_combo.setMinimumWidth(135)
+        self._gender_combo.addItem(tr("ui_103", "Всі голоси"), "both")
+        self._gender_combo.addItem(tr("ui_104", "Жіночі"), "female")
+        self._gender_combo.addItem(tr("ui_105", "Чоловічі"), "male")
+        cur_gender = str(config.get("voice_gender_filter", "both") or "both").strip().lower()
+        gen_idx = self._gender_combo.findData(cur_gender)
+        self._gender_combo.setCurrentIndex(gen_idx if gen_idx >= 0 else 0)
+        self._gender_combo.currentIndexChanged.connect(self._populate_samples_list)
+        filters_row.addWidget(self._gender_combo)
+
+        filters_row.addStretch(1)
+
+        self._count_lbl = QLabel("")
+        self._count_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        filters_row.addWidget(self._count_lbl)
+        lay.addLayout(filters_row)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet(
+            "QScrollArea { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }"
+        )
+        self._container = QWidget()
+        self._container.setMinimumWidth(0)
+        self._container.setStyleSheet("background: transparent;")
+        self._c_lay = QVBoxLayout(self._container)
+        self._c_lay.setContentsMargins(12, 12, 12, 12)
+        self._c_lay.setSpacing(8)
+        scroll.setWidget(self._container)
+        lay.addWidget(scroll, 1)
+
+        btn_row = QHBoxLayout()
+        stop_btn = QPushButton(tr("dlg_004", "⏹ Зупинити"))
+        stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        stop_btn.clicked.connect(self._stop_preview_playback)
+        btn_row.addWidget(stop_btn)
+        btn_row.addStretch(1)
+
+        close_btn = QPushButton(tr("dlg_005", "Закрити"))
+        close_btn.setObjectName("primaryBtn")
+        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_btn.clicked.connect(self.accept)
+        btn_row.addWidget(close_btn)
+        lay.addLayout(btn_row)
+
+        self._populate_samples_list()
+
+    def current_provider(self) -> str:
+        idx = self._provider_tabs.currentIndex()
+        if idx < 0:
+            return ""
+        return str(self._provider_tabs.tabData(idx) or "").strip().lower()
+
+    def _on_provider_tab_changed(self, _idx: int) -> None:
+        self._stop_preview_playback()
+        self._populate_samples_list()
+
+    def _stop_preview_playback(self) -> None:
+        """Миттєво зупиняє поточне чи заплановане в черзі прослуховування зразка."""
+        try:
+            from core.audio_router import audio_router
+
+            audio_router.begin_exclusive_playback()
+        except Exception:
+            pass
+        tts_manager.stop_current()
+
+    def done(self, result: int) -> None:
+        self._stop_preview_playback()
+        super().done(result)
+
+    def _populate_samples_list(self) -> None:
+        while self._c_lay.count():
+            item = self._c_lay.takeAt(0)
+            w = item.widget() if item else None
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+
+        cur_prov = self.current_provider()
+        if not cur_prov:
+            self._count_lbl.setText("")
+            return
+
+        gender_filter = str(self._gender_combo.currentData() or "both")
+        all_for_lang = _dlg_ns().get_online_samples_for_provider(cur_prov, lang=self._target_lang, gender="both")
+        samples = (
+            _dlg_ns().get_online_samples_for_provider(cur_prov, lang=self._target_lang, gender=gender_filter)
+            if gender_filter in ("female", "male")
+            else all_for_lang
+        )
+        prov_title = str(ONLINE_PROVIDERS.get(cur_prov, {}).get("title", cur_prov))
+        self._count_lbl.setText(tr("online.samples.count", "Прикладів: {count}", count=len(samples)))
+
+        if not samples:
+            if gender_filter in ("female", "male") and all_for_lang:
+                empty_text = tr(
+                    "clone.samples.empty_for_gender",
+                    "Для обраного фільтра статі голосів поки що немає.",
+                )
+            else:
+                empty_text = tr(
+                    "online.samples.empty_for_provider",
+                    "Прикладів озвучення для {provider} ({lang}) поки що немає.\nВони з'являться після додавання аудіофайлів у data/samples/online/{provider_id}/{lang}/.",
+                    provider=prov_title,
+                    lang=self._target_lang,
+                    provider_id=cur_prov,
+                )
+            empty_lbl = QLabel(empty_text)
+            empty_lbl.setWordWrap(True)
+            empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_lbl.setStyleSheet("color: #94A3B8; font-size: 13px; padding: 40px 12px;")
+            self._c_lay.addWidget(empty_lbl, 1)
+            return
+
+        for item in samples:
+            self._add_sample_row(item)
+        self._c_lay.addStretch(1)
+
+    def _add_sample_row(self, item: Dict[str, str]) -> None:
+        row_card = QFrame()
+        row_card.setStyleSheet(
+            "QFrame { background-color: #2E364D; border: 1px solid #414B6B; border-radius: 8px; }"
+        )
+        r_lay = QHBoxLayout(row_card)
+        r_lay.setContentsMargins(12, 7, 10, 7)
+        r_lay.setSpacing(6)
+
+        gender = str(item.get("gender") or "").strip().lower()
+        if gender in ("female", "male"):
+            g_lbl = QLabel(tr("voice.gender_f", "Ж") if gender == "female" else tr("voice.gender_m", "М"))
+            g_lbl.setFixedWidth(16)
+            g_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            g_col = "#F472B6" if gender == "female" else "#38BDF8"
+            g_lbl.setStyleSheet(f"border: none; background: transparent; color: {g_col}; font-weight: 700; font-size: 12px;")
+            r_lay.addWidget(g_lbl)
+
+        name_lbl = ElidedLabel(item["name"])
+        lbl_font = name_lbl.font()
+        lbl_font.setBold(True)
+        name_lbl.setFont(lbl_font)
+        name_lbl.setStyleSheet("border: none; background: transparent; color: #FFFFFF;")
+        r_lay.addWidget(name_lbl, 1)
+
+        play_btn = QPushButton("▶")
+        play_btn.setObjectName("primaryBtn")
+        play_btn.setFixedSize(34, 28)
+        play_btn.setStyleSheet("padding: 0px; font-size: 13px;")
+        play_btn.setToolTip(tr("dlg_003", "▶ Прослухати"))
+        play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        play_btn.clicked.connect(
+            lambda checked=False, p=item["path"]: tts_manager.play_sample_preview(p, monitor_only=True)
+        )
+        r_lay.addWidget(play_btn)
+
+        self._c_lay.addWidget(row_card)

@@ -132,6 +132,7 @@ from core.tts_manager import (
     is_azure_supported_for_lang,
     is_deepgram_supported_for_lang,
     is_ffmpeg_installed,
+    is_online_provider_supported_for_lang,
     is_polly_supported_for_lang,
     register_custom_clone_sample,
     save_engine_dsp_settings,
@@ -167,6 +168,7 @@ from ui.dialogs import (
     LanguageConfirmDialog,
     ObsAnimationSettingsDialog,
     OmniVoiceSettingsDialog,
+    OnlineVoiceSamplesDialog,
     ProxySettingsDialog,
     QuickPhraseDialog,
     Qwen3QuantChoiceDialog,
@@ -1877,7 +1879,7 @@ class MainWindow(QMainWindow):
         self.online_add_combo.blockSignals(True)
         self.online_add_combo.clear()
         for title, key in items:
-            if key not in existing_providers:
+            if key not in existing_providers and is_online_provider_supported_for_lang(key, lang):
                 self.online_add_combo.addItem(title, key)
         if cur:
             idx = self.online_add_combo.findData(cur)
@@ -2480,6 +2482,15 @@ class MainWindow(QMainWindow):
         add_btn.clicked.connect(self._on_add_online_provider)
         ab_lay.addWidget(add_btn)
 
+        self.online_listen_btn = QPushButton(tr("ui_129", "🎧 Прослухати"))
+        self.online_listen_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.online_listen_btn.setToolTip(
+            tr("online.samples.btn_tip", "Прослухати приклади голосів доступних онлайн TTS для обраної мови")
+        )
+        _fit_compact_action_btn(self.online_listen_btn)
+        self.online_listen_btn.clicked.connect(self._open_online_voice_samples_dialog)
+        ab_lay.addWidget(self.online_listen_btn)
+
         lay.addWidget(add_bar)
         lay.addWidget(self._create_socks5_bar())
 
@@ -2601,18 +2612,12 @@ class MainWindow(QMainWindow):
                 self.online_cards_layout.addWidget(card)
                 continue
 
-            if prov_key == "silero_bot":
-                if str(config.get("app_language", "en")).strip().lower() != "ru":
-                    continue
-                self._build_silero_bot_card(c_lay, item, item_id, title_str)
-                self.online_cards_layout.addWidget(card)
+            if not is_online_provider_supported_for_lang(prov_key, cur_app_lang):
                 continue
 
-            if prov_key == "azure" and not is_azure_supported_for_lang(cur_app_lang):
-                continue
-            if prov_key == "deepgram" and not is_deepgram_supported_for_lang(cur_app_lang):
-                continue
-            if prov_key == "polly" and not is_polly_supported_for_lang(cur_app_lang):
+            if prov_key == "silero_bot":
+                self._build_silero_bot_card(c_lay, item, item_id, title_str)
+                self.online_cards_layout.addWidget(card)
                 continue
 
             if prov_key == "local_tts_api":
@@ -3851,6 +3856,10 @@ class MainWindow(QMainWindow):
         config.set("online_items", items)
         QTimer.singleShot(0, self._refresh_silero_ui_deferred)
 
+    def _open_online_voice_samples_dialog(self) -> None:
+        initial_prov = str(self.online_add_combo.currentData() or "").strip() if hasattr(self, "online_add_combo") else ""
+        OnlineVoiceSamplesDialog(self, initial_provider=initial_prov).exec()
+
     def _on_add_online_provider(self) -> None:
         prov_key = str(self.online_add_combo.currentData())
         prov_spec = ONLINE_PROVIDERS.get(prov_key)
@@ -4285,6 +4294,8 @@ class MainWindow(QMainWindow):
             item_id = str(item.get("id", "")).strip()
             prov = str(item.get("provider", "")).strip()
             if not item_id or not prov:
+                continue
+            if not is_online_provider_supported_for_lang(prov, cur_lang):
                 continue
             needs_fish_lang_refresh = (prov == "fish_audio" and item.get("voices_lang") != cur_lang)
             if self._online_catalog_connected.get(item_id, False) and item.get("custom_voices") and not needs_fish_lang_refresh:

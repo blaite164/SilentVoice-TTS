@@ -1,14 +1,16 @@
 import copy
 from datetime import datetime, timezone
 import io
+from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import requests
 import soundfile as sf
-from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit
+from PySide6.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit, QPushButton
 
 try:
     import _test_env  # noqa: F401
@@ -22,7 +24,10 @@ from core.tts.engines.online import _aws_sigv4_headers, _is_loopback_url, _norma
 from core.tts.specs import (
     LOCAL_TTS_API_PRESETS,
     ONLINE_PROVIDERS,
+    get_online_samples_for_provider,
+    get_supported_online_providers_for_lang,
     is_deepgram_supported_for_lang,
+    is_online_provider_supported_for_lang,
     is_polly_supported_for_lang,
 )
 from core.tts_manager import tts_manager
@@ -287,11 +292,21 @@ class NewOnlineTtsTests(unittest.TestCase):
         with patch("core.tts_manager.tts_manager.fetch_provider_catalog", return_value={"voices": [], "models": []}):
             win = MainWindow()
         try:
-            # On UK: Deepgram and Polly are hidden; Local OpenAI-compatible card is visible
+            # On UK: Deepgram, Polly and Fish Audio are hidden; Local OpenAI-compatible card is visible
             uk_keys = [win.online_add_combo.itemData(i) for i in range(win.online_add_combo.count())]
             self.assertNotIn("deepgram", uk_keys)
             self.assertNotIn("polly", uk_keys)
+            self.assertNotIn("fish_audio", uk_keys)
             self.assertEqual(win.online_cards_layout.count(), 1)
+            self.assertTrue(hasattr(win, "online_listen_btn"))
+            self.assertIsInstance(win.online_listen_btn, QPushButton)
+            parent_lay = win.online_listen_btn.parentWidget().layout()
+            add_pos = next(
+                (i for i in range(parent_lay.count()) if parent_lay.itemAt(i).widget() is win.online_add_combo),
+                -1,
+            )
+            listen_pos = parent_lay.indexOf(win.online_listen_btn)
+            self.assertGreater(listen_pos, add_pos + 1)
 
             # Local TTS card hides the API key input by default for simplicity
             card = win.online_cards_layout.itemAt(0).widget()
@@ -313,25 +328,130 @@ class NewOnlineTtsTests(unittest.TestCase):
             self.assertEqual(saved_loc["base_url"], "http://127.0.0.1:8000/v1")
             self.assertEqual(saved_loc["model"], "tts-1")
 
-            # Switch to RU: Polly appears, Deepgram stays hidden
+            # Switch to RU: Polly and Fish Audio appear, Deepgram stays hidden
             ru_idx = win.sidebar_lang_combo.findData("ru")
             self.assertGreaterEqual(ru_idx, 0)
             win.sidebar_lang_combo.setCurrentIndex(ru_idx)
             ru_keys = [win.online_add_combo.itemData(i) for i in range(win.online_add_combo.count())]
             self.assertIn("polly", ru_keys)
+            self.assertIn("fish_audio", ru_keys)
             self.assertNotIn("deepgram", ru_keys)
 
-            # Switch to EN: both Deepgram and Polly appear
+            # Switch to EN: Deepgram, Polly and Fish Audio appear
             en_idx = win.sidebar_lang_combo.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             win.sidebar_lang_combo.setCurrentIndex(en_idx)
             en_keys = [win.online_add_combo.itemData(i) for i in range(win.online_add_combo.count())]
             self.assertIn("deepgram", en_keys)
             self.assertIn("polly", en_keys)
+            self.assertIn("fish_audio", en_keys)
         finally:
             win.close()
             win.deleteLater()
             QApplication.processEvents()
+
+    def test_online_provider_language_matrix_all_7_langs(self) -> None:
+        expected = {
+            "uk": ["edge", "google", "elevenlabs", "openai", "gemini_tts"],
+            "ru": ["edge", "silero_bot", "fish_audio", "elevenlabs", "openai", "gemini_tts", "google", "polly"],
+            "pl": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "polly"],
+            "en": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
+            "de": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
+            "es": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
+            "fr": ["edge", "google", "elevenlabs", "openai", "gemini_tts", "fish_audio", "azure", "deepgram", "polly"],
+        }
+        for lang, exp_list in expected.items():
+            self.assertEqual(get_supported_online_providers_for_lang(lang), exp_list, lang)
+            with_local = get_supported_online_providers_for_lang(lang, include_local_server=True)
+            self.assertEqual(with_local, [*exp_list, "local_tts_api"], lang)
+
+        self.assertFalse(is_online_provider_supported_for_lang("fish_audio", "uk"))
+        self.assertTrue(is_online_provider_supported_for_lang("fish_audio", "ru"))
+        self.assertTrue(is_online_provider_supported_for_lang("fish_audio", "pl"))
+        self.assertFalse(is_online_provider_supported_for_lang("silero_bot", "uk"))
+        self.assertTrue(is_online_provider_supported_for_lang("silero_bot", "ru"))
+
+    def test_get_online_samples_for_provider_scans_and_filters(self) -> None:
+        import core.tts.specs as specs_mod
+        import core.tts_manager as tm_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            samples_root = Path(tmp) / "samples"
+            uk_dir = samples_root / "online" / "edge" / "uk"
+            en_dir = samples_root / "online" / "edge" / "en"
+            uk_dir.mkdir(parents=True)
+            en_dir.mkdir(parents=True)
+            (uk_dir / "uk-UA-PolinaNeural.ogg").write_bytes(_make_ogg_bytes())
+            (uk_dir / "uk-UA-OstapNeural.ogg").write_bytes(_make_ogg_bytes())
+            (en_dir / "en-US-AriaNeural.ogg").write_bytes(_make_ogg_bytes())
+
+            with patch.object(specs_mod, "SAMPLES_DIR", samples_root), patch.object(tm_mod, "SAMPLES_DIR", samples_root):
+                uk_all = get_online_samples_for_provider("edge", lang="uk", gender="both")
+                self.assertEqual([s["name"] for s in uk_all], ["Polina (Neural)", "Ostap (Neural)"])
+                uk_f = get_online_samples_for_provider("edge", lang="uk", gender="female")
+                self.assertEqual([s["name"] for s in uk_f], ["Polina (Neural)"])
+                en_all = get_online_samples_for_provider("edge", lang="en", gender="both")
+                self.assertEqual([s["name"] for s in en_all], ["Aria (Neural)"])
+
+    def test_online_voice_samples_dialog_tabs_and_playback(self) -> None:
+        from core.i18n import tr
+        from ui.dialogs import OnlineVoiceSamplesDialog
+        import core.tts.specs as specs_mod
+        import core.tts_manager as tm_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            samples_root = Path(tmp) / "samples"
+            el_uk = samples_root / "online" / "elevenlabs" / "uk"
+            el_uk.mkdir(parents=True)
+            (el_uk / "Rachel_F.ogg").write_bytes(_make_ogg_bytes())
+            (el_uk / "Adam_M.ogg").write_bytes(_make_ogg_bytes())
+
+            config._data["app_language"] = "uk"
+            config._data["voice_gender_filter"] = "both"
+
+            with (
+                patch.object(specs_mod, "SAMPLES_DIR", samples_root),
+                patch.object(tm_mod, "SAMPLES_DIR", samples_root),
+                patch.object(tts_manager, "stop_current") as mock_stop,
+            ):
+                dlg_uk = OnlineVoiceSamplesDialog(initial_provider="elevenlabs", lang="uk")
+                try:
+                    tab_keys = [dlg_uk._provider_tabs.tabData(i) for i in range(dlg_uk._provider_tabs.count())]
+                    self.assertEqual(tab_keys, ["edge", "google", "elevenlabs", "openai", "gemini_tts"])
+                    self.assertEqual(dlg_uk.current_provider(), "elevenlabs")
+                    self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
+
+                    # Switching tab stops active preview playback and updates count
+                    dlg_uk._provider_tabs.setCurrentIndex(0)
+                    self.assertEqual(dlg_uk.current_provider(), "edge")
+                    self.assertGreaterEqual(mock_stop.call_count, 1)
+                    self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=0))
+                finally:
+                    dlg_uk.close()
+                    dlg_uk.deleteLater()
+
+                dlg_ru = OnlineVoiceSamplesDialog(lang="ru")
+                try:
+                    ru_tabs = [dlg_ru._provider_tabs.tabData(i) for i in range(dlg_ru._provider_tabs.count())]
+                    self.assertIn("silero_bot", ru_tabs)
+                    self.assertIn("fish_audio", ru_tabs)
+                    self.assertIn("polly", ru_tabs)
+                    self.assertNotIn("deepgram", ru_tabs)
+                finally:
+                    dlg_ru.close()
+                    dlg_ru.deleteLater()
+
+                dlg_en = OnlineVoiceSamplesDialog(lang="en")
+                try:
+                    en_tabs = [dlg_en._provider_tabs.tabData(i) for i in range(dlg_en._provider_tabs.count())]
+                    self.assertIn("azure", en_tabs)
+                    self.assertIn("deepgram", en_tabs)
+                    self.assertIn("polly", en_tabs)
+                    self.assertNotIn("silero_bot", en_tabs)
+                finally:
+                    dlg_en.close()
+                    dlg_en.deleteLater()
+                    QApplication.processEvents()
 
 
 if __name__ == "__main__":

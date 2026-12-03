@@ -743,6 +743,98 @@ LOCAL_TTS_API_PRESETS: Tuple[Dict[str, str], ...] = (
     },
 )
 
+ONLINE_SAMPLES_SUBDIR = "online"
+
+FISH_AUDIO_SUPPORTED_LANGS: Tuple[str, ...] = (
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pl",
+    "ru",
+    "ja",
+    "zh",
+    "ko",
+    "pt",
+    "ar",
+    "it",
+    "tr",
+    "vi",
+    "nl",
+)
+
+
+def is_fish_audio_supported_for_lang(lang_code: str) -> bool:
+    """Повертає True лише для мов, які підтримує Fish Audio у нашому каталозі (без української)."""
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    if short == "ua":
+        short = "uk"
+    return short in FISH_AUDIO_SUPPORTED_LANGS
+
+
+def is_online_provider_supported_for_lang(provider: str, lang_code: str) -> bool:
+    """Централізовано визначає, чи доступний онлайн-провайдер для обраної мови озвучення."""
+    prov = str(provider or "").strip().lower()
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    if short == "ua":
+        short = "uk"
+
+    if prov == "silero_bot":
+        return short == "ru"
+    if prov == "azure":
+        return is_azure_supported_for_lang(short)
+    if prov == "deepgram":
+        return is_deepgram_supported_for_lang(short)
+    if prov == "polly":
+        return is_polly_supported_for_lang(short)
+    if prov == "fish_audio":
+        return is_fish_audio_supported_for_lang(short)
+    if prov in ("edge", "google", "elevenlabs", "openai", "gemini_tts", "local_tts_api"):
+        return True
+    return False
+
+
+def get_supported_online_providers_for_lang(lang_code: str, include_local_server: bool = False) -> List[str]:
+    """Повертає впорядкований список онлайн-провайдерів, доступних для обраної мови."""
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    if short == "ua":
+        short = "uk"
+    if short == "ru":
+        order = [
+            "edge",
+            "silero_bot",
+            "fish_audio",
+            "elevenlabs",
+            "openai",
+            "gemini_tts",
+            "google",
+            "azure",
+            "deepgram",
+            "polly",
+        ]
+    else:
+        order = [
+            "edge",
+            "google",
+            "elevenlabs",
+            "openai",
+            "gemini_tts",
+            "fish_audio",
+            "azure",
+            "deepgram",
+            "polly",
+        ]
+    if include_local_server:
+        order.append("local_tts_api")
+    return [
+        p
+        for p in order
+        if p in ONLINE_PROVIDERS and is_online_provider_supported_for_lang(p, short)
+    ]
+
 
 FISH_AUDIO_API_MODELS = ["s2.1-pro-free", "drama-3", "s2.1-pro", "s2-pro", "s1"]
 
@@ -1630,6 +1722,119 @@ def get_clone_demo_samples(
             "gender": v_gender,
             "lang": sample_lang,
             "is_custom": "",
+        })
+
+    result.sort(
+        key=lambda item: (
+            0 if item.get("gender") == "female" else (1 if item.get("gender") == "male" else 2),
+            str(item.get("name", "")).lower(),
+        )
+    )
+    return result
+
+
+def get_online_samples_for_provider(
+    provider: str,
+    lang: Optional[str] = None,
+    gender: Optional[str] = None,
+) -> List[Dict[str, str]]:
+    """
+    Повертає список прикладів озвучення для онлайн-провайдера з
+    ``data/samples/online/<provider>/<lang>/*.{wav,ogg,flac,mp3}``
+    (та ``data/samples/online/<provider>/`` з префіксом мови у назві).
+    """
+    prov = str(provider or "").strip().lower()
+    if not prov:
+        return []
+    target_lang = str(
+        lang if lang is not None else ((tm_ns() or sys.modules[__name__]).config.get("app_language", "uk") or "uk")
+    ).strip().lower()
+    if target_lang == "ua":
+        target_lang = "uk"
+    gender_filter = str(
+        gender if gender is not None else ((tm_ns() or sys.modules[__name__]).config.get("voice_gender_filter", "both") or "both")
+    ).strip().lower()
+
+    known_prefixes = {
+        "ua": "uk",
+        "uk": "uk",
+        "ru": "ru",
+        "en": "en",
+        "pl": "pl",
+        "de": "de",
+        "fr": "fr",
+        "es": "es",
+    }
+
+    voice_meta_map: Dict[str, Dict[str, Any]] = {}
+    for v in ONLINE_PROVIDERS.get(prov, {}).get("voices", []):
+        vid = str(v.get("id", "")).strip()
+        if vid:
+            voice_meta_map[vid.lower()] = v
+
+    exts = ("*.wav", "*.ogg", "*.flac", "*.mp3")
+    candidates: List[Tuple[Path, str]] = []
+    for base_root in ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR, (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"):
+        sub_dir = base_root / ONLINE_SAMPLES_SUBDIR / prov
+        if not sub_dir.exists():
+            continue
+        for child_dir in sorted((p for p in sub_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+            dir_lang = known_prefixes.get(child_dir.name.strip().lower(), "")
+            for ext in exts:
+                for p in sorted(child_dir.rglob(ext)):
+                    candidates.append((p, dir_lang))
+        for ext in exts:
+            for p in sorted(sub_dir.glob(ext)):
+                candidates.append((p, ""))
+
+    result: List[Dict[str, str]] = []
+    seen_paths = set()
+    for wav_path, folder_lang in candidates:
+        try:
+            norm = str(wav_path.resolve()).lower()
+        except OSError:
+            norm = str(wav_path).lower()
+        if norm in seen_paths or not wav_path.exists():
+            continue
+        seen_paths.add(norm)
+
+        raw_stem = wav_path.stem
+        if raw_stem.lower().startswith(f"{prov}_"):
+            raw_stem = raw_stem[len(prov) + 1 :]
+
+        sample_lang = folder_lang
+        clean_stem = raw_stem
+        if "_" in raw_stem:
+            prefix, rest = raw_stem.split("_", 1)
+            mapped_prefix = known_prefixes.get(prefix.lower(), "")
+            if mapped_prefix:
+                if not sample_lang:
+                    sample_lang = mapped_prefix
+                    clean_stem = rest
+                elif not folder_lang:
+                    clean_stem = rest
+
+        if sample_lang and target_lang not in ("", "all", "multi") and sample_lang != target_lang:
+            continue
+
+        meta = voice_meta_map.get(raw_stem.lower()) or voice_meta_map.get(clean_stem.lower()) or {}
+        v_gender = str(meta.get("gender") or "").strip().lower()
+        if not v_gender:
+            v_gender = _infer_sample_gender(wav_path, raw_stem)
+        if gender_filter in ("female", "male") and v_gender in ("female", "male") and v_gender != gender_filter:
+            continue
+
+        display_name = str(meta.get("name") or "").strip()
+        if not display_name:
+            base_label = clean_stem.replace("_", " ").strip() or wav_path.name
+            display_name = base_label.title() if base_label.islower() else base_label
+
+        result.append({
+            "name": display_name,
+            "file_name": wav_path.name,
+            "path": str(wav_path),
+            "gender": v_gender,
+            "lang": sample_lang,
         })
 
     result.sort(

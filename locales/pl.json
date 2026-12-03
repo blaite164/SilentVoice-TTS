@@ -1658,5 +1658,10 @@
   "local_tts.status.cached": "🟢 Zapisano {count} głosów (kliknij «🔄 Połącz», aby odświeżyć)",
   "local_tts.status.offline": "🔴 {err}",
   "local_tts.err.unreachable": "Nie udało się połączyć z lokalnym serwerem TTS ({url}). Upewnij się, że serwer jest uruchomiony.",
-  "local_tts.err.auth_required": "Serwer zwrócił błąd dostępu ({code}). Zaznacz «Serwer wymaga klucza dostępu» i wpisz klucz."
+  "local_tts.err.auth_required": "Serwer zwrócił błąd dostępu ({code}). Zaznacz «Serwer wymaga klucza dostępu» i wpisz klucz.",
+  "online.samples.btn_tip": "Odsłuchaj próbki głosów dostępnych usług TTS online dla wybranego języka",
+  "online.samples.title": "Odsłuchaj głosy online",
+  "online.samples.header": "🎧 Próbki głosów online ({lang})",
+  "online.samples.count": "Próbki: {count}",
+  "online.samples.empty_for_provider": "Brak jeszcze próbek głosu dla {provider} ({lang}).\nPojawią się po dodaniu plików audio do data/samples/online/{provider_id}/{lang}/."
 }

@@ -1658,5 +1658,10 @@
   "local_tts.status.cached": "🟢 {count} voix enregistrées (cliquez sur « 🔄 Connecter » pour actualiser)",
   "local_tts.status.offline": "🔴 {err}",
   "local_tts.err.unreachable": "Impossible de joindre le serveur TTS local ({url}). Vérifiez qu'il est bien démarré.",
-  "local_tts.err.auth_required": "Le serveur a renvoyé une erreur d'accès ({code}). Cochez « Le serveur demande une clé d'accès » et saisissez la clé."
+  "local_tts.err.auth_required": "Le serveur a renvoyé une erreur d'accès ({code}). Cochez « Le serveur demande une clé d'accès » et saisissez la clé.",
+  "online.samples.btn_tip": "Écouter des extraits vocaux des services TTS en ligne disponibles pour la langue sélectionnée",
+  "online.samples.title": "Écouter les voix en ligne",
+  "online.samples.header": "🎧 Extraits de voix en ligne ({lang})",
+  "online.samples.count": "Extraits : {count}",
+  "online.samples.empty_for_provider": "Il n'y a pas encore d'extraits vocaux pour {provider} ({lang}).\nIls apparaîtront après l'ajout de fichiers audio dans data/samples/online/{provider_id}/{lang}/."
 }

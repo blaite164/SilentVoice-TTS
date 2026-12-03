@@ -2096,9 +2096,14 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 dummy._populate_online_add_combo()
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
                 self.assertEqual(by_key["google"], "Google Cloud TTS API (бесплатно)")
-                self.assertEqual(by_key["fish_audio"], "Fish Audio API (бесплатно) (клонирование)")
+                self.assertNotIn("fish_audio", by_key)
                 self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (клонирование)")
                 self.assertEqual(by_key["openai"], "OpenAI TTS API (только платно)")
+
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k == "online_items" else d)):
+                dummy._populate_online_add_combo()
+                by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
+                self.assertEqual(by_key["fish_audio"], "Fish Audio API (бесплатно) (клонирование)")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "ru" if k == "app_language" else ([] if k == "online_items" else d)):
                 dummy._populate_online_add_combo()
@@ -2112,8 +2117,13 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "uk" if k == "app_language" else ([] if k == "online_items" else d)):
                 dummy._populate_online_add_combo()
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
-                self.assertEqual(by_key["fish_audio"], "Fish Audio API (безкоштовно) (клонування)")
+                self.assertNotIn("fish_audio", by_key)
                 self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (клонування)")
+
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k == "online_items" else d)):
+                dummy._populate_online_add_combo()
+                by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
+                self.assertEqual(by_key["fish_audio"], "Fish Audio API (безкоштовно) (клонування)")
         finally:
             set_ui_language(prev_ui_lang)
             dummy.online_add_combo.deleteLater()

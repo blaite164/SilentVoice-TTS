@@ -113,9 +113,12 @@ from core.omnivoice_tts import CLONE_GUIDE_SAMPLE_TEXTS
 from core.tts_manager import (
     FFMPEG_ENGINE_ID,
     get_clone_demo_samples,
+    get_online_samples_for_provider,
     get_samples_for_engine,
+    get_supported_online_providers_for_lang,
     is_ffmpeg_installed,
     is_network_or_download_error,
+    is_online_provider_supported_for_lang,
     remove_custom_clone_sample,
     translate_error_message,
     tts_manager,
@@ -158,6 +161,7 @@ from .common import (
 )
 from .voice_samples import (
     VoiceSamplesDialog,
+    OnlineVoiceSamplesDialog,
     VoiceCloneGuideDialog,
     OmniVoiceSettingsDialog,
 )
@@ -233,6 +237,7 @@ __all__ = [
     "DialogComboBox",
     "ElidedLabel",
     "VoiceSamplesDialog",
+    "OnlineVoiceSamplesDialog",
     "VoiceCloneGuideDialog",
     "OmniVoiceSettingsDialog",
     "LocalModelsDialog",

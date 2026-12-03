@@ -1658,5 +1658,10 @@
   "local_tts.status.cached": "🟢 Saved {count} voices (click “🔄 Connect” to refresh)",
   "local_tts.status.offline": "🔴 {err}",
   "local_tts.err.unreachable": "Could not connect to the local TTS server ({url}). Make sure the server is running.",
-  "local_tts.err.auth_required": "Server returned an authorization error ({code}). Enable “Server requires an access key” and enter your key."
+  "local_tts.err.auth_required": "Server returned an authorization error ({code}). Enable “Server requires an access key” and enter your key.",
+  "online.samples.btn_tip": "Listen to voice samples of available online TTS providers for the selected language",
+  "online.samples.title": "Listen to online voices",
+  "online.samples.header": "🎧 Online voice samples ({lang})",
+  "online.samples.count": "Samples: {count}",
+  "online.samples.empty_for_provider": "There are no voice samples for {provider} ({lang}) yet.\nThey will appear once audio files are added to data/samples/online/{provider_id}/{lang}/."
 }

@@ -104,10 +104,12 @@ from core.tts.specs import (
     FFMPEG_ENGINE_ID,
     FFMPEG_EXE,
     FISH_AUDIO_API_MODELS,
+    FISH_AUDIO_SUPPORTED_LANGS,
     GOOGLE_FREE_SAFE_LIMITS,
     GOOGLE_USAGE_FILE,
     LOCAL_TTS_API_PRESETS,
     ONLINE_PROVIDERS,
+    ONLINE_SAMPLES_SUBDIR,
     POLLY_ENGINES,
     POLLY_REGIONS,
     POLLY_SUPPORTED_LANGS,
@@ -130,11 +132,15 @@ from core.tts.specs import (
     compute_speech_char_delays,
     format_exception_message,
     get_clone_demo_samples,
+    get_online_samples_for_provider,
     get_samples_for_engine,
+    get_supported_online_providers_for_lang,
     is_azure_supported_for_lang,
     is_deepgram_supported_for_lang,
     is_ffmpeg_installed,
+    is_fish_audio_supported_for_lang,
     is_network_or_download_error,
+    is_online_provider_supported_for_lang,
     is_polly_supported_for_lang,
     load_google_month_usage_map,
     record_google_usage,
@@ -1083,15 +1089,9 @@ class TTSEngineManager(
             if provider == "edge" and not bool(item.get("installed", False)):
                 continue
             prov_spec = ONLINE_PROVIDERS[provider]
-            if provider == "azure" and not is_azure_supported_for_lang(cur_lang):
-                continue
-            if provider == "deepgram" and not is_deepgram_supported_for_lang(cur_lang):
-                continue
-            if provider == "polly" and not is_polly_supported_for_lang(cur_lang):
+            if not is_online_provider_supported_for_lang(provider, cur_lang):
                 continue
             if provider == "silero_bot":
-                if cur_lang != "ru":
-                    continue
                 from core.telegram_silero import SESSION_FILE, is_telethon_installed, telegram_silero
                 tg_st = telegram_silero.get_cached_status()
                 if not is_telethon_installed() or not (tg_st["connected"] or SESSION_FILE.exists()):

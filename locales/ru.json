@@ -1658,5 +1658,10 @@
   "local_tts.status.cached": "🟢 Сохранено {count} голосов (нажмите «🔄 Подключить» для обновления)",
   "local_tts.status.offline": "🔴 {err}",
   "local_tts.err.unreachable": "Не удалось подключиться к локальному TTS-серверу ({url}). Убедитесь, что сервер запущен.",
-  "local_tts.err.auth_required": "Сервер вернул ошибку доступа ({code}). Включите «Сервер запрашивает ключ доступа» и введите ключ."
+  "local_tts.err.auth_required": "Сервер вернул ошибку доступа ({code}). Включите «Сервер запрашивает ключ доступа» и введите ключ.",
+  "online.samples.btn_tip": "Прослушать примеры голосов доступных онлайн TTS для выбранного языка",
+  "online.samples.title": "Прослушать онлайн-голоса",
+  "online.samples.header": "🎧 Примеры онлайн-голосов ({lang})",
+  "online.samples.count": "Примеров: {count}",
+  "online.samples.empty_for_provider": "Примеров озвучки для {provider} ({lang}) пока нет.\nОни появятся после добавления аудиофайлов в data/samples/online/{provider_id}/{lang}/."
 }
