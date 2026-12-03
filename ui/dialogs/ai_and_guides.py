@@ -372,6 +372,23 @@ class ApiGuideDialog(QDialog):
                 tr("dlg_020", "Відкрити Google AI Studio"),
                 "https://aistudio.google.com/app/apikey",
             ),
+            "azure": (
+                tr("azure.guide.title", "☁️ Як отримати API ключ та регіон Microsoft Azure TTS"),
+                tr(
+                    "azure.guide.html",
+                    "<b>1. Створення сервісу Speech в Azure Portal:</b>\n"
+                    "• Увійдіть у <b>portal.azure.com</b> (акаунт Microsoft; для активації безкоштовного тарифу зазвичай потрібна банківська картка без списання).\n"
+                    "• Натисніть кнопку нижче або знайдіть <b>Speech service</b> (Служби мовлення) → <b>Create</b>.\n"
+                    "• Оберіть регіон (<b>Region</b>, наприклад <code>eastus</code> або <code>westeurope</code>) та тариф <b>Free F0</b> (до <b>500 000 символів/міс</b> безкоштовно).\n\n"
+                    "<b>2. Де взяти ключ і регіон:</b>\n"
+                    "• Після створення відкрийте ресурс → зліва <b>Keys and Endpoint</b>.\n"
+                    "• Скопіюйте <b>KEY 1</b> в поле <b>API ключ</b> та виберіть точний <b>Location/Region</b> в списку <b>Регіон</b> у SilentVoice.\n\n"
+                    "<b>3. Емоційні стилі (⚙️ Налаштування):</b>\n"
+                    "• Стилі озвучення (радість, сум, шепіт, злість тощо) підтримуються Azure лише для окремих мов (зокрема <b>EN, DE, FR, ES</b>, та для голосів із позначкою ✨).",
+                ),
+                tr("azure.guide.btn", "Відкрити Azure Speech Portal"),
+                "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices",
+            ),
             "silero_bot": (
                 tr("tg.guide.title", "🤖 Як підключити @silero_voice_bot через Telegram"),
                 tr(

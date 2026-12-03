@@ -34,6 +34,8 @@ CATEGORY_KEYS: Dict[str, tuple[str, ...]] = {
     "voices": (
         "active_engine", "active_voice", "fallback_engine", "fallback_voice",
         "speech_speed", "split_sentences_enabled", "normalize_numbers_enabled",
+        "word_replacements_enabled", "word_replacements",
+        "voice_presets", "active_voice_preset_id",
         "engine_dsp_settings",
         "omnivoice_quant", "omnivoice_steps", "omnivoice_mode",
         "omnivoice_denoise",

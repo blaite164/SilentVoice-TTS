@@ -466,7 +466,91 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": "__bot_current__", "name": "Поточний голос бота (/speaker)", "gender": None, "lang": "multi"},
         ],
     },
+    "azure": {
+        "provider": "azure",
+        "title": "Microsoft Azure TTS API",
+        "subtitle": "SSML Styles & Roles",
+        "voices": [
+            {"id": "en-US-JennyNeural", "name": "Jenny (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["assistant", "chat", "customerservice", "newscast", "angry", "cheerful", "sad", "excited", "friendly", "terrified", "shouting", "unfriendly", "whispering", "hopeful"], "roles": []},
+            {"id": "en-US-AriaNeural", "name": "Aria (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["chat", "customerservice", "narration-professional", "newscast-casual", "newscast-formal", "cheerful", "empathetic", "angry", "sad", "excited", "friendly", "terrified", "shouting", "unfriendly", "whispering", "hopeful"], "roles": []},
+            {"id": "en-US-GuyNeural", "name": "Guy (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["newscast", "angry", "cheerful", "sad", "excited", "friendly", "terrified", "shouting", "unfriendly", "whispering", "hopeful"], "roles": []},
+            {"id": "en-US-DavisNeural", "name": "Davis (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["chat", "angry", "cheerful", "excited", "friendly", "hopeful", "sad", "shouting", "terrified", "unfriendly", "whispering"], "roles": []},
+            {"id": "en-US-JaneNeural", "name": "Jane (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["angry", "cheerful", "excited", "friendly", "hopeful", "sad", "shouting", "terrified", "unfriendly", "whispering"], "roles": []},
+            {"id": "en-US-JasonNeural", "name": "Jason (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["angry", "cheerful", "excited", "friendly", "hopeful", "sad", "shouting", "terrified", "unfriendly", "whispering"], "roles": []},
+            {"id": "en-US-SaraNeural", "name": "Sara (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["angry", "cheerful", "excited", "friendly", "hopeful", "sad", "shouting", "terrified", "unfriendly", "whispering"], "roles": []},
+            {"id": "en-US-TonyNeural", "name": "Tony (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["angry", "cheerful", "excited", "friendly", "hopeful", "sad", "shouting", "terrified", "unfriendly", "whispering"], "roles": []},
+            {"id": "en-US-NancyNeural", "name": "Nancy (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["angry", "cheerful", "excited", "friendly", "hopeful", "sad", "shouting", "terrified", "unfriendly", "whispering"], "roles": []},
+            {"id": "en-US-AvaNeural", "name": "Ava (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["angry", "fearful", "sad"], "roles": []},
+            {"id": "en-US-AndrewMultilingualNeural", "name": "Andrew Multilingual (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["empathetic", "relieved"], "roles": []},
+            {"id": "en-US-DavisMultilingualNeural", "name": "Davis Multilingual (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["empathetic", "funny", "relieved"], "roles": []},
+            {"id": "en-US-DerekMultilingualNeural", "name": "Derek Multilingual (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["empathetic", "excited", "relieved", "shy"], "roles": []},
+            {"id": "en-US-NancyMultilingualNeural", "name": "Nancy Multilingual (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["excited", "friendly", "funny", "relieved", "shy"], "roles": []},
+            {"id": "en-US-PhoebeMultilingualNeural", "name": "Phoebe Multilingual (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["empathetic", "sad", "serious"], "roles": []},
+            {"id": "en-US-SerenaMultilingualNeural", "name": "Serena Multilingual (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["empathetic", "excited", "friendly", "shy", "serious", "relieved", "sad"], "roles": []},
+            {"id": "en-US-KaiNeural", "name": "Kai (en-US) ✨", "gender": "male", "lang": "en", "lang_code": "en-US", "styles": ["conversation"], "roles": []},
+            {"id": "en-US-LunaNeural", "name": "Luna (en-US) ✨", "gender": "female", "lang": "en", "lang_code": "en-US", "styles": ["conversation"], "roles": []},
+            {"id": "en-GB-SoniaNeural", "name": "Sonia (en-GB) ✨", "gender": "female", "lang": "en", "lang_code": "en-GB", "styles": ["cheerful", "sad"], "roles": []},
+            {"id": "en-GB-RyanNeural", "name": "Ryan (en-GB) ✨", "gender": "male", "lang": "en", "lang_code": "en-GB", "styles": ["cheerful", "chat", "whispering", "sad"], "roles": []},
+            {"id": "en-IN-NeerjaNeural", "name": "Neerja (en-IN) ✨", "gender": "female", "lang": "en", "lang_code": "en-IN", "styles": ["newscast", "cheerful", "empathetic"], "roles": []},
+            {"id": "de-DE-ConradNeural", "name": "Conrad (de-DE) ✨", "gender": "male", "lang": "de", "lang_code": "de-DE", "styles": ["cheerful", "sad"], "roles": []},
+            {"id": "es-MX-JorgeNeural", "name": "Jorge (es-MX) ✨", "gender": "male", "lang": "es", "lang_code": "es-MX", "styles": ["cheerful", "chat", "whispering", "sad", "excited"], "roles": []},
+            {"id": "es-MX-DaliaNeural", "name": "Dalia (es-MX) ✨", "gender": "female", "lang": "es", "lang_code": "es-MX", "styles": ["cheerful", "sad", "whispering"], "roles": []},
+            {"id": "es-ES-AlvaroNeural", "name": "Álvaro (es-ES) ✨", "gender": "male", "lang": "es", "lang_code": "es-ES", "styles": ["cheerful", "sad"], "roles": []},
+            {"id": "fr-FR-DeniseNeural", "name": "Denise (fr-FR) ✨", "gender": "female", "lang": "fr", "lang_code": "fr-FR", "styles": ["cheerful", "sad", "whispering", "excited"], "roles": []},
+            {"id": "fr-FR-HenriNeural", "name": "Henri (fr-FR) ✨", "gender": "male", "lang": "fr", "lang_code": "fr-FR", "styles": ["cheerful", "sad", "whispering", "excited"], "roles": []},
+            {"id": "it-IT-IsabellaNeural", "name": "Isabella (it-IT) ✨", "gender": "female", "lang": "it", "lang_code": "it-IT", "styles": ["cheerful", "chat", "whispering", "sad", "excited"], "roles": []},
+            {"id": "it-IT-DiegoNeural", "name": "Diego (it-IT) ✨", "gender": "male", "lang": "it", "lang_code": "it-IT", "styles": ["cheerful", "sad", "excited"], "roles": []},
+            {"id": "pt-PT-RaquelNeural", "name": "Raquel (pt-PT) ✨", "gender": "female", "lang": "pt", "lang_code": "pt-PT", "styles": ["sad", "whispering"], "roles": []},
+            {"id": "pt-BR-FranciscaNeural", "name": "Francisca (pt-BR) ✨", "gender": "female", "lang": "pt", "lang_code": "pt-BR", "styles": ["calm"], "roles": []},
+            {"id": "ja-JP-NanamiNeural", "name": "七海 (ja-JP) ✨", "gender": "female", "lang": "ja", "lang_code": "ja-JP", "styles": ["chat", "customerservice", "cheerful"], "roles": []},
+            {"id": "ko-KR-InJoonNeural", "name": "인준 (ko-KR) ✨", "gender": "male", "lang": "ko", "lang_code": "ko-KR", "styles": ["sad"], "roles": []},
+            {"id": "hi-IN-SwaraNeural", "name": "स्वरा (hi-IN) ✨", "gender": "female", "lang": "hi", "lang_code": "hi-IN", "styles": ["newscast", "cheerful", "empathetic"], "roles": []},
+            {"id": "zh-CN-XiaoxiaoNeural", "name": "晓晓 (zh-CN) ✨", "gender": "female", "lang": "zh", "lang_code": "zh-CN", "styles": ["assistant", "chat", "customerservice", "newscast", "affectionate", "angry", "calm", "cheerful", "disgruntled", "fearful", "gentle", "lyrical", "sad", "serious", "poetry-reading", "friendly", "chat-casual", "whispering", "sorry", "excited"], "roles": []},
+            {"id": "zh-CN-YunxiNeural", "name": "云希 (zh-CN) ✨", "gender": "male", "lang": "zh", "lang_code": "zh-CN", "styles": ["narration-relaxed", "embarrassed", "fearful", "cheerful", "disgruntled", "serious", "angry", "sad", "depressed", "chat", "assistant", "newscast"], "roles": ["Narrator", "YoungAdultMale", "Boy"]},
+            {"id": "zh-CN-XiaomoNeural", "name": "晓墨 (zh-CN) ✨", "gender": "female", "lang": "zh", "lang_code": "zh-CN", "styles": ["embarrassed", "calm", "fearful", "cheerful", "disgruntled", "serious", "angry", "sad", "depressed", "affectionate", "gentle", "envious"], "roles": ["YoungAdultFemale", "YoungAdultMale", "OlderAdultFemale", "OlderAdultMale", "SeniorFemale", "SeniorMale", "Girl", "Boy"]},
+            {"id": "zh-CN-YunyeNeural", "name": "云野 (zh-CN) ✨", "gender": "male", "lang": "zh", "lang_code": "zh-CN", "styles": ["embarrassed", "calm", "fearful", "cheerful", "disgruntled", "serious", "angry", "sad"], "roles": ["YoungAdultFemale", "YoungAdultMale", "OlderAdultFemale", "OlderAdultMale", "SeniorFemale", "SeniorMale", "Girl", "Boy"]},
+            {"id": "zh-CN-YunzeNeural", "name": "云泽 (zh-CN) ✨", "gender": "male", "lang": "zh", "lang_code": "zh-CN", "styles": ["calm", "fearful", "cheerful", "disgruntled", "serious", "angry", "sad", "depressed", "documentary-narration"], "roles": ["OlderAdultMale", "SeniorMale"]},
+        ],
+    },
 }
+
+
+# Мови Azure Neural Speech, які офіційно підтримують емоційні стилі (<mstts:express-as style="...">) та/або ролі.
+# Українська (uk), російська (ru, у класичних голосах) та польська (pl) вбудованих стилів не мають.
+AZURE_STYLED_LANGS: Tuple[str, ...] = ("en", "de", "es", "fr", "it", "pt", "ja", "ko", "hi", "zh")
+
+AZURE_REGIONS: Tuple[str, ...] = (
+    "eastus",
+    "eastus2",
+    "westus",
+    "westus2",
+    "westus3",
+    "centralus",
+    "westeurope",
+    "northeurope",
+    "francecentral",
+    "germanywestcentral",
+    "uksouth",
+    "swedencentral",
+    "switzerlandnorth",
+    "polandcentral",
+    "canadacentral",
+    "brazilsouth",
+    "eastasia",
+    "southeastasia",
+    "japaneast",
+    "japanwest",
+    "koreacentral",
+    "australiaeast",
+    "centralindia",
+)
+
+
+def is_azure_supported_for_lang(lang_code: str) -> bool:
+    """Повертає True лише для мов, у яких Azure TTS підтримує додаткові стилі озвучення."""
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    return short in AZURE_STYLED_LANGS
 
 
 FISH_AUDIO_API_MODELS = ["s2.1-pro-free", "drama-3", "s2.1-pro", "s2-pro", "s1"]
@@ -1371,19 +1455,66 @@ def _has_whisper_marker(text: str) -> bool:
     return "[whisper]" in low or "🤫" in low
 
 
-def split_into_sentences_punct(text: str, min_len: int = 25) -> List[str]:
+def _is_inside_square_tag(text: str, pos: int) -> bool:
+    """Повертає True, якщо індекс ``pos`` міститься всередині квадратних дужок ``[...]``."""
+    last_open = text.rfind("[", 0, pos)
+    if last_open == -1:
+        return False
+    last_close = text.rfind("]", 0, pos)
+    return last_open > last_close
+
+
+def _split_long_segment(segment: str, max_len: int) -> List[str]:
+    """Розбиває занадто довгий фрагмент без крапок по крапці з комою, комі або пробілах."""
+    rem = segment.strip()
+    if max_len <= 0 or len(rem) <= max_len:
+        return [rem] if rem else []
+
+    out: List[str] = []
+    min_cut = max(40, max_len // 3)
+    while len(rem) > max_len:
+        cut_at = -1
+        for sep in ("; ", ": ", ", ", " — ", " - ", " "):
+            search_end = max_len + (1 if sep == " " else len(sep))
+            pos = rem.rfind(sep, min_cut, min(len(rem), search_end))
+            while pos != -1 and _is_inside_square_tag(rem, pos):
+                pos = rem.rfind(sep, min_cut, pos)
+            if pos != -1:
+                cut_at = pos if sep == " " else pos + len(sep.rstrip())
+                break
+        if cut_at <= 0:
+            # Спробуємо пробіл одразу після max_len, щоб не різати слово
+            nxt = rem.find(" ", max_len)
+            while nxt != -1 and _is_inside_square_tag(rem, nxt):
+                nxt = rem.find(" ", nxt + 1)
+            if 0 < nxt <= max_len + 80:
+                cut_at = nxt
+            else:
+                cut_at = max_len
+                while cut_at > 1 and _is_inside_square_tag(rem, cut_at):
+                    cut_at -= 1
+        head = rem[:cut_at].strip()
+        if head:
+            out.append(head)
+        rem = rem[cut_at:].strip()
+    if rem:
+        out.append(rem)
+    return out
+
+
+def split_into_sentences_punct(text: str, min_len: int = 25, max_len: int = 380) -> List[str]:
     """
-    Розумно розбиває текст на речення лише за кінцевими знаками пунктуації (., !, ?),
-    без розривів по комах, об'єднуючи занадто короткі (< min_len) перші або останні речення.
-    Якщо речення містить маркер шепоту (`[whisper]` / `🤫`), воно завжди відокремлюється від сусідніх,
-    навіть якщо після крапки/питання дуже короткий фрагмент.
+    Розумно розбиває текст на речення за кінцевими знаками пунктуації (., !, ?),
+    не розриваючи короткі фрази по комах, об'єднуючи занадто короткі (< min_len) речення,
+    та безпечно ділить надто довгі фрагменти без крапок (> max_len) по паузах/пробілах.
+    Якщо речення містить маркер шепоту (`[whisper]` / `🤫`), воно завжди відокремлюється від сусідніх.
     """
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
     if not clean:
         return []
     raw = [p.strip() for p in re.split(r"(?<=[.!?])\s+", clean) if p and p.strip()]
     if not raw:
-        return [clean]
+        raw = [clean]
 
     merged: List[str] = []
     buf = ""
@@ -1405,4 +1536,13 @@ def split_into_sentences_punct(text: str, min_len: int = 25) -> List[str]:
             merged[-1] += " " + buf
         else:
             merged.append(buf)
-    return merged
+
+    if max_len <= 0:
+        return merged
+    final_chunks: List[str] = []
+    for chunk in merged:
+        if len(chunk) > max_len:
+            final_chunks.extend(_split_long_segment(chunk, max_len))
+        else:
+            final_chunks.append(chunk)
+    return final_chunks

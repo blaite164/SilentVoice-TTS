@@ -26,6 +26,7 @@ import traceback
 import types
 import urllib.parse
 import urllib.request
+from xml.sax.saxutils import escape as _xml_escape
 import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -53,22 +54,34 @@ from core.text_normalizer import (
 from core.tts._compat import tm_ns
 from core.tts.dsp import _fx_speed_and_pitch_array
 from core.tts.specs import (
+    AZURE_REGIONS,
     FISH_AUDIO_API_MODELS,
     ONLINE_PROVIDERS,
     check_google_quota,
     classify_google_voice_model,
+    is_azure_supported_for_lang,
     record_google_usage,
 )
 
 
 class OnlineTTSEnginesMixin:
-    def _synth_online_item(self, engine_id: str, voice_id: str, text: str, speed: float) -> Tuple[np.ndarray, int]:
+    def _synth_online_item(
+        self,
+        engine_id: str,
+        voice_id: str,
+        text: str,
+        speed: float,
+        item_override: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[np.ndarray, int]:
         tag = engine_id.split(":", 1)[1] if ":" in engine_id else "edge"
         if tag == "edge":
             return self._synth_edge_tts(format_stress_marks(text, "strip"), voice_id, speed)
 
-        online_items: List[Dict[str, Any]] = (tm_ns() or sys.modules[__name__]).config.get("online_items", [])
-        item = next((x for x in online_items if str(x.get("id")) == tag), None)
+        if isinstance(item_override, dict) and str(item_override.get("id", "")) == tag:
+            item: Optional[Dict[str, Any]] = item_override
+        else:
+            online_items: List[Dict[str, Any]] = (tm_ns() or sys.modules[__name__]).config.get("online_items", [])
+            item = next((x for x in online_items if str(x.get("id")) == tag), None)
         if not item:
             raise RuntimeError(tr("tts.err.online_removed", "Вибраний онлайн-сервіс було видалено зі списку."))
 
@@ -93,6 +106,8 @@ class OnlineTTSEnginesMixin:
             return self._synth_fish_audio(clean_text, voice_id, api_key, speed, item)
         if provider == "gemini_tts":
             return self._synth_gemini_tts(clean_text, voice_id, api_key, item)
+        if provider == "azure":
+            return self._synth_azure(clean_text, voice_id, api_key, speed, item)
         raise RuntimeError(tr("tts.err.unknown_online_provider", "Невідомий онлайн-провайдер: {provider}", provider=provider))
 
 
@@ -417,6 +432,192 @@ class OnlineTTSEnginesMixin:
         sr = int(m_rate.group(1)) if m_rate else 24000
         pcm = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
         return pcm, sr
+
+
+    @staticmethod
+    def _build_azure_ssml(
+        text: str,
+        voice_name: str,
+        speed: float = 1.0,
+        *,
+        style: str = "",
+        style_degree: float = 1.0,
+        role: str = "",
+        pitch_pct: int = 0,
+    ) -> str:
+        """Формує SSML-документ для Azure Cognitive Services TTS з підтримкою стилів, інтенсивності та ролей."""
+        v_clean = str(voice_name or "en-US-JennyNeural").strip()
+        parts = v_clean.split("-")
+        locale = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 else "en-US"
+        esc_attr = lambda val: _xml_escape(str(val or ""), {'"': "&quot;"})
+
+        style_val = str(style or "").strip()
+        if style_val.lower() in ("", "normal", "default"):
+            style_val = ""
+        role_val = str(role or "").strip()
+        if role_val.lower() in ("", "default"):
+            role_val = ""
+
+        try:
+            deg_val = max(0.01, min(2.0, float(style_degree)))
+        except (TypeError, ValueError):
+            deg_val = 1.0
+        try:
+            pitch_val = max(-50, min(50, int(pitch_pct)))
+        except (TypeError, ValueError):
+            pitch_val = 0
+
+        rate_pct = max(-50, min(100, int(round((float(speed) - 1.0) * 100))))
+        use_express = bool(style_val or role_val)
+        use_prosody = (rate_pct != 0) or (pitch_val != 0)
+
+        inner = _xml_escape(str(text or ""))
+        if use_prosody:
+            pros_attrs: List[str] = []
+            if rate_pct != 0:
+                pros_attrs.append(f'rate="{rate_pct:+d}%"')
+            if pitch_val != 0:
+                pros_attrs.append(f'pitch="{pitch_val:+d}%"')
+            inner = f"<prosody {' '.join(pros_attrs)}>{inner}</prosody>"
+
+        if use_express:
+            exp_attrs: List[str] = []
+            if style_val:
+                exp_attrs.append(f'style="{esc_attr(style_val)}"')
+                if abs(deg_val - 1.0) >= 0.01:
+                    exp_attrs.append(f'styledegree="{deg_val:.2f}"')
+            if role_val:
+                exp_attrs.append(f'role="{esc_attr(role_val)}"')
+            inner = f"<mstts:express-as {' '.join(exp_attrs)}>{inner}</mstts:express-as>"
+
+        ns_mstts = ' xmlns:mstts="https://www.w3.org/2001/mstts"' if use_express else ""
+        return (
+            f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis"{ns_mstts} '
+            f'xml:lang="{esc_attr(locale)}">'
+            f'<voice name="{esc_attr(v_clean)}">{inner}</voice>'
+            f"</speak>"
+        )
+
+
+    def _synth_azure(
+        self,
+        text: str,
+        voice_name: str,
+        api_key: str,
+        speed: float,
+        item: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[np.ndarray, int]:
+        clean_key = str(api_key or "").strip().strip("\"'")
+        if not clean_key:
+            raise RuntimeError(
+                tr("tts.err.enter_key_online", "Введіть API ключ у блоці {provider} (вкладка «Онлайн-голоси»).", provider="Microsoft Azure TTS API")
+            )
+        if not voice_name:
+            voice_name = ONLINE_PROVIDERS["azure"]["voices"][0]["id"]
+
+        cfg_item = item or {}
+        raw_region = str(cfg_item.get("region", "eastus") or "eastus").strip().lower()
+        region = re.sub(r"[^a-z0-9-]", "", raw_region) or "eastus"
+
+        ssml = self._build_azure_ssml(
+            text=text,
+            voice_name=voice_name,
+            speed=speed,
+            style=str(cfg_item.get("style", "") or ""),
+            style_degree=float(cfg_item.get("style_degree", 1.0) or 1.0),
+            role=str(cfg_item.get("role", "") or ""),
+            pitch_pct=int(cfg_item.get("pitch_pct", 0) or 0),
+        )
+        url = f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
+        headers = {
+            "Ocp-Apim-Subscription-Key": clean_key,
+            "Content-Type": "application/ssml+xml",
+            "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
+            "User-Agent": "SilentVoiceTTS",
+        }
+        resp = self._http_session.post(
+            url,
+            headers=headers,
+            data=ssml.encode("utf-8"),
+            proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(),
+            timeout=25,
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(
+                tr(
+                    "tts.err.provider_api",
+                    "{provider} помилка ({code}): {msg}",
+                    provider="Azure TTS API",
+                    code=resp.status_code,
+                    msg=resp.text[:160],
+                )
+            )
+        data, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
+        if data.ndim > 1:
+            data = np.mean(data, axis=1).astype(np.float32)
+        return data, int(sr)
+
+
+    @staticmethod
+    def fetch_azure_voices(api_key: str, region: str = "eastus") -> List[Dict[str, Any]]:
+        """Завантажує список нейронних голосів Azure TTS та їхніх доступних стилів/ролей."""
+        key = str(api_key or "").strip().strip("\"'")
+        if not key:
+            raise RuntimeError(tr("tts.err.enter_key_first", "Спочатку введіть API ключ {provider}.", provider="Azure TTS"))
+        clean_region = re.sub(r"[^a-z0-9-]", "", str(region or "eastus").strip().lower()) or "eastus"
+        url = f"https://{clean_region}.tts.speech.microsoft.com/cognitiveservices/voices/list"
+        headers = {"Ocp-Apim-Subscription-Key": key}
+        resp = (tm_ns() or sys.modules[__name__]).requests.get(
+            url,
+            headers=headers,
+            proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(),
+            timeout=20,
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(
+                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Azure TTS API", code=resp.status_code, msg=resp.text[:160])
+            )
+        raw = resp.json()
+        if not isinstance(raw, list):
+            return []
+
+        voices: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for v in raw:
+            if not isinstance(v, dict):
+                continue
+            vid = str(v.get("ShortName", "")).strip()
+            if not vid or vid in seen:
+                continue
+            loc = str(v.get("Locale", "")).strip()
+            styles = [str(s).strip() for s in (v.get("StyleList") or []) if str(s).strip()]
+            roles = [str(r).strip() for r in (v.get("RolePlayList") or []) if str(r).strip()]
+            if not is_azure_supported_for_lang(loc) and not styles and not roles:
+                continue
+            seen.add(vid)
+            short_lang = loc.split("-")[0].lower() if "-" in loc else loc.lower()
+            g_raw = str(v.get("Gender", "")).strip().lower()
+            gender: Optional[str] = "female" if g_raw == "female" else ("male" if g_raw == "male" else None)
+            local_name = str(v.get("LocalName") or v.get("DisplayName") or vid).strip()
+            badge = " ✨" if (styles or roles) else ""
+            voices.append({
+                "id": vid,
+                "name": f"{local_name} ({loc}){badge}",
+                "gender": gender,
+                "lang": short_lang,
+                "lang_code": loc,
+                "styles": styles,
+                "roles": roles,
+            })
+
+        voices.sort(
+            key=lambda x: (
+                0 if (x.get("styles") or x.get("roles")) else 1,
+                str(x.get("lang", "")),
+                str(x.get("name", "")),
+            )
+        )
+        return voices
 
 
     @staticmethod
@@ -844,7 +1045,7 @@ class OnlineTTSEnginesMixin:
 
 
     @classmethod
-    def fetch_provider_catalog(cls, provider: str, api_key: str = "") -> Dict[str, Any]:
+    def fetch_provider_catalog(cls, provider: str, api_key: str = "", region: str = "eastus") -> Dict[str, Any]:
         """Універсальний пошук доступних голосів і моделей для будь-якого онлайн-провайдера."""
         prov = str(provider or "").strip().lower()
         if prov == "google":
@@ -863,6 +1064,8 @@ class OnlineTTSEnginesMixin:
                 "voices": cls.fetch_fish_audio_voices(api_key),
                 "models": list(FISH_AUDIO_API_MODELS),
             }
+        if prov == "azure":
+            return {"voices": cls.fetch_azure_voices(api_key, region=region), "models": []}
         if prov == "edge":
             return {"voices": cls.fetch_edge_tts_voices(), "models": []}
         raise RuntimeError(tr("tts.err.provider_no_api_fetch", "Провайдер {provider} не підтримує пошук через API.", provider=prov))

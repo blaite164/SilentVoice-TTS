@@ -1,0 +1,739 @@
+"""ui/dialogs/voice_tools.py — Діалоги налаштування словника вимови та параметрів голосу."""
+
+from __future__ import annotations
+
+import copy
+import re
+import threading
+import time
+from typing import Any, Dict, List, Optional
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QDialog,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.config import config
+from core.i18n import tr
+from core.text_normalizer import apply_word_replacements
+from .common import DIALOG_STYLESHEET, DialogComboBox, center_dialog_on_screen
+
+
+class WordReplacementsDialog(QDialog):
+    """Модальний редактор користувацького словника замін вимови перед озвученням."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("wr.dlg.title", "Словник змін вимови"))
+        self.setMinimumSize(600, 500)
+        self.resize(640, 540)
+        self.setStyleSheet(DIALOG_STYLESHEET)
+
+        raw_rules = config.get("word_replacements", [])
+        self._rules: List[Dict[str, Any]] = [
+            {
+                "id": str(r.get("id") or f"wr_{idx}_{int(time.time() * 1000)}"),
+                "source": str(r.get("source", "") or ""),
+                "target": str(r.get("target", "") or ""),
+                "whole_word": bool(r.get("whole_word", True)),
+                "enabled": bool(r.get("enabled", True)),
+            }
+            for idx, r in enumerate(raw_rules if isinstance(raw_rules, list) else [])
+            if isinstance(r, dict) and str(r.get("source", "") or "").strip()
+        ]
+        self._editing_index: Optional[int] = None
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+
+        hdr = QLabel(tr("wr.dlg.header", "📖 Словник змін вимови"))
+        hdr.setObjectName("dialogTitle")
+        lay.addWidget(hdr)
+
+        hint = QLabel(
+            tr(
+                "wr.dlg.hint",
+                "На екрані, в історії та субтитрах OBS залишається написаний текст, "
+                "а TTS вимовляє вашу заміну (ніки, сленг, скорочення, проблемні слова).",
+            )
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #94A3B8; font-size: 12.5px;")
+        lay.addWidget(hint)
+
+        self.chk_enabled = QCheckBox(tr("wr.dlg.enable", "Увімкнути автоматичну заміну слів перед озвученням"))
+        self.chk_enabled.setChecked(bool(config.get("word_replacements_enabled", True)))
+        self.chk_enabled.toggled.connect(self._update_preview)
+        lay.addWidget(self.chk_enabled)
+
+        # Картка додавання / редагування правила
+        edit_card = QFrame()
+        edit_card.setStyleSheet("QFrame { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
+        ec_lay = QVBoxLayout(edit_card)
+        ec_lay.setContentsMargins(12, 10, 12, 10)
+        ec_lay.setSpacing(8)
+
+        fields_row = QHBoxLayout()
+        fields_row.setSpacing(8)
+
+        self.src_edit = QLineEdit()
+        self.src_edit.setPlaceholderText(tr("wr.dlg.src_ph", "Що замінити (напр. afk)"))
+        fields_row.addWidget(self.src_edit, 1)
+
+        arrow_lbl = QLabel("→")
+        arrow_lbl.setStyleSheet("border: none; background: transparent; color: #A5B4FC; font-weight: 700; font-size: 14px;")
+        fields_row.addWidget(arrow_lbl)
+
+        self.dst_edit = QLineEdit()
+        self.dst_edit.setPlaceholderText(tr("wr.dlg.dst_ph", "Як вимовити (напр. афека)"))
+        fields_row.addWidget(self.dst_edit, 1)
+        ec_lay.addLayout(fields_row)
+
+        opts_row = QHBoxLayout()
+        opts_row.setSpacing(8)
+        self.chk_whole = QCheckBox(tr("wr.dlg.whole_word", "Тільки ціле слово"))
+        self.chk_whole.setChecked(True)
+        self.chk_whole.setToolTip(
+            tr("wr.dlg.whole_word_tip", "Щоб наприклад «gg» не змінювалось усередині іншого слова")
+        )
+        opts_row.addWidget(self.chk_whole)
+        opts_row.addStretch(1)
+
+        self.cancel_edit_btn = QPushButton(tr("wr.dlg.cancel_edit", "Скасувати правку"))
+        self.cancel_edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cancel_edit_btn.setVisible(False)
+        self.cancel_edit_btn.clicked.connect(self._reset_editor)
+        opts_row.addWidget(self.cancel_edit_btn)
+
+        self.add_btn = QPushButton(tr("wr.dlg.add_btn", "➕ Додати"))
+        self.add_btn.setObjectName("primaryBtn")
+        self.add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add_btn.clicked.connect(self._on_add_or_update)
+        opts_row.addWidget(self.add_btn)
+        ec_lay.addLayout(opts_row)
+        lay.addWidget(edit_card)
+
+        self.src_edit.returnPressed.connect(self._on_add_or_update)
+        self.dst_edit.returnPressed.connect(self._on_add_or_update)
+
+        # Список правил
+        self.rules_list = QListWidget()
+        self.rules_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.rules_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.rules_list.setStyleSheet(
+            "QListWidget { background-color: #1D2232; border: 1px solid #353E59; border-radius: 10px; padding: 4px; }"
+            "QListWidget::item { background: transparent; border-radius: 8px; padding: 2px; }"
+            "QListWidget::item:selected { background-color: #2B3450; }"
+        )
+        lay.addWidget(self.rules_list, 1)
+
+        # Жива перевірка
+        test_card = QFrame()
+        test_card.setStyleSheet("QFrame { background-color: #202638; border: 1px solid #333C56; border-radius: 10px; }")
+        tc_lay = QVBoxLayout(test_card)
+        tc_lay.setContentsMargins(12, 8, 12, 8)
+        tc_lay.setSpacing(6)
+
+        test_in_row = QHBoxLayout()
+        test_in_row.setSpacing(8)
+        test_lbl = QLabel(tr("wr.dlg.test_label", "Перевірка:"))
+        test_lbl.setStyleSheet("border: none; background: transparent; color: #CBD5E1; font-size: 12.5px; font-weight: 600;")
+        test_in_row.addWidget(test_lbl)
+
+        self.test_input = QLineEdit()
+        self.test_input.setPlaceholderText(tr("wr.dlg.test_ph", "Введіть фразу для тесту (напр. Я зараз afk, gg)"))
+        self.test_input.textChanged.connect(self._update_preview)
+        test_in_row.addWidget(self.test_input, 1)
+        tc_lay.addLayout(test_in_row)
+
+        self.test_output_lbl = QLabel("")
+        self.test_output_lbl.setWordWrap(True)
+        self.test_output_lbl.setStyleSheet("border: none; background: transparent; color: #34D399; font-size: 12.5px;")
+        tc_lay.addWidget(self.test_output_lbl)
+        lay.addWidget(test_card)
+
+        # Кнопки діалогу
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        cancel_btn = QPushButton(tr("dlg_026", "Скасувати"))
+        cancel_btn.setAutoDefault(False)
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(cancel_btn)
+
+        save_btn = QPushButton(tr("dlg_041", "Зберегти"))
+        save_btn.setObjectName("primaryBtn")
+        save_btn.setAutoDefault(False)
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._save_and_accept)
+        btn_row.addWidget(save_btn)
+        lay.addLayout(btn_row)
+
+        self._rebuild_list()
+        self._update_preview()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        center_dialog_on_screen(self)
+        if not getattr(self, "_sv_centered_once", False):
+            self._sv_centered_once = True
+            QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
+
+    def _reset_editor(self) -> None:
+        self._editing_index = None
+        self.src_edit.clear()
+        self.dst_edit.clear()
+        self.chk_whole.setChecked(True)
+        self.add_btn.setText(tr("wr.dlg.add_btn", "➕ Додати"))
+        self.cancel_edit_btn.setVisible(False)
+
+    def _on_add_or_update(self) -> None:
+        src = self.src_edit.text().strip()
+        dst = self.dst_edit.text().strip()
+        if not src:
+            QMessageBox.warning(self, tr("wr.dlg.title", "Словник змін вимови"), tr("wr.dlg.err_empty_src", "Введіть слово або вираз, який треба замінити."))
+            self.src_edit.setFocus()
+            return
+        if not dst:
+            QMessageBox.warning(self, tr("wr.dlg.title", "Словник змін вимови"), tr("wr.dlg.err_empty_dst", "Введіть, як TTS має вимовляти це слово."))
+            self.dst_edit.setFocus()
+            return
+
+        whole = self.chk_whole.isChecked()
+        for idx, r in enumerate(self._rules):
+            if idx != self._editing_index and str(r.get("source", "")).strip().lower() == src.lower():
+                r["source"] = src
+                r["target"] = dst
+                r["whole_word"] = whole
+                r["enabled"] = True
+                self._reset_editor()
+                self._rebuild_list()
+                self._update_preview()
+                return
+
+        if self._editing_index is not None and 0 <= self._editing_index < len(self._rules):
+            self._rules[self._editing_index]["source"] = src
+            self._rules[self._editing_index]["target"] = dst
+            self._rules[self._editing_index]["whole_word"] = whole
+        else:
+            self._rules.append({
+                "id": f"wr_{int(time.time() * 1000)}_{len(self._rules)}",
+                "source": src,
+                "target": dst,
+                "whole_word": whole,
+                "enabled": True,
+            })
+
+        self._reset_editor()
+        self._rebuild_list()
+        self._update_preview()
+
+    def _edit_rule(self, index: int) -> None:
+        if not (0 <= index < len(self._rules)):
+            return
+        rule = self._rules[index]
+        self._editing_index = index
+        self.src_edit.setText(str(rule.get("source", "")))
+        self.dst_edit.setText(str(rule.get("target", "")))
+        self.chk_whole.setChecked(bool(rule.get("whole_word", True)))
+        self.add_btn.setText(tr("wr.dlg.update_btn", "💾 Оновити"))
+        self.cancel_edit_btn.setVisible(True)
+        self.src_edit.setFocus()
+
+    def _delete_rule(self, index: int) -> None:
+        if not (0 <= index < len(self._rules)):
+            return
+        self._rules.pop(index)
+        if self._editing_index == index:
+            self._reset_editor()
+        elif self._editing_index is not None and self._editing_index > index:
+            self._editing_index -= 1
+        self._rebuild_list()
+        self._update_preview()
+
+    def _toggle_rule_enabled(self, index: int, state: bool) -> None:
+        if 0 <= index < len(self._rules):
+            self._rules[index]["enabled"] = bool(state)
+            self._update_preview()
+
+    def _rebuild_list(self) -> None:
+        self.rules_list.clear()
+        if not self._rules:
+            empty_item = QListWidgetItem(
+                tr("wr.dlg.empty", "Список порожній. Додайте перше правило вище (наприклад: afk → афека).")
+            )
+            empty_item.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.rules_list.addItem(empty_item)
+            return
+
+        whole_badge = tr("wr.dlg.badge_whole", "ціле слово")
+        for idx, rule in enumerate(self._rules):
+            item = QListWidgetItem()
+            row_w = QWidget()
+            row_w.setStyleSheet("background: transparent;")
+            r_lay = QHBoxLayout(row_w)
+            r_lay.setContentsMargins(6, 4, 6, 4)
+            r_lay.setSpacing(8)
+
+            chk = QCheckBox()
+            chk.setChecked(bool(rule.get("enabled", True)))
+            chk.toggled.connect(lambda val, i=idx: self._toggle_rule_enabled(i, val))
+            r_lay.addWidget(chk)
+
+            src = str(rule.get("source", ""))
+            dst = str(rule.get("target", ""))
+            txt = f"<b>{src}</b> → {dst}"
+            if bool(rule.get("whole_word", True)):
+                txt += f"  <span style='color:#94A3B8; font-size:11px;'>[{whole_badge}]</span>"
+            lbl = QLabel(txt)
+            lbl.setTextFormat(Qt.TextFormat.RichText)
+            lbl.setStyleSheet("background: transparent; border: none; color: #E2E8F0; font-size: 13px;")
+            lbl.setWordWrap(True)
+            r_lay.addWidget(lbl, 1)
+
+            edit_btn = QPushButton("✏️")
+            edit_btn.setFixedSize(28, 28)
+            edit_btn.setStyleSheet("padding: 0px; font-size: 12px;")
+            edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            edit_btn.setToolTip(tr("wr.dlg.edit_tip", "Редагувати правило"))
+            edit_btn.clicked.connect(lambda checked=False, i=idx: self._edit_rule(i))
+            r_lay.addWidget(edit_btn)
+
+            del_btn = QPushButton("✕")
+            del_btn.setProperty("class", "dangerBtn")
+            del_btn.setFixedSize(28, 28)
+            del_btn.setStyleSheet("padding: 0px; font-size: 12px; font-weight: 700;")
+            del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            del_btn.setToolTip(tr("wr.dlg.del_tip", "Видалити правило"))
+            del_btn.clicked.connect(lambda checked=False, i=idx: self._delete_rule(i))
+            r_lay.addWidget(del_btn)
+
+            item.setSizeHint(row_w.sizeHint())
+            self.rules_list.addItem(item)
+            self.rules_list.setItemWidget(item, row_w)
+
+    def _update_preview(self) -> None:
+        raw = self.test_input.text()
+        if not raw.strip():
+            self.test_output_lbl.setText(tr("wr.dlg.test_empty_out", "Озвучиться як: …"))
+            return
+        out = apply_word_replacements(raw, self._rules, enabled=self.chk_enabled.isChecked())
+        self.test_output_lbl.setText(tr("wr.dlg.test_out", "Озвучиться як: {out}", out=out))
+
+    def _save_and_accept(self) -> None:
+        config.update({
+            "word_replacements_enabled": bool(self.chk_enabled.isChecked()),
+            "word_replacements": copy.deepcopy(self._rules),
+        })
+        self.accept()
+
+
+_AZURE_STYLE_LABELS: Dict[str, tuple[str, str]] = {
+    "normal": ("azure.style.normal", "Звичайний (без стилю)"),
+    "cheerful": ("azure.style.cheerful", "Радісний / Бадьорий"),
+    "sad": ("azure.style.sad", "Сумний"),
+    "angry": ("azure.style.angry", "Злий / Сердитий"),
+    "whispering": ("azure.style.whispering", "Шепіт"),
+    "excited": ("azure.style.excited", "Схвильований"),
+    "friendly": ("azure.style.friendly", "Дружній"),
+    "shouting": ("azure.style.shouting", "Крик / Гучний"),
+    "fearful": ("azure.style.fearful", "Наляканий"),
+    "terrified": ("azure.style.terrified", "В паніці"),
+    "calm": ("azure.style.calm", "Спокійний"),
+    "empathetic": ("azure.style.empathetic", "Співчутливий"),
+    "hopeful": ("azure.style.hopeful", "Підбадьорливий"),
+    "gentle": ("azure.style.gentle", "Ніжний"),
+    "serious": ("azure.style.serious", "Серйозний"),
+    "unfriendly": ("azure.style.unfriendly", "Холодний"),
+    "chat": ("azure.style.chat", "Розмовний"),
+    "chat-casual": ("azure.style.chat_casual", "Невимушений"),
+    "conversation": ("azure.style.conversation", "Жива розмова"),
+    "newscast": ("azure.style.newscast", "Новинний диктор"),
+    "newscast-casual": ("azure.style.newscast_casual", "Легкий новинний"),
+    "newscast-formal": ("azure.style.newscast_formal", "Офіційний новинний"),
+    "customerservice": ("azure.style.customerservice", "Підтримка / Ввічливий"),
+    "assistant": ("azure.style.assistant", "Асистент"),
+    "narration-professional": ("azure.style.narration_pro", "Професійний диктор"),
+    "narration-relaxed": ("azure.style.narration_relaxed", "Спокійна розповідь"),
+    "relieved": ("azure.style.relieved", "З полегшенням"),
+    "shy": ("azure.style.shy", "Сором'язливий"),
+    "funny": ("azure.style.funny", "Жартівливий"),
+    "affectionate": ("azure.style.affectionate", "Теплий / Лагідний"),
+}
+
+
+class AzureSettingsDialog(QDialog):
+    """Налаштування стилю, інтенсивності, ролі та SSML-інтонації для Microsoft Azure TTS."""
+
+    _test_finished = Signal(str)
+
+    def __init__(self, item_id: str, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._item_id = str(item_id or "").strip()
+        self._test_running = False
+        self._closed = False
+        self._test_finished.connect(self._on_test_done)
+
+        self.setWindowTitle(tr("azure.dlg.title", "Налаштування Azure TTS"))
+        self.setMinimumSize(540, 420)
+        self.resize(580, 460)
+        self.setStyleSheet(DIALOG_STYLESHEET)
+
+        items = list(config.get("online_items", []))
+        self._item = copy.deepcopy(next((x for x in items if isinstance(x, dict) and str(x.get("id", "")) == self._item_id), {}))
+        self._voices_catalog = self._load_catalog_voices()
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(12)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(8)
+        hdr = QLabel(tr("azure.dlg.header", "🎛️ Налаштування Microsoft Azure TTS"))
+        hdr.setObjectName("dialogTitle")
+        hdr_row.addWidget(hdr, 1)
+
+        guide_btn = QPushButton(tr("ov.guide_btn", "📖 Гайд"))
+        guide_btn.setAutoDefault(False)
+        guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        guide_btn.setStyleSheet("padding: 5px 11px; font-size: 12.5px;")
+        guide_btn.clicked.connect(self._open_guide)
+        hdr_row.addWidget(guide_btn)
+        lay.addLayout(hdr_row)
+
+        # Картка вибору голосу для перевірки / підбору стилю
+        voice_card = QFrame()
+        voice_card.setStyleSheet("QFrame { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
+        vc_lay = QVBoxLayout(voice_card)
+        vc_lay.setContentsMargins(14, 10, 14, 10)
+        vc_lay.setSpacing(6)
+
+        v_row = QHBoxLayout()
+        v_row.setSpacing(8)
+        v_lbl = QLabel(tr("azure.dlg.voice_lbl", "Голос:"))
+        v_lbl.setStyleSheet("border: none; background: transparent; color: #CBD5E1; font-size: 13px; font-weight: 600;")
+        v_row.addWidget(v_lbl)
+
+        self.voice_combo = DialogComboBox()
+        for v in self._voices_catalog:
+            self.voice_combo.addItem(str(v.get("name") or v.get("id")), str(v.get("id")))
+        cur_active_eng = str(config.get("active_engine", "") or "").strip()
+        cur_active_voice = str(config.get("active_voice", "") or "").strip()
+        if cur_active_eng == f"online:{self._item_id}" and cur_active_voice:
+            idx = self.voice_combo.findData(cur_active_voice)
+            if idx >= 0:
+                self.voice_combo.setCurrentIndex(idx)
+        self.voice_combo.currentIndexChanged.connect(self._on_voice_changed)
+        v_row.addWidget(self.voice_combo, 1)
+        vc_lay.addLayout(v_row)
+
+        self.voice_caps_lbl = QLabel("")
+        self.voice_caps_lbl.setWordWrap(True)
+        self.voice_caps_lbl.setStyleSheet("border: none; background: transparent; color: #94A3B8; font-size: 12px;")
+        vc_lay.addWidget(self.voice_caps_lbl)
+        lay.addWidget(voice_card)
+
+        # Картка стилю, інтенсивності, ролі та висоти тону
+        style_card = QFrame()
+        style_card.setStyleSheet("QFrame { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
+        st_form = QFormLayout(style_card)
+        st_form.setContentsMargins(14, 12, 14, 12)
+        st_form.setHorizontalSpacing(12)
+        st_form.setVerticalSpacing(10)
+        st_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        def _lbl(text: str) -> QLabel:
+            lb = QLabel(text)
+            lb.setStyleSheet("border: none; background: transparent; color: #CBD5E1; font-size: 13px;")
+            return lb
+
+        self.style_combo = DialogComboBox()
+        self.style_combo.currentIndexChanged.connect(self._sync_degree_enabled)
+        st_form.addRow(_lbl(tr("azure.dlg.style_lbl", "Стиль озвучення:")), self.style_combo)
+
+        deg_row = QHBoxLayout()
+        deg_row.setSpacing(8)
+        self.degree_slider = QSlider(Qt.Orientation.Horizontal)
+        self.degree_slider.setRange(10, 200)
+        self.degree_slider.setSingleStep(5)
+        try:
+            init_deg = int(round(float(self._item.get("style_degree", 1.0) or 1.0) * 100))
+        except (TypeError, ValueError):
+            init_deg = 100
+        self.degree_slider.setValue(max(10, min(200, init_deg)))
+        self.degree_val_lbl = QLabel(f"{self.degree_slider.value() / 100.0:.2f}x")
+        self.degree_val_lbl.setMinimumWidth(46)
+        self.degree_val_lbl.setStyleSheet("border: none; background: transparent; color: #E2E8F0; font-size: 12.5px;")
+        self.degree_slider.valueChanged.connect(lambda val: self.degree_val_lbl.setText(f"{val / 100.0:.2f}x"))
+        deg_row.addWidget(self.degree_slider, 1)
+        deg_row.addWidget(self.degree_val_lbl)
+        deg_reset_btn = QPushButton("↺")
+        deg_reset_btn.setFixedSize(26, 26)
+        deg_reset_btn.setStyleSheet("padding: 0px;")
+        deg_reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        deg_reset_btn.clicked.connect(lambda checked=False: self.degree_slider.setValue(100))
+        deg_row.addWidget(deg_reset_btn)
+        st_form.addRow(_lbl(tr("azure.dlg.degree_lbl", "Сила емоції:")), deg_row)
+
+        self.role_lbl = _lbl(tr("azure.dlg.role_lbl", "Роль (персонаж):"))
+        self.role_combo = DialogComboBox()
+        st_form.addRow(self.role_lbl, self.role_combo)
+
+        pitch_row = QHBoxLayout()
+        pitch_row.setSpacing(8)
+        self.pitch_slider = QSlider(Qt.Orientation.Horizontal)
+        self.pitch_slider.setRange(-25, 25)
+        try:
+            init_pitch = int(self._item.get("pitch_pct", 0) or 0)
+        except (TypeError, ValueError):
+            init_pitch = 0
+        self.pitch_slider.setValue(max(-25, min(25, init_pitch)))
+        self.pitch_val_lbl = QLabel(f"{self.pitch_slider.value():+d}%")
+        self.pitch_val_lbl.setMinimumWidth(46)
+        self.pitch_val_lbl.setStyleSheet("border: none; background: transparent; color: #E2E8F0; font-size: 12.5px;")
+        self.pitch_slider.valueChanged.connect(lambda val: self.pitch_val_lbl.setText(f"{val:+d}%"))
+        pitch_row.addWidget(self.pitch_slider, 1)
+        pitch_row.addWidget(self.pitch_val_lbl)
+        pitch_reset_btn = QPushButton("↺")
+        pitch_reset_btn.setFixedSize(26, 26)
+        pitch_reset_btn.setStyleSheet("padding: 0px;")
+        pitch_reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        pitch_reset_btn.clicked.connect(lambda checked=False: self.pitch_slider.setValue(0))
+        pitch_row.addWidget(pitch_reset_btn)
+        st_form.addRow(_lbl(tr("azure.dlg.pitch_lbl", "Висота тону (SSML):")), pitch_row)
+
+        lay.addWidget(style_card)
+        lay.addStretch(1)
+
+        # Кнопки внизу
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        self.test_btn = QPushButton(tr("omnivoice.test_btn", "🔊 Прослухати тест"))
+        self.test_btn.setAutoDefault(False)
+        self.test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test_btn.setEnabled(bool(str(self._item.get("api_key", "") or "").strip()) and self.voice_combo.count() > 0)
+        self.test_btn.clicked.connect(self._run_test)
+        btn_row.addWidget(self.test_btn)
+
+        self.test_status_lbl = QLabel("")
+        self.test_status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        btn_row.addWidget(self.test_status_lbl, 1)
+
+        cancel_btn = QPushButton(tr("dlg_026", "Скасувати"))
+        cancel_btn.setAutoDefault(False)
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(cancel_btn)
+
+        save_btn = QPushButton(tr("dlg_041", "Зберегти"))
+        save_btn.setObjectName("primaryBtn")
+        save_btn.setDefault(True)
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._save_and_accept)
+        btn_row.addWidget(save_btn)
+        lay.addLayout(btn_row)
+
+        self._on_voice_changed()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        center_dialog_on_screen(self)
+        if not getattr(self, "_sv_centered_once", False):
+            self._sv_centered_once = True
+            QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
+
+    def _open_guide(self) -> None:
+        from .ai_and_guides import ApiGuideDialog
+        ApiGuideDialog("azure", self).exec()
+
+    def _load_catalog_voices(self) -> List[Dict[str, Any]]:
+        from core.tts_manager import ONLINE_PROVIDERS
+
+        cur_lang = str(config.get("app_language", "en") or "en").strip().lower()
+        gender_filter = str(config.get("voice_gender_filter", "both") or "both").strip().lower()
+        raw_voices = list(self._item.get("custom_voices") or []) or list((ONLINE_PROVIDERS.get("azure") or {}).get("voices") or [])
+        fallback_styles = {
+            str(v.get("id", "")): (list(v.get("styles") or []), list(v.get("roles") or []))
+            for v in ((ONLINE_PROVIDERS.get("azure") or {}).get("voices") or [])
+        }
+        filtered: List[Dict[str, Any]] = []
+        for v in raw_voices:
+            if not isinstance(v, dict):
+                continue
+            v_lang = str(v.get("lang", "") or "").strip().lower()
+            if cur_lang and v_lang and v_lang != cur_lang:
+                continue
+            v_g = str(v.get("gender", "") or "").strip().lower()
+            if gender_filter in ("female", "male") and v_g and v_g != gender_filter:
+                continue
+            item_v = dict(v)
+            if not item_v.get("styles") and item_v.get("id") in fallback_styles:
+                item_v["styles"], item_v["roles"] = fallback_styles[item_v["id"]]
+            filtered.append(item_v)
+        if not filtered:
+            filtered = [dict(v) for v in ((ONLINE_PROVIDERS.get("azure") or {}).get("voices") or []) if isinstance(v, dict)]
+        return filtered
+
+    def _selected_voice_entry(self) -> Dict[str, Any]:
+        vid = str(self.voice_combo.currentData() or "").strip()
+        return next((v for v in self._voices_catalog if str(v.get("id", "")) == vid), {})
+
+    @staticmethod
+    def _format_style_label(style_id: str) -> str:
+        key_tup = _AZURE_STYLE_LABELS.get(style_id)
+        if key_tup:
+            return f"{tr(key_tup[0], key_tup[1])} ({style_id})" if style_id != "normal" else tr(key_tup[0], key_tup[1])
+        return style_id.replace("-", " ").title()
+
+    def _on_voice_changed(self) -> None:
+        v_entry = self._selected_voice_entry()
+        styles = [str(s).strip() for s in (v_entry.get("styles") or []) if str(s).strip()]
+        roles = [str(r).strip() for r in (v_entry.get("roles") or []) if str(r).strip()]
+
+        saved_style = str(self._item.get("style", "") or "").strip()
+        self.style_combo.blockSignals(True)
+        self.style_combo.clear()
+        self.style_combo.addItem(self._format_style_label("normal"), "")
+        for s in styles:
+            if s.lower() != "normal":
+                self.style_combo.addItem(self._format_style_label(s), s)
+        s_idx = self.style_combo.findData(saved_style)
+        self.style_combo.setCurrentIndex(s_idx if s_idx >= 0 else 0)
+        self.style_combo.setEnabled(bool(styles))
+        self.style_combo.blockSignals(False)
+
+        saved_role = str(self._item.get("role", "") or "").strip()
+        self.role_combo.blockSignals(True)
+        self.role_combo.clear()
+        self.role_combo.addItem(tr("azure.role.default", "За замовчуванням"), "")
+        for r in roles:
+            self.role_combo.addItem(r, r)
+        r_idx = self.role_combo.findData(saved_role)
+        self.role_combo.setCurrentIndex(r_idx if r_idx >= 0 else 0)
+        self.role_lbl.setVisible(bool(roles))
+        self.role_combo.setVisible(bool(roles))
+        self.role_combo.blockSignals(False)
+
+        if styles:
+            self.voice_caps_lbl.setStyleSheet("border: none; background: transparent; color: #34D399; font-size: 12px;")
+            self.voice_caps_lbl.setText(
+                tr("azure.dlg.caps_styled", "✨ Доступно стилів для цього голосу: {count}", count=len(styles))
+            )
+        else:
+            self.voice_caps_lbl.setStyleSheet("border: none; background: transparent; color: #FBBF24; font-size: 12px;")
+            self.voice_caps_lbl.setText(
+                tr("azure.dlg.caps_none", "Обраний голос не підтримує стилі (оберіть голос із позначкою ✨).")
+            )
+        self._sync_degree_enabled()
+
+    def _sync_degree_enabled(self) -> None:
+        has_style = bool(str(self.style_combo.currentData() or "").strip())
+        self.degree_slider.setEnabled(has_style)
+
+    def _run_test(self) -> None:
+        if self._test_running:
+            return
+        vid = str(self.voice_combo.currentData() or "").strip()
+        if not vid:
+            return
+        test_item = copy.deepcopy(self._item)
+        test_item["style"] = str(self.style_combo.currentData() or "").strip()
+        test_item["style_degree"] = round(self.degree_slider.value() / 100.0, 2)
+        test_item["role"] = str(self.role_combo.currentData() or "").strip()
+        test_item["pitch_pct"] = int(self.pitch_slider.value())
+
+        cur_lang = str(config.get("app_language", "en") or "en").strip().lower()
+        phrases = {
+            "en": "Hello! This is an Azure expressive voice test.",
+            "de": "Hallo! Das ist ein Azure Stimmtest.",
+            "es": "¡Hola! Esta es una prueba de voz de Azure.",
+            "fr": "Bonjour ! Ceci est un test de voix Azure.",
+            "it": "Ciao! Questo è un test vocale Azure.",
+            "pt": "Olá! Este é um teste de voz do Azure.",
+            "ja": "こんにちは！Azure音声のテストです。",
+            "ko": "안녕하세요! Azure 음성 테스트입니다.",
+            "zh": "你好！这是 Azure 语音风格测试。",
+            "hi": "नमस्ते! यह Azure आवाज़ परीक्षण है।",
+        }
+        phrase = phrases.get(cur_lang, phrases["en"])
+
+        self._test_running = True
+        self.test_btn.setEnabled(False)
+        self.test_status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        self.test_status_lbl.setText(tr("omnivoice.test_running", "⏳ Синтез..."))
+
+        def _job() -> None:
+            try:
+                from core.audio_router import audio_router
+                from core.tts_manager import tts_manager
+
+                samples, sr = tts_manager._synth_azure(
+                    phrase,
+                    vid,
+                    str(test_item.get("api_key", "") or ""),
+                    1.0,
+                    test_item,
+                )
+                if self._closed:
+                    return
+                gen = audio_router.begin_exclusive_playback()
+                audio_router.play_samples(samples, sr, monitor_only=True, generation=gen)
+                if not self._closed:
+                    self._test_finished.emit("")
+            except Exception as exc:
+                if not self._closed:
+                    self._test_finished.emit(str(exc))
+
+        threading.Thread(target=_job, daemon=True).start()
+
+    def _on_test_done(self, err: str) -> None:
+        self._test_running = False
+        if self._closed:
+            return
+        self.test_btn.setEnabled(True)
+        if err:
+            self.test_status_lbl.setStyleSheet("color: #F87171; font-size: 12px;")
+            self.test_status_lbl.setText(err[:90])
+        else:
+            self.test_status_lbl.setText("")
+
+    def done(self, result: int) -> None:
+        self._closed = True
+        super().done(result)
+
+    def _save_and_accept(self) -> None:
+        items = copy.deepcopy(config.get("online_items", []))
+        sel_style = str(self.style_combo.currentData() or "").strip()
+        sel_deg = round(self.degree_slider.value() / 100.0, 2)
+        sel_role = str(self.role_combo.currentData() or "").strip()
+        sel_pitch = int(self.pitch_slider.value())
+        for x in items:
+            if isinstance(x, dict) and str(x.get("id", "")) == self._item_id:
+                x["style"] = sel_style
+                x["style_degree"] = sel_deg
+                x["role"] = sel_role
+                x["pitch_pct"] = sel_pitch
+                break
+        updates: Dict[str, Any] = {"online_items": items}
+        chosen_vid = str(self.voice_combo.currentData() or "").strip()
+        if chosen_vid and str(config.get("active_engine", "") or "").strip() == f"online:{self._item_id}":
+            updates["active_voice"] = chosen_vid
+        config.update(updates)
+        self.accept()

@@ -357,11 +357,17 @@ def _apply_volume_and_limiter(samples: np.ndarray, volume_scale: float) -> np.nd
     return np.clip(scaled, -1.0, 1.0)
 
 
-def apply_engine_dsp(samples: np.ndarray, sr: int, engine_id: str, voice_id: str = "") -> Tuple[np.ndarray, int]:
+def apply_engine_dsp(
+    samples: np.ndarray,
+    sr: int,
+    engine_id: str,
+    voice_id: str = "",
+    dsp_override: Optional[Dict[str, Any]] = None,
+) -> Tuple[np.ndarray, int]:
     """Застосовує індивідуальний ланцюжок покращення звуку (DSP) та гучність для вказаного TTS-движка."""
     if samples is None or len(samples) == 0:
         return samples, sr
-    dsp = (tm_ns() or sys.modules[__name__]).get_engine_dsp_settings(engine_id, voice_id)
+    dsp = dict(dsp_override) if isinstance(dsp_override, dict) else (tm_ns() or sys.modules[__name__]).get_engine_dsp_settings(engine_id, voice_id)
     vol_scale = max(0.0, min(2.0, float(dsp.get("volume", 100)) / 100.0))
 
     x = np.asarray(samples, dtype=np.float32)

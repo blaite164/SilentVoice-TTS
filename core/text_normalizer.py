@@ -7,7 +7,7 @@ core/text_normalizer.py — Перетворення чисел та симво�
 from __future__ import annotations
 
 import re
-from typing import Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 SUPPORTED_NORM_LANGS = ("uk", "en", "pl", "de", "fr", "es", "ru")
 
@@ -983,3 +983,61 @@ def apply_piper_uk_stress_phonemes(
         return fallback_plain
 
     return _STRESSED_CYR_WORD_RE.sub(_replace_word, text)
+
+
+def apply_word_replacements(
+    text: str,
+    rules: Optional[List[Dict[str, Any]]],
+    enabled: bool = True,
+) -> str:
+    """
+    Застосовує користувацький словник замін вимови за один прохід (регістронезалежно),
+    не змінюючи теги команд у квадратних дужках `[...]` і без повторної рекурсивної заміни.
+    """
+    if not enabled or not text or not rules:
+        return text
+
+    prepared: List[Tuple[str, str, bool]] = []
+    for item in rules:
+        if not isinstance(item, dict):
+            continue
+        if not bool(item.get("enabled", True)):
+            continue
+        src = str(item.get("source", "") or "").strip()
+        if not src:
+            continue
+        dst = str(item.get("target", "") or "")
+        whole = bool(item.get("whole_word", True))
+        prepared.append((src, dst, whole))
+
+    if not prepared:
+        return text
+
+    # Сортуємо від найдовшого ключа до найкоротшого, щоб довші вирази мали пріоритет
+    prepared.sort(key=lambda r: len(r[0]), reverse=True)
+
+    group_targets: Dict[str, str] = {}
+    patterns: List[str] = [r"\[[^\[\]]+\]"]
+    for idx, (src, dst, whole) in enumerate(prepared):
+        escaped = re.escape(src)
+        if whole:
+            first_word = src[0].isalnum() or src[0] == "_"
+            last_word = src[-1].isalnum() or src[-1] == "_"
+            left_b = r"(?<!\w)" if first_word else r"(?<![^\s(\[\"'«])"
+            right_b = r"(?!\w)" if last_word else r"(?![^\s)\],.!?;:\"'»])"
+            pat = f"{left_b}{escaped}{right_b}"
+        else:
+            pat = escaped
+        gname = f"WR{idx}"
+        group_targets[gname] = dst
+        patterns.append(f"(?P<{gname}>{pat})")
+
+    combined_re = re.compile("|".join(patterns), flags=re.IGNORECASE)
+
+    def _replace_match(m: re.Match[str]) -> str:
+        gname = m.lastgroup
+        if gname and gname in group_targets:
+            return group_targets[gname]
+        return m.group(0)
+
+    return combined_re.sub(_replace_match, text)

@@ -99,6 +99,7 @@ hidden_imports = [
     "piper.phonemize_espeak",
     "onnxruntime",
     "core.checksums",
+    "core.voice_presets",
     "core.llama_tts",
     "core.omnivoice_tts",
     "core.omnivoice_tags",

@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - SHA-256 verification for downloaded binary runtimes (`omnivoice-runtime`, `whisper.cpp`, `llama.cpp`) via `core/checksums.py`.
 - Multilingual FAQ & Troubleshooting guides (`docs/FAQ.md`, `docs/FAQ.uk.md`, `docs/FAQ.ru.md`).
 - PR/push CI workflow (`.github/workflows/ci.yml`), pinned dependency constraints (`requirements.lock.txt`), and frozen `--verify-imports` smoke verification in `build_installer.ps1` and `release.yml`.
+- Custom pronunciation replacement dictionary (`📖 Dictionary` / `WordReplacementsDialog`) preserving typed text in overlay/history/OBS while substituting words for TTS.
+- Collapsible **Voice Presets** dropdown after DSP cards (`core/voice_presets.py`) saving and restoring primary TTS, voice, DSP, and engine style parameters.
+- Per-phrase queue snapshot (`speak()`) and smart punctuation-free long-chunk splitting (`split_into_sentences_punct`).
+- Microsoft Azure TTS provider (`AzureSettingsDialog`, SSML speaking styles/intensity/roles & pitch) filtered automatically to style-capable languages.
 
 ### Fixed
 - Fixed truncated video preview markdown and Download badge hex colors in `README.md` and `README.ru.md`.

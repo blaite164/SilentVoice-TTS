@@ -190,6 +190,10 @@ from .obs_and_transfer import (
     ObsAnimationSettingsDialog,
     SettingsTransferDialog,
 )
+from .voice_tools import (
+    AzureSettingsDialog,
+    WordReplacementsDialog,
+)
 from .system_dialogs import (
     AppUpdateDialog,
     FFmpegInstallDialog,
@@ -255,6 +259,8 @@ __all__ = [
     "AddSileroVoiceDialog",
     "ObsAnimationSettingsDialog",
     "SettingsTransferDialog",
+    "AzureSettingsDialog",
+    "WordReplacementsDialog",
     "AppUpdateDialog",
     "FFmpegInstallDialog",
     "DONATE_DONATELLO_URL",

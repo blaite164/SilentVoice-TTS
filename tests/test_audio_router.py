@@ -353,6 +353,7 @@ class PersistentStreamTests(unittest.TestCase):
 
         with (
             patch.object(audio_router_mod, "get_output_devices", side_effect=lambda: fresh_devices if state["refreshed"] else stale_devices),
+            patch.object(audio_router_mod.sd, "query_devices", return_value={"name": "CABLE In 16ch (VB-Audio Virtual Cable)"}),
             patch.object(
                 audio_router_mod,
                 "_get_core_audio_default_output_names",
@@ -389,6 +390,7 @@ class PersistentStreamTests(unittest.TestCase):
 
         with (
             patch.object(audio_router_mod, "get_output_devices", side_effect=lambda: fresh_devices if state["refreshed"] else stale_devices),
+            patch.object(audio_router_mod.sd, "query_devices", return_value={"name": "CABLE In 16ch (VB-Audio Virtual Cable)"}),
             patch.object(
                 audio_router_mod,
                 "_get_core_audio_default_output_names",

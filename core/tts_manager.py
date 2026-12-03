@@ -11,6 +11,7 @@ import asyncio
 import base64
 from collections import deque
 import concurrent.futures
+import copy
 import gc
 import gzip
 import importlib
@@ -55,6 +56,7 @@ from core.text_normalizer import (
     adapt_text_for_local_tts,
     apply_default_stress_fixes,
     apply_piper_uk_stress_phonemes,
+    apply_word_replacements,
     format_stress_marks,
     normalize_tts_text,
     strip_plus_stress_marks,
@@ -91,6 +93,8 @@ from core.tts.engines.silero import _GLOBAL_IMPORT_LOCK
 from core.tts.installer import ModelInstallerMixin
 from core.tts.proxy_pool import ProxyPoolMixin
 from core.tts.specs import (
+    AZURE_REGIONS,
+    AZURE_STYLED_LANGS,
     CLONE_DEMO_SAMPLES_SUBDIR,
     CLONE_ENGINE_IDS,
     ENGINE_SPECS,
@@ -122,6 +126,7 @@ from core.tts.specs import (
     format_exception_message,
     get_clone_demo_samples,
     get_samples_for_engine,
+    is_azure_supported_for_lang,
     is_ffmpeg_installed,
     is_network_or_download_error,
     load_google_month_usage_map,
@@ -1049,6 +1054,8 @@ class TTSEngineManager(
             if provider == "edge" and not bool(item.get("installed", False)):
                 continue
             prov_spec = ONLINE_PROVIDERS[provider]
+            if provider == "azure" and not is_azure_supported_for_lang(cur_lang):
+                continue
             if provider == "silero_bot":
                 if cur_lang != "ru":
                     continue
@@ -1244,6 +1251,10 @@ class TTSEngineManager(
         if save_history and clean:
             config.add_recent_phrase(clean)
             self.history_updated.emit()
+        queue_snapshot = self._capture_queue_snapshot(
+            engine_override=str(engine_override or "").strip(),
+            voice_override=str(voice_override or "").strip(),
+        )
         payload = (
             f"__FILE__{resolved_audio}||{clean}" if resolved_audio else clean,
             False,
@@ -1255,9 +1266,70 @@ class TTSEngineManager(
             int(volume_override) if volume_override is not None else None,
             str(chat_user or "").strip().lower(),
             str(chat_msg_id or "").strip(),
+            queue_snapshot,
         )
         self.status_changed.emit(tr("tts.status.queued", "⏳ У черзі на озвучення..."))
         self._queue.put(payload)
+
+    def _capture_queue_snapshot(self, engine_override: str = "", voice_override: str = "") -> Dict[str, Any]:
+        """Знімає копію активних налаштувань TTS/DSP для фрази в момент постановки в чергу."""
+        snap_eng = str(engine_override or config.get("active_engine", "") or "").strip()
+        snap_voice = str(voice_override or ("" if engine_override else config.get("active_voice", "")) or "").strip()
+        snap_dsp = copy.deepcopy(get_engine_dsp_settings(snap_eng, snap_voice)) if snap_eng else None
+        online_item_snap: Optional[Dict[str, Any]] = None
+        if snap_eng.startswith("online:"):
+            tag = snap_eng.split(":", 1)[1] if ":" in snap_eng else "edge"
+            if tag != "edge":
+                for entry in config.get("online_items", []):
+                    if isinstance(entry, dict) and str(entry.get("id", "")) == tag:
+                        online_item_snap = {
+                            str(k): copy.deepcopy(v)
+                            for k, v in entry.items()
+                            if k != "custom_voices"
+                        }
+                        break
+        return {
+            "engine": snap_eng,
+            "voice": snap_voice,
+            "app_language": str(config.get("app_language", "uk") or "uk").strip().lower() or "uk",
+            "normalize_numbers_enabled": bool(config.get("normalize_numbers_enabled", True)),
+            "split_sentences_enabled": bool(config.get("split_sentences_enabled", True)),
+            "word_replacements_enabled": bool(config.get("word_replacements_enabled", True)),
+            "word_replacements": copy.deepcopy(config.get("word_replacements", []) or []),
+            "dsp": snap_dsp,
+            "online_item": online_item_snap,
+        }
+
+    def _prepare_tts_synth_text(self, text: str, snap: Optional[Dict[str, Any]] = None) -> str:
+        """Застосовує словник вимови, нормалізацію чисел/знаків та базові наголоси перед синтезом."""
+        s = snap if isinstance(snap, dict) else {}
+        snap_lang = str(s.get("app_language") or config.get("app_language", "uk")).strip().lower() or "uk"
+        snap_wr_enabled = (
+            bool(s["word_replacements_enabled"])
+            if "word_replacements_enabled" in s
+            else bool(config.get("word_replacements_enabled", True))
+        )
+        snap_wr_rules = s.get("word_replacements") if "word_replacements" in s else config.get("word_replacements", [])
+        snap_norm = (
+            bool(s["normalize_numbers_enabled"])
+            if "normalize_numbers_enabled" in s
+            else bool(config.get("normalize_numbers_enabled", True))
+        )
+        out = apply_word_replacements(text, snap_wr_rules if isinstance(snap_wr_rules, list) else [], enabled=snap_wr_enabled)
+        out = normalize_tts_text(out, snap_lang) if snap_norm else out
+        return apply_default_stress_fixes(out)
+
+    @staticmethod
+    def _apply_dsp_with_snapshot(
+        samples: np.ndarray,
+        sr: int,
+        engine_id: str,
+        voice_id: str,
+        dsp_override: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[np.ndarray, int]:
+        if isinstance(dsp_override, dict):
+            return apply_engine_dsp(samples, sr, engine_id, voice_id, dsp_override)
+        return apply_engine_dsp(samples, sr, engine_id, voice_id)
 
 
     def speak_quick_phrase(self, qp: Dict[str, Any]) -> None:
@@ -1372,23 +1444,57 @@ class TTSEngineManager(
             self._warmed_models.clear()
 
 
-    def _build_audio_cache_key(self, synth_text: str, engine_id: str, voice_id: str) -> Tuple[Any, ...]:
-        dsp = get_engine_dsp_settings(engine_id, voice_id)
+    def _build_audio_cache_key(
+        self,
+        synth_text: str,
+        engine_id: str,
+        voice_id: str,
+        dsp_override: Optional[Dict[str, Any]] = None,
+        snapshot: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[Any, ...]:
+        dsp = dsp_override if isinstance(dsp_override, dict) else get_engine_dsp_settings(engine_id, voice_id)
         dsp_sig = tuple(sorted((str(k), str(v)) for k, v in dsp.items()))
-        lang = str(config.get("app_language", "uk")).strip().lower()
+        lang = str((snapshot or {}).get("app_language") or config.get("app_language", "uk")).strip().lower()
+        wr_enabled = (
+            bool(snapshot["word_replacements_enabled"])
+            if isinstance(snapshot, dict) and "word_replacements_enabled" in snapshot
+            else bool(config.get("word_replacements_enabled", True))
+        )
+        wr_rules = (
+            snapshot.get("word_replacements")
+            if isinstance(snapshot, dict) and "word_replacements" in snapshot
+            else config.get("word_replacements", [])
+        )
+        wr_sig = (
+            tuple(
+                (str(r.get("source", "")), str(r.get("target", "")), bool(r.get("whole_word", True)))
+                for r in (wr_rules or [])
+                if isinstance(r, dict) and bool(r.get("enabled", True)) and str(r.get("source", "")).strip()
+            )
+            if wr_enabled
+            else ()
+        )
         online_sig = ""
         if engine_id.startswith("online:"):
             tag = engine_id.split(":", 1)[1] if ":" in engine_id else "edge"
             if tag != "edge":
-                for item in config.get("online_items", []):
-                    if isinstance(item, dict) and str(item.get("id")) == tag:
-                        safe_item = {
-                            str(k): v
-                            for k, v in item.items()
-                            if str(k).lower() not in {"api_key", "apikey", "token", "secret", "password"}
-                        }
-                        online_sig = json.dumps(safe_item, sort_keys=True, ensure_ascii=False, default=str)
-                        break
+                snap_item = (snapshot or {}).get("online_item") if isinstance(snapshot, dict) else None
+                item_src: Optional[Dict[str, Any]] = (
+                    snap_item if (isinstance(snap_item, dict) and str(snap_item.get("id", "")) == tag) else None
+                )
+                if item_src is None:
+                    for entry in config.get("online_items", []):
+                        if isinstance(entry, dict) and str(entry.get("id")) == tag:
+                            item_src = entry
+                            break
+                if item_src is not None:
+                    safe_item = {
+                        str(k): v
+                        for k, v in item_src.items()
+                        if str(k).lower() not in {"api_key", "apikey", "token", "secret", "password"}
+                        and str(k) != "custom_voices"
+                    }
+                    online_sig = json.dumps(safe_item, sort_keys=True, ensure_ascii=False, default=str)
         ov_sig = ""
         if engine_id == "omnivoice":
             from core.omnivoice_tts import get_omnivoice_cache_signature
@@ -1413,7 +1519,7 @@ class TTSEngineManager(
             from core.llama_tts import resolve_soprano_device
 
             ov_sig = f"{ov_sig}|dev:{resolve_soprano_device()}"
-        return (synth_text, engine_id, voice_id, dsp_sig, lang, online_sig, ov_sig)
+        return (synth_text, engine_id, voice_id, dsp_sig, lang, wr_sig, online_sig, ov_sig)
 
 
     def _cache_lookup(self, key: Tuple[Any, ...]) -> Optional[Tuple[np.ndarray, int, str]]:
@@ -1429,13 +1535,19 @@ class TTSEngineManager(
         text: str,
         engine_override: str = "",
         voice_override: str = "",
+        snapshot: Optional[Dict[str, Any]] = None,
     ) -> Tuple[np.ndarray, int, str]:
         """
         Виконує синтез через Головний TTS + його налаштування DSP (з розумним кешем повтору).
         Якщо Головний TTS дав збій і обрано Запасний TTS — автоматично перемикається на Запасний TTS + його DSP.
         """
-        engine_id = str(engine_override or config.get("active_engine", "")).strip()
-        voice_id = str(voice_override or ("" if engine_override else config.get("active_voice", ""))).strip()
+        snap = snapshot if isinstance(snapshot, dict) else {}
+        engine_id = str(engine_override or snap.get("engine") or config.get("active_engine", "")).strip()
+        voice_id = str(
+            voice_override
+            or (snap.get("voice") if (not engine_override or engine_override == snap.get("engine")) else "")
+            or ("" if engine_override else config.get("active_voice", ""))
+        ).strip()
 
         available = self.get_available_active_engines()
         if not available:
@@ -1448,12 +1560,18 @@ class TTSEngineManager(
         primary_voice = voice_id if voice_id in valid_voice_ids else (valid_voice_ids[0] if valid_voice_ids else "")
         primary_title = eng_entry["title"]
 
-        synth_text = (
-            normalize_tts_text(text, str(config.get("app_language", "uk")))
-            if bool(config.get("normalize_numbers_enabled", True))
-            else text
+        snap_dsp = (
+            snap.get("dsp")
+            if isinstance(snap.get("dsp"), dict) and primary_id == str(snap.get("engine") or "")
+            else None
         )
-        synth_text = apply_default_stress_fixes(synth_text)
+        snap_item = (
+            snap.get("online_item")
+            if isinstance(snap.get("online_item"), dict) and primary_id == str(snap.get("engine") or "")
+            else None
+        )
+
+        synth_text = self._prepare_tts_synth_text(text, snap)
 
         from core.omnivoice_tags import (
             build_active_reaction_specs,
@@ -1461,7 +1579,7 @@ class TTSEngineManager(
             strip_omnivoice_tags,
         )
 
-        ui_lang_cur = str(config.get("app_language") or config.get("ui_language") or "uk")
+        ui_lang_cur = str(snap.get("app_language") or config.get("app_language") or config.get("ui_language") or "uk")
 
         def _for_engine_tags(raw_txt: str, target_eng: str) -> str:
             if target_eng == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)):
@@ -1471,7 +1589,11 @@ class TTSEngineManager(
             return stripped if stripped else raw_txt
 
         primary_synth_text = _for_engine_tags(synth_text, primary_id)
-        cache_key = self._build_audio_cache_key(primary_synth_text, primary_id, primary_voice)
+        cache_key = (
+            self._build_audio_cache_key(primary_synth_text, primary_id, primary_voice, dsp_override=snap_dsp, snapshot=snap)
+            if snap
+            else self._build_audio_cache_key(primary_synth_text, primary_id, primary_voice)
+        )
         cached = self._cache_lookup(cache_key)
         if cached is not None:
             return cached
@@ -1486,8 +1608,12 @@ class TTSEngineManager(
 
         try:
             self.status_changed.emit(tr("tts.status.synth", "Синтез ({title})...", title=primary_title))
-            samples, sr = self._synthesize_dispatch(primary_id, primary_voice, primary_synth_text, 1.0)
-            samples, sr = apply_engine_dsp(samples, sr, primary_id, primary_voice)
+            samples, sr = (
+                self._synthesize_dispatch(primary_id, primary_voice, primary_synth_text, 1.0, item_override=snap_item)
+                if snap_item is not None
+                else self._synthesize_dispatch(primary_id, primary_voice, primary_synth_text, 1.0)
+            )
+            samples, sr = self._apply_dsp_with_snapshot(samples, sr, primary_id, primary_voice, snap_dsp)
             self._cache_store(cache_key, samples, sr, primary_title)
             return samples, sr, primary_title
         except Exception as primary_exc:
@@ -1524,8 +1650,12 @@ class TTSEngineManager(
                 flush=True,
             )
             try:
-                samples, sr = self._synthesize_dispatch(primary_id, primary_voice, primary_synth_text, 1.0)
-                samples, sr = apply_engine_dsp(samples, sr, primary_id, primary_voice)
+                samples, sr = (
+                    self._synthesize_dispatch(primary_id, primary_voice, primary_synth_text, 1.0, item_override=snap_item)
+                    if snap_item is not None
+                    else self._synthesize_dispatch(primary_id, primary_voice, primary_synth_text, 1.0)
+                )
+                samples, sr = self._apply_dsp_with_snapshot(samples, sr, primary_id, primary_voice, snap_dsp)
                 self._cache_store(cache_key, samples, sr, primary_title)
                 return samples, sr, primary_title
             except Exception as retry_exc:
@@ -1789,10 +1919,16 @@ class TTSEngineManager(
         text: str,
         engine_override: str = "",
         voice_override: str = "",
+        snapshot: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Повертає план стримінг-синтезу для Qwen3-TTS, якщо чанк не в кеші та немає важких full-clip DSP."""
-        engine_id = str(engine_override or config.get("active_engine", "")).strip()
-        voice_id = str(voice_override or ("" if engine_override else config.get("active_voice", ""))).strip()
+        snap = snapshot if isinstance(snapshot, dict) else {}
+        engine_id = str(engine_override or snap.get("engine") or config.get("active_engine", "")).strip()
+        voice_id = str(
+            voice_override
+            or (snap.get("voice") if (not engine_override or engine_override == snap.get("engine")) else "")
+            or ("" if engine_override else config.get("active_voice", ""))
+        ).strip()
         available = self.get_available_active_engines()
         if not available:
             return None
@@ -1812,19 +1948,14 @@ class TTSEngineManager(
         primary_voice = voice_id if voice_id in valid_voice_ids else (valid_voice_ids[0] if valid_voice_ids else "")
         primary_title = eng_entry["title"]
 
-        synth_text = (
-            normalize_tts_text(text, str(config.get("app_language", "uk")))
-            if bool(config.get("normalize_numbers_enabled", True))
-            else text
-        )
-        synth_text = format_stress_marks(apply_default_stress_fixes(synth_text), "strip")
+        synth_text = format_stress_marks(self._prepare_tts_synth_text(text, snap), "strip")
         from core.omnivoice_tags import (
             build_active_reaction_specs,
             expand_omnivoice_tags,
             strip_omnivoice_tags,
         )
 
-        ui_lang_cur = str(config.get("app_language") or config.get("ui_language") or "uk")
+        ui_lang_cur = str(snap.get("app_language") or config.get("app_language") or config.get("ui_language") or "uk")
         if primary_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)):
             specs = build_active_reaction_specs(config.data, engine_id="omnivoice", ui_lang=ui_lang_cur, base_dir=BASE_DIR)
             synth_text = expand_omnivoice_tags(synth_text, specs=specs, ui_lang=ui_lang_cur)
@@ -1832,11 +1963,20 @@ class TTSEngineManager(
             stripped = strip_omnivoice_tags(synth_text)
             if stripped:
                 synth_text = stripped
-        cache_key = self._build_audio_cache_key(synth_text, primary_id, primary_voice)
+        snap_dsp = (
+            snap.get("dsp")
+            if isinstance(snap.get("dsp"), dict) and primary_id == str(snap.get("engine") or "")
+            else None
+        )
+        cache_key = (
+            self._build_audio_cache_key(synth_text, primary_id, primary_voice, dsp_override=snap_dsp, snapshot=snap)
+            if snap
+            else self._build_audio_cache_key(synth_text, primary_id, primary_voice)
+        )
         if self._cache_lookup(cache_key) is not None:
             return None
 
-        dsp = get_engine_dsp_settings(primary_id, primary_voice)
+        dsp = snap_dsp if isinstance(snap_dsp, dict) else get_engine_dsp_settings(primary_id, primary_voice)
         any_fx = (
             bool(dsp.get("denoise_enabled", False))
             or bool(dsp.get("deess_enabled", False))
@@ -1858,6 +1998,7 @@ class TTSEngineManager(
             "cache_key": cache_key,
             "lang": lang,
             "speaker": speaker,
+            "dsp": snap_dsp,
         }
 
 
@@ -1913,7 +2054,9 @@ class TTSEngineManager(
                     raise Qwen3SynthesisCancelledError("Qwen3-TTS synthesis cancelled")
                 if raw_chunk is None or len(raw_chunk) == 0:
                     continue
-                proc_chunk, proc_sr = apply_engine_dsp(raw_chunk, sr, primary_id, primary_voice)
+                proc_chunk, proc_sr = self._apply_dsp_with_snapshot(
+                    raw_chunk, sr, primary_id, primary_voice, plan.get("dsp")
+                )
                 if proc_chunk is not None and len(proc_chunk) > 0:
                     yield proc_chunk, proc_sr
 
@@ -1981,7 +2124,11 @@ class TTSEngineManager(
             if item is None:
                 break
 
-            if len(item) >= 10:
+            snapshot: Optional[Dict[str, Any]] = None
+            if len(item) >= 11:
+                text, monitor_only, skip_spellcheck, mirror_twitch, is_viewer_chat, eng_ovr, voice_ovr, vol_ovr, chat_user, chat_msg_id, raw_snap = item[:11]
+                snapshot = raw_snap if isinstance(raw_snap, dict) else None
+            elif len(item) >= 10:
                 text, monitor_only, skip_spellcheck, mirror_twitch, is_viewer_chat, eng_ovr, voice_ovr, vol_ovr, chat_user, chat_msg_id = item[:10]
             elif len(item) >= 8:
                 text, monitor_only, skip_spellcheck, mirror_twitch, is_viewer_chat, eng_ovr, voice_ovr, vol_ovr = item[:8]
@@ -2066,8 +2213,21 @@ class TTSEngineManager(
                     split_text_for_reaction_playback,
                 )
 
-                eff_eng_id = str(eng_ovr or config.get("active_engine", "") or "").strip()
-                ui_lang_cur = str(config.get("app_language") or config.get("ui_language") or "uk")
+                eff_eng_id = str(eng_ovr or (snapshot or {}).get("engine") or config.get("active_engine", "") or "").strip()
+                eff_voice_ovr = str(
+                    voice_ovr or ((snapshot or {}).get("voice") if not eng_ovr else "") or ""
+                ).strip()
+                ui_lang_cur = str(
+                    (snapshot or {}).get("app_language")
+                    or config.get("app_language")
+                    or config.get("ui_language")
+                    or "uk"
+                )
+                split_enabled = (
+                    bool(snapshot["split_sentences_enabled"])
+                    if (isinstance(snapshot, dict) and "split_sentences_enabled" in snapshot)
+                    else bool(config.get("split_sentences_enabled", True))
+                )
                 active_rc_specs = build_active_reaction_specs(
                     config.data,
                     engine_id=eff_eng_id,
@@ -2126,7 +2286,7 @@ class TTSEngineManager(
                                 seg_text = correct_text_with_ai(seg_text)
                             sub_chunks = (
                                 split_into_sentences_punct(seg_text)
-                                if bool(config.get("split_sentences_enabled", True))
+                                if split_enabled
                                 else [seg_text]
                             )
                             if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)):
@@ -2137,7 +2297,11 @@ class TTSEngineManager(
                                 if self._cancel_batch or not self._running:
                                     break
                                 t0 = time.perf_counter()
-                                samples, sr, _ = self._synthesize_with_fallback(sc, eng_ovr, voice_ovr)
+                                samples, sr, _ = (
+                                    self._synthesize_with_fallback(sc, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                                    if snapshot is not None
+                                    else self._synthesize_with_fallback(sc, eng_ovr, voice_ovr)
+                                )
                                 synth_ms = int((time.perf_counter() - t0) * 1000)
                                 if self._cancel_batch or not self._running:
                                     break
@@ -2171,7 +2335,7 @@ class TTSEngineManager(
                     text = expand_omnivoice_tags(text, specs=active_rc_specs, ui_lang=ui_lang_cur)
                 chunks = (
                     split_into_sentences_punct(text)
-                    if bool(config.get("split_sentences_enabled", True))
+                    if split_enabled
                     else [text]
                 )
                 if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)):
@@ -2186,15 +2350,24 @@ class TTSEngineManager(
                         next_future = None
                         t_pref = time.perf_counter()
 
-                        first_stream_plan = self._resolve_qwen3_stream_plan(chunks[0], eng_ovr, voice_ovr)
+                        def _submit_chunk(c_txt: str):
+                            if snapshot is not None:
+                                return prefetch_pool.submit(
+                                    self._synthesize_with_fallback, c_txt, eff_eng_id, eff_voice_ovr, snapshot=snapshot
+                                )
+                            return prefetch_pool.submit(self._synthesize_with_fallback, c_txt, eng_ovr, voice_ovr)
+
+                        first_stream_plan = (
+                            self._resolve_qwen3_stream_plan(chunks[0], eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                            if snapshot is not None
+                            else self._resolve_qwen3_stream_plan(chunks[0], eng_ovr, voice_ovr)
+                        )
                         if first_stream_plan is not None:
                             def _start_chunk1_prefetch() -> None:
                                 nonlocal next_future, t_pref
                                 if next_future is None and not self._cancel_batch and self._running:
                                     t_pref = time.perf_counter()
-                                    next_future = prefetch_pool.submit(
-                                        self._synthesize_with_fallback, chunks[1], eng_ovr, voice_ovr
-                                    )
+                                    next_future = _submit_chunk(chunks[1])
 
                             streamed_first = self._speak_qwen3_streaming_chunk(
                                 chunks[0],
@@ -2212,21 +2385,17 @@ class TTSEngineManager(
                                 start_idx = 1
                                 if next_future is None and not self._cancel_batch and self._running:
                                     t_pref = time.perf_counter()
-                                    next_future = prefetch_pool.submit(
-                                        self._synthesize_with_fallback, chunks[1], eng_ovr, voice_ovr
-                                    )
+                                    next_future = _submit_chunk(chunks[1])
 
                         if start_idx == 0:
                             t_pref = time.perf_counter()
-                            next_future = prefetch_pool.submit(
-                                self._synthesize_with_fallback, chunks[0], eng_ovr, voice_ovr
-                            )
+                            next_future = _submit_chunk(chunks[0])
 
                         for idx in range(start_idx, len(chunks)):
                             if self._cancel_batch or not self._running:
                                 break
                             if not next_future.done():
-                                cur_eng = str(eng_ovr or config.get("active_engine", "") or "").strip()
+                                cur_eng = str(eff_eng_id or config.get("active_engine", "") or "").strip()
                                 cur_title = str(ENGINE_SPECS.get(cur_eng, {}).get("title") or cur_eng or "TTS")
                                 self.status_changed.emit(tr("tts.status.synth", "Синтез ({title})...", title=cur_title))
                             samples, sr, _ = next_future.result()
@@ -2235,9 +2404,7 @@ class TTSEngineManager(
                                 break
                             if idx + 1 < len(chunks):
                                 t_pref = time.perf_counter()
-                                next_future = prefetch_pool.submit(
-                                    self._synthesize_with_fallback, chunks[idx + 1], eng_ovr, voice_ovr
-                                )
+                                next_future = _submit_chunk(chunks[idx + 1])
                             if samples is not None and len(samples) > 0:
                                 duration = len(samples) / float(sr)
                                 self.status_changed.emit(tr("tts.status.speaking_ms", "Озвучення ({ms} мс)...", ms=synth_ms))
@@ -2270,7 +2437,11 @@ class TTSEngineManager(
                     for chunk in chunks:
                         if self._cancel_batch or not self._running:
                             break
-                        stream_plan = self._resolve_qwen3_stream_plan(chunk, eng_ovr, voice_ovr)
+                        stream_plan = (
+                            self._resolve_qwen3_stream_plan(chunk, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                            if snapshot is not None
+                            else self._resolve_qwen3_stream_plan(chunk, eng_ovr, voice_ovr)
+                        )
                         if stream_plan is not None:
                             if self._speak_qwen3_streaming_chunk(
                                 chunk,
@@ -2289,7 +2460,11 @@ class TTSEngineManager(
                                 break
 
                         t0 = time.perf_counter()
-                        samples, sr, _ = self._synthesize_with_fallback(chunk, eng_ovr, voice_ovr)
+                        samples, sr, _ = (
+                            self._synthesize_with_fallback(chunk, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                            if snapshot is not None
+                            else self._synthesize_with_fallback(chunk, eng_ovr, voice_ovr)
+                        )
                         synth_ms = int((time.perf_counter() - t0) * 1000)
 
                         if self._cancel_batch or not self._running:
@@ -2382,6 +2557,7 @@ class TTSEngineManager(
         voice_id: str,
         text: str,
         speed: float,
+        item_override: Optional[Dict[str, Any]] = None,
     ) -> Tuple[np.ndarray, int]:
         self.unload_idle_engines()
         if engine_id in ("piper", "silero", "holos", "teratts") and engine_id in self._engines:
@@ -2394,6 +2570,8 @@ class TTSEngineManager(
         if eng is not None:
             return eng.synthesize(text, voice_id, speed)
         if engine_id.startswith("online:"):
+            if item_override is not None:
+                return self._synth_online_item(engine_id, voice_id, text, speed, item_override=item_override)
             return self._synth_online_item(engine_id, voice_id, text, speed)
         raise RuntimeError(tr("tts.err.select_active_voice", "Оберіть активний голос у розділі «Голос та Озвучка»."))
 
