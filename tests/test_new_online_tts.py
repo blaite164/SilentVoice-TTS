@@ -383,6 +383,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertIn("deepgram", en_tabs)
                     self.assertNotIn("polly", en_tabs)
                     self.assertNotIn("silero_bot", en_tabs)
+                    self.assertEqual(dlg_en._provider_tabs._grid.rowCount(), 2)
                 finally:
                     dlg_en.close()
                     dlg_en.deleteLater()

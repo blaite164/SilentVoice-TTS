@@ -1356,6 +1356,79 @@ class OmniVoiceSettingsDialog(QDialog):
             _dlg_ns().QTimer.singleShot(0, lambda: center_dialog_on_screen(self))
 
 
+class _TwoRowProviderTabBar(QWidget):
+    """Дворядна панель вкладок провайдерів без горизонтального скролу."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setHorizontalSpacing(6)
+        self._grid.setVerticalSpacing(6)
+        self._buttons: List[QPushButton] = []
+        self._tab_data: List[Any] = []
+        self._current_index: int = -1
+
+    def addTab(self, label: str, data: Any = None) -> int:
+        idx = len(self._buttons)
+        btn = QPushButton(label, self)
+        btn.setCheckable(True)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        btn.setStyleSheet(
+            "QPushButton { background-color: #252B3D; color: #CBD5E1; border: 1px solid #38415C; "
+            "border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; }"
+            "QPushButton:hover { background-color: #30374F; color: #FFFFFF; }"
+            "QPushButton:checked { background-color: #635BFF; color: #FFFFFF; border-color: #827BFF; }"
+        )
+        btn.clicked.connect(lambda _checked=False, i=idx: self.setCurrentIndex(i))
+        self._buttons.append(btn)
+        self._tab_data.append(data)
+        self._relayout()
+        return idx
+
+    def _relayout(self) -> None:
+        while self._grid.count():
+            self._grid.takeAt(0)
+        n = len(self._buttons)
+        if n == 0:
+            return
+        cols = (n + 1) // 2 if n > 4 else n
+        for i, btn in enumerate(self._buttons):
+            row = 0 if i < cols else 1
+            col = i if i < cols else (i - cols)
+            self._grid.addWidget(btn, row, col)
+
+    def count(self) -> int:
+        return len(self._buttons)
+
+    def tabData(self, index: int) -> Any:
+        if 0 <= index < len(self._tab_data):
+            return self._tab_data[index]
+        return None
+
+    def setTabData(self, index: int, data: Any) -> None:
+        if 0 <= index < len(self._tab_data):
+            self._tab_data[index] = data
+
+    def currentIndex(self) -> int:
+        return self._current_index
+
+    def setCurrentIndex(self, index: int) -> None:
+        if not (0 <= index < len(self._buttons)):
+            return
+        changed = index != self._current_index
+        self._current_index = index
+        for i, btn in enumerate(self._buttons):
+            btn.blockSignals(True)
+            btn.setChecked(i == index)
+            btn.blockSignals(False)
+        if changed:
+            self.currentChanged.emit(index)
+
+
 class OnlineVoiceSamplesDialog(QDialog):
     """Вікно з вкладками під кожну доступну онлайн-TTS для прослуховування прикладів голосів."""
 
@@ -1407,22 +1480,12 @@ class OnlineVoiceSamplesDialog(QDialog):
         hdr_label.setObjectName("dialogTitle")
         lay.addWidget(hdr_label)
 
-        self._provider_tabs = QTabBar()
-        self._provider_tabs.setExpanding(False)
-        self._provider_tabs.setDrawBase(False)
-        self._provider_tabs.setUsesScrollButtons(True)
-        self._provider_tabs.setStyleSheet(
-            "QTabBar::tab { background-color: #252B3D; color: #CBD5E1; border: 1px solid #38415C; "
-            "border-radius: 8px; padding: 6px 12px; margin-right: 6px; font-size: 12.5px; font-weight: 600; }"
-            "QTabBar::tab:hover { background-color: #30374F; color: #FFFFFF; }"
-            "QTabBar::tab:selected { background-color: #635BFF; color: #FFFFFF; border-color: #827BFF; }"
-        )
+        self._provider_tabs = _TwoRowProviderTabBar(self)
         init_idx = 0
         init_clean = str(initial_provider or "").strip().lower()
         for prov_key in self._providers:
             tab_lbl = self._TAB_LABELS.get(prov_key) or str(ONLINE_PROVIDERS.get(prov_key, {}).get("title", prov_key))
-            t_idx = self._provider_tabs.addTab(tab_lbl)
-            self._provider_tabs.setTabData(t_idx, prov_key)
+            t_idx = self._provider_tabs.addTab(tab_lbl, prov_key)
             if init_clean and prov_key == init_clean:
                 init_idx = t_idx
         if self._provider_tabs.count() > 0:
