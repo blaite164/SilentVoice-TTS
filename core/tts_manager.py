@@ -97,6 +97,7 @@ from core.tts.specs import (
     AZURE_STYLED_LANGS,
     CLONE_DEMO_SAMPLES_SUBDIR,
     CLONE_ENGINE_IDS,
+    DEEPGRAM_SUPPORTED_LANGS,
     ENGINE_SPECS,
     FFMPEG_DIR,
     FFMPEG_DOWNLOAD_URLS,
@@ -105,7 +106,11 @@ from core.tts.specs import (
     FISH_AUDIO_API_MODELS,
     GOOGLE_FREE_SAFE_LIMITS,
     GOOGLE_USAGE_FILE,
+    LOCAL_TTS_API_PRESETS,
     ONLINE_PROVIDERS,
+    POLLY_ENGINES,
+    POLLY_REGIONS,
+    POLLY_SUPPORTED_LANGS,
     SHARED_CLONE_SAMPLES_SUBDIR,
     _SAMPLE_FEMALE_DIR_NAMES,
     _SAMPLE_FEMALE_TOKEN_RE,
@@ -127,8 +132,10 @@ from core.tts.specs import (
     get_clone_demo_samples,
     get_samples_for_engine,
     is_azure_supported_for_lang,
+    is_deepgram_supported_for_lang,
     is_ffmpeg_installed,
     is_network_or_download_error,
+    is_polly_supported_for_lang,
     load_google_month_usage_map,
     record_google_usage,
     register_custom_clone_sample,
@@ -243,6 +250,7 @@ class TTSEngineManager(
             "elevenlabs": "https://api.elevenlabs.io",
             "openai": "https://api.openai.com",
             "gemini_tts": "https://generativelanguage.googleapis.com",
+            "deepgram": "https://api.deepgram.com",
         }
         try:
             proxies = get_active_api_proxies()
@@ -254,6 +262,12 @@ class TTSEngineManager(
                     raw_reg = str(item.get("region", "eastus") or "eastus").strip().lower()
                     reg = re.sub(r"[^a-z0-9-]", "", raw_reg) or "eastus"
                     target_url = f"https://{reg}.tts.speech.microsoft.com"
+                elif prov == "polly":
+                    if not str(item.get("secret_key", "")).strip():
+                        continue
+                    raw_reg = str(item.get("region", "us-east-1") or "us-east-1").strip().lower()
+                    reg = re.sub(r"[^a-z0-9-]", "", raw_reg) or "us-east-1"
+                    target_url = f"https://polly.{reg}.amazonaws.com"
                 elif prov in hosts:
                     target_url = hosts[prov]
                 else:
@@ -1071,6 +1085,10 @@ class TTSEngineManager(
             prov_spec = ONLINE_PROVIDERS[provider]
             if provider == "azure" and not is_azure_supported_for_lang(cur_lang):
                 continue
+            if provider == "deepgram" and not is_deepgram_supported_for_lang(cur_lang):
+                continue
+            if provider == "polly" and not is_polly_supported_for_lang(cur_lang):
+                continue
             if provider == "silero_bot":
                 if cur_lang != "ru":
                     continue
@@ -1156,6 +1174,16 @@ class TTSEngineManager(
                         else:
                             raw_voices.append(dict(cv))
 
+            if provider == "local_tts_api":
+                custom_v = str(item.get("custom_voice", "") or "").strip()
+                if custom_v and not any(str(v.get("id", "")) == custom_v for v in raw_voices):
+                    raw_voices = [{
+                        "id": custom_v,
+                        "name": custom_v,
+                        "gender": None,
+                        "lang": "multi",
+                    }] + raw_voices
+
             lang_voices = self._filter_voices_by_lang(raw_voices, cur_lang)
             if provider == "edge" and not lang_voices:
                 lang_voices = self._get_dynamic_edge_voices(cur_lang)
@@ -1164,7 +1192,11 @@ class TTSEngineManager(
             title = (
                 prov_spec["title"]
                 if provider == "gemini_tts"
-                else str(item.get("title", prov_spec["title"])).strip() or prov_spec["title"]
+                else (
+                    tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+                    if provider == "local_tts_api"
+                    else str(item.get("title", prov_spec["title"])).strip() or prov_spec["title"]
+                )
             )
             available.append({
                 "id": f"online:{item_id}",
@@ -1506,7 +1538,7 @@ class TTSEngineManager(
                     safe_item = {
                         str(k): v
                         for k, v in item_src.items()
-                        if str(k).lower() not in {"api_key", "apikey", "token", "secret", "password"}
+                        if str(k).lower() not in {"api_key", "apikey", "token", "secret", "secret_key", "password"}
                         and str(k) != "custom_voices"
                     }
                     online_sig = json.dumps(safe_item, sort_keys=True, ensure_ascii=False, default=str)

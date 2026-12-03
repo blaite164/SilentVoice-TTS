@@ -123,11 +123,16 @@ from core.tts_manager import (
     ENGINE_SPECS,
     FFMPEG_ENGINE_ID,
     FISH_AUDIO_API_MODELS,
+    LOCAL_TTS_API_PRESETS,
     ONLINE_PROVIDERS,
+    POLLY_ENGINES,
+    POLLY_REGIONS,
     _resolve_dsp_key_and_defaults,
     get_engine_dsp_settings,
     is_azure_supported_for_lang,
+    is_deepgram_supported_for_lang,
     is_ffmpeg_installed,
+    is_polly_supported_for_lang,
     register_custom_clone_sample,
     save_engine_dsp_settings,
     tts_manager,
@@ -1246,6 +1251,7 @@ class MainWindow(QMainWindow):
         self._online_status_labels: Dict[str, QLabel] = {}
         self._online_model_combos: Dict[str, QComboBox] = {}
         self._online_catalog_connected: Dict[str, bool] = {}
+        self._azure_settings_btns: Dict[str, QPushButton] = {}
         self._ai_debounce_timers: Dict[str, QTimer] = {}
         self._ai_status_labels: Dict[str, QLabel] = {}
         self._ai_model_combos: Dict[str, QComboBox] = {}
@@ -1833,6 +1839,9 @@ class MainWindow(QMainWindow):
         elevenlabs_label = tr("online.add.elevenlabs", "ElevenLabs API (клонування)")
         openai_label = tr("online.add.openai", "OpenAI TTS API (тільки платно)")
         azure_label = tr("online.add.azure", "Microsoft Azure TTS API (стилі голосу)")
+        deepgram_label = tr("online.add.deepgram", "Deepgram Aura-2 TTS API (швидкий, $200 старт)")
+        polly_label = tr("online.add.polly", "Amazon Polly TTS API (AWS)")
+        local_tts_label = tr("online.add.local_tts_api", "Локальний TTS-сервер (OpenAI-сумісний)")
         items = (
             [
                 ("Microsoft Edge-TTS", "edge"),
@@ -1855,6 +1864,11 @@ class MainWindow(QMainWindow):
         )
         if is_azure_supported_for_lang(lang):
             items.append((azure_label, "azure"))
+        if is_deepgram_supported_for_lang(lang):
+            items.append((deepgram_label, "deepgram"))
+        if is_polly_supported_for_lang(lang):
+            items.append((polly_label, "polly"))
+        items.append((local_tts_label, "local_tts_api"))
         existing_providers = {
             str(item.get("provider", "")).strip()
             for item in config.get("online_items", [])
@@ -2489,10 +2503,12 @@ class MainWindow(QMainWindow):
 
         self._online_status_labels.clear()
         self._online_model_combos.clear()
+        self._azure_settings_btns.clear()
         for k in list(self._engine_cards_ui.keys()):
             if k not in ENGINE_SPECS:
                 self._engine_cards_ui.pop(k, None)
         online_items: List[Dict[str, Any]] = list(config.get("online_items", []))
+        cur_app_lang = str(config.get("app_language", "en"))
         for item in online_items:
             item_id = str(item.get("id", ""))
             prov_key = str(item.get("provider", "google"))
@@ -2500,7 +2516,11 @@ class MainWindow(QMainWindow):
             title_str = (
                 "Google AI Studio (Gemini TTS)"
                 if prov_key == "gemini_tts"
-                else str(item.get("title", prov_spec["title"]))
+                else (
+                    tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+                    if prov_key == "local_tts_api"
+                    else str(item.get("title", prov_spec["title"]))
+                )
             )
             saved_key = str(item.get("api_key", ""))
 
@@ -2588,10 +2608,207 @@ class MainWindow(QMainWindow):
                 self.online_cards_layout.addWidget(card)
                 continue
 
-            if prov_key == "azure" and not is_azure_supported_for_lang(str(config.get("app_language", "en"))):
+            if prov_key == "azure" and not is_azure_supported_for_lang(cur_app_lang):
+                continue
+            if prov_key == "deepgram" and not is_deepgram_supported_for_lang(cur_app_lang):
+                continue
+            if prov_key == "polly" and not is_polly_supported_for_lang(cur_app_lang):
                 continue
 
-            # Верхній рядок блоку (Google / ElevenLabs / OpenAI / Azure): Назва зліва, справа кнопки
+            if prov_key == "local_tts_api":
+                top_r = QHBoxLayout()
+                top_r.setSpacing(8)
+                t_lbl = QLabel(f"<b>{title_str}</b>")
+                t_lbl.setStyleSheet("color: #FFFFFF; font-size: 14px;")
+                top_r.addWidget(t_lbl)
+                top_r.addStretch(1)
+
+                guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
+                guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                guide_btn.setToolTip(tr("local_tts.guide_tip", "Як підключити локальний TTS-сервер"))
+                guide_btn.clicked.connect(lambda checked=False, p=prov_key: ApiGuideDialog(p, self).exec())
+                top_r.addWidget(guide_btn)
+
+                del_btn = QPushButton(tr("ui_137", "Видалити"))
+                del_btn.setProperty("class", "dangerBtn")
+                del_btn.setMinimumWidth(96)
+                del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                del_btn.clicked.connect(lambda checked=False, iid=item_id: self._on_delete_online_item(iid))
+                top_r.addWidget(del_btn)
+                c_lay.addLayout(top_r)
+
+                local_form = QFormLayout()
+                local_form.setContentsMargins(0, 0, 0, 0)
+                local_form.setHorizontalSpacing(8)
+                local_form.setVerticalSpacing(8)
+                local_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+                c_lay.addLayout(local_form)
+
+                saved_url = str(item.get("base_url", prov_spec.get("default_base_url", "http://127.0.0.1:8880/v1")) or "").strip()
+                saved_model = str(item.get("model", prov_spec.get("default_model", "kokoro")) or "").strip()
+
+                preset_lbl = QLabel(tr("local_tts.card.preset_lbl", "Сервер:"))
+                preset_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                preset_combo = QComboBox()
+                preset_combo.setMinimumWidth(140)
+                preset_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                matched_preset_idx = -1
+                for idx_p, p_info in enumerate(LOCAL_TTS_API_PRESETS):
+                    preset_combo.addItem(p_info["title"], p_info["id"])
+                    if saved_url.rstrip("/") == p_info["base_url"].rstrip("/"):
+                        matched_preset_idx = idx_p
+                preset_combo.addItem(tr("local_tts.preset.custom", "Власна адреса"), "__custom__")
+                preset_combo.setCurrentIndex(matched_preset_idx if matched_preset_idx >= 0 else preset_combo.count() - 1)
+                local_form.addRow(preset_lbl, preset_combo)
+
+                url_r = QHBoxLayout()
+                url_r.setContentsMargins(0, 0, 0, 0)
+                url_r.setSpacing(8)
+                url_lbl = QLabel(tr("ui_local_api_url", "Адреса сервера:"))
+                url_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                url_edit = QLineEdit(saved_url)
+                url_edit.setMinimumWidth(120)
+                url_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                url_edit.setPlaceholderText("http://127.0.0.1:8880/v1")
+                url_edit.setToolTip(tr("local_tts.card.url_tip", "Адреса запущеного OpenAI-сумісного TTS-сервера (наприклад, http://127.0.0.1:8880/v1)"))
+                url_r.addWidget(url_edit, 1)
+
+                connect_btn = QPushButton(tr("local_tts.card.connect_btn", "🔄 Підключити"))
+                connect_btn.setStyleSheet("padding: 7px 10px;")
+                connect_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                connect_btn.clicked.connect(
+                    lambda checked=False, iid=item_id, btn=connect_btn: self._start_fetch_provider_catalog(
+                        iid, btn, silent=False
+                    )
+                )
+                url_r.addWidget(connect_btn)
+                local_form.addRow(url_lbl, url_r)
+
+                mv_r = QHBoxLayout()
+                mv_r.setContentsMargins(0, 0, 0, 0)
+                mv_r.setSpacing(8)
+                mod_lbl = QLabel(tr("ui_150", "Модель:"))
+                mod_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                mod_combo = QComboBox()
+                mod_combo.setEditable(True)
+                mod_combo.setMinimumWidth(100)
+                mod_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                local_models: List[str] = []
+                for m_cand in [saved_model, *(item.get("available_models") or []), "kokoro", "tts-1"]:
+                    ms = str(m_cand or "").strip()
+                    if ms and ms not in local_models:
+                        local_models.append(ms)
+                for ms in local_models:
+                    mod_combo.addItem(ms, ms)
+                m_idx = mod_combo.findText(saved_model)
+                if m_idx >= 0:
+                    mod_combo.setCurrentIndex(m_idx)
+                else:
+                    mod_combo.setEditText(saved_model)
+                mod_combo.currentTextChanged.connect(
+                    lambda val, iid=item_id: self._on_online_item_field_changed(iid, "model", val.strip())
+                )
+                mv_r.addWidget(mod_combo, 1)
+
+                cv_lbl = QLabel(tr("local_tts.card.voice_lbl", "Голос:"))
+                cv_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                cv_tip = tr(
+                    "local_tts.card.voice_tip",
+                    "Необов'язково: зазвичай голоси підтягуються у верхній список «Голос». Введіть ID вручну, лише якщо сервер не віддає список голосів.",
+                )
+                cv_lbl.setToolTip(cv_tip)
+                mv_r.addWidget(cv_lbl)
+
+                cv_edit = QLineEdit(str(item.get("custom_voice", "")))
+                cv_edit.setMinimumWidth(100)
+                cv_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                cv_edit.setPlaceholderText(tr("local_tts.card.voice_ph", "Авто або ID голосу"))
+                cv_edit.setToolTip(cv_tip)
+                cv_edit.textChanged.connect(
+                    lambda val, iid=item_id: (
+                        self._on_online_item_field_changed(iid, "custom_voice", val.strip()),
+                        self._sync_tts_page_selectors(),
+                    )
+                )
+                mv_r.addWidget(cv_edit, 1)
+                local_form.addRow(mod_lbl, mv_r)
+
+                def _on_local_preset_changed(
+                    _idx: int,
+                    iid: str = item_id,
+                    p_cb: QComboBox = preset_combo,
+                    u_ed: QLineEdit = url_edit,
+                    m_cb: QComboBox = mod_combo,
+                ) -> None:
+                    pid = str(p_cb.currentData() or "")
+                    preset = next((p for p in LOCAL_TTS_API_PRESETS if p["id"] == pid), None)
+                    if not preset:
+                        return
+                    u_ed.blockSignals(True)
+                    u_ed.setText(preset["base_url"])
+                    u_ed.blockSignals(False)
+                    self._on_online_item_field_changed(iid, "base_url", preset["base_url"])
+                    m_cb.blockSignals(True)
+                    idx_m = m_cb.findText(preset["model"])
+                    if idx_m >= 0:
+                        m_cb.setCurrentIndex(idx_m)
+                    else:
+                        m_cb.setEditText(preset["model"])
+                    m_cb.blockSignals(False)
+                    self._on_online_item_field_changed(iid, "model", preset["model"])
+
+                def _on_local_url_edited(
+                    val: str,
+                    iid: str = item_id,
+                    p_cb: QComboBox = preset_combo,
+                ) -> None:
+                    clean_u = val.strip()
+                    self._on_online_item_field_changed(iid, "base_url", clean_u)
+                    found = next((i for i, p in enumerate(LOCAL_TTS_API_PRESETS) if p["base_url"].rstrip("/") == clean_u.rstrip("/")), -1)
+                    p_cb.blockSignals(True)
+                    p_cb.setCurrentIndex(found if found >= 0 else p_cb.count() - 1)
+                    p_cb.blockSignals(False)
+
+                preset_combo.currentIndexChanged.connect(_on_local_preset_changed)
+                url_edit.textChanged.connect(_on_local_url_edited)
+
+                key_checkbox = QCheckBox(tr("ui_local_api_key", "Сервер просить ключ доступу"))
+                key_checkbox.setChecked(bool(saved_key))
+                local_key_edit = QLineEdit(saved_key)
+                local_key_edit.setMinimumWidth(120)
+                local_key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                local_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+                local_key_edit.setPlaceholderText(tr("ui_local_api_key_ph", "Вставте ключ доступу, якщо сервер його вимагає"))
+                local_key_edit.setVisible(bool(saved_key))
+                local_key_edit.textChanged.connect(
+                    lambda val, iid=item_id: self._on_online_item_field_changed(iid, "api_key", val.strip())
+                )
+
+                def _toggle_local_tts_key(enabled: bool, edit: QLineEdit = local_key_edit) -> None:
+                    edit.setVisible(enabled)
+                    if not enabled:
+                        edit.clear()
+
+                key_checkbox.toggled.connect(_toggle_local_tts_key)
+                local_form.addRow(key_checkbox, local_key_edit)
+
+                c_cnt = len(list(item.get("custom_voices") or []))
+                if c_cnt > 0 and self._online_catalog_connected.get(item_id, False):
+                    l_st = tr("local_tts.status.connected", "🟢 Підключено: знайдено {count} голосів", count=c_cnt)
+                elif c_cnt > 0:
+                    l_st = tr("local_tts.status.cached", "🟢 Збережено {count} голосів (натисніть «🔄 Підключити» для оновлення)", count=c_cnt)
+                else:
+                    l_st = tr("local_tts.status.idle", "⚪ Запустіть локальний TTS-сервер і натисніть «🔄 Підключити»")
+                st_lbl = QLabel(l_st)
+                st_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
+                st_lbl.setWordWrap(True)
+                self._online_status_labels[item_id] = st_lbl
+                c_lay.addWidget(st_lbl)
+
+                self.online_cards_layout.addWidget(card)
+                continue
+
+            # Верхній рядок блоку (Google / ElevenLabs / OpenAI / Azure / Deepgram / Polly): Назва зліва, справа кнопки
             top_r = QHBoxLayout()
             top_r.setSpacing(8)
 
@@ -2608,6 +2825,8 @@ class MainWindow(QMainWindow):
                 )
                 _fit_compact_action_btn(az_settings_btn)
                 az_settings_btn.clicked.connect(lambda checked=False, iid=item_id: self._open_azure_settings_dialog(iid))
+                az_settings_btn.setVisible(self._is_azure_item_connected(item))
+                self._azure_settings_btns[item_id] = az_settings_btn
                 top_r.addWidget(az_settings_btn)
 
             guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
@@ -2637,14 +2856,22 @@ class MainWindow(QMainWindow):
             key_r.setContentsMargins(0, 0, 0, 0)
             key_r.setSpacing(8)
 
-            key_lbl = QLabel(tr("ui_143", "API ключ:"))
+            key_lbl = QLabel(
+                tr("polly.card.access_key_lbl", "Access Key ID:")
+                if prov_key == "polly"
+                else tr("ui_143", "API ключ:")
+            )
             key_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
 
             key_edit = QLineEdit(saved_key)
             key_edit.setMinimumWidth(120)
             key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-            key_edit.setPlaceholderText(tr("ui_144", "Вставте ваш API ключ сюди..."))
+            key_edit.setPlaceholderText(
+                tr("polly.card.access_key_ph", "Вставте AWS Access Key ID (AKIA...)...")
+                if prov_key == "polly"
+                else tr("ui_144", "Вставте ваш API ключ сюди...")
+            )
             key_edit.textChanged.connect(lambda val, iid=item_id: self._on_online_item_key_changed(iid, val))
             key_r.addWidget(key_edit, 1)
 
@@ -2933,7 +3160,7 @@ class MainWindow(QMainWindow):
                 else:
                     reg_combo.setEditText(cur_reg)
                 reg_combo.currentTextChanged.connect(
-                    lambda val, iid=item_id: self._on_online_item_field_changed(iid, "region", val.strip().lower() or "eastus")
+                    lambda val, iid=item_id: self._on_azure_region_changed(iid, val.strip().lower() or "eastus")
                 )
                 az_row.addWidget(reg_combo, 1)
 
@@ -2948,9 +3175,97 @@ class MainWindow(QMainWindow):
                 az_row.addWidget(az_fetch_btn)
                 online_form.addRow(reg_lbl, az_row)
 
+            if prov_key == "polly":
+                sec_r = QHBoxLayout()
+                sec_r.setContentsMargins(0, 0, 0, 0)
+                sec_r.setSpacing(8)
+                sec_lbl = QLabel(tr("polly.card.secret_key_lbl", "Secret Key:"))
+                sec_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+
+                saved_secret = str(item.get("secret_key", ""))
+                sec_edit = QLineEdit(saved_secret)
+                sec_edit.setMinimumWidth(120)
+                sec_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                sec_edit.setEchoMode(QLineEdit.EchoMode.Password)
+                sec_edit.setPlaceholderText(tr("polly.card.secret_key_ph", "Вставте AWS Secret Access Key..."))
+                sec_edit.textChanged.connect(lambda val, iid=item_id: self._on_online_item_secret_changed(iid, val))
+                sec_r.addWidget(sec_edit, 1)
+
+                sec_show_btn = QPushButton(tr("ui_145", "Показати"))
+                sec_show_btn.setMinimumWidth(96)
+                sec_show_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                sec_show_btn.clicked.connect(
+                    lambda checked=False, edit=sec_edit, btn=sec_show_btn: _toggle_echo(checked, edit, btn)
+                )
+                sec_r.addWidget(sec_show_btn)
+                online_form.addRow(sec_lbl, sec_r)
+
+                p_row = QHBoxLayout()
+                p_row.setContentsMargins(0, 0, 0, 0)
+                p_row.setSpacing(8)
+                p_reg_lbl = QLabel(tr("azure.card.region_lbl", "Регіон:"))
+                p_reg_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+
+                p_reg_combo = QComboBox()
+                p_reg_combo.setEditable(True)
+                p_reg_combo.setMinimumWidth(115)
+                p_reg_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                for reg_val in POLLY_REGIONS:
+                    p_reg_combo.addItem(reg_val, reg_val)
+                cur_p_reg = str(item.get("region", "us-east-1") or "us-east-1").strip().lower()
+                p_reg_idx = p_reg_combo.findText(cur_p_reg, Qt.MatchFlag.MatchFixedString)
+                if p_reg_idx >= 0:
+                    p_reg_combo.setCurrentIndex(p_reg_idx)
+                else:
+                    p_reg_combo.setEditText(cur_p_reg)
+                p_reg_combo.currentTextChanged.connect(
+                    lambda val, iid=item_id: self._on_online_item_field_changed(iid, "region", val.strip().lower() or "us-east-1")
+                )
+                p_row.addWidget(p_reg_combo, 1)
+
+                p_eng_lbl = QLabel(tr("polly.card.engine_lbl", "Рушій:"))
+                p_eng_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+                p_row.addWidget(p_eng_lbl)
+
+                p_eng_combo = QComboBox()
+                p_eng_combo.setMinimumWidth(100)
+                p_eng_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                polly_engine_labels = {
+                    "auto": tr("polly.engine.auto", "Авто (Neural)"),
+                    "neural": "Neural",
+                    "standard": "Standard",
+                    "generative": "Generative",
+                    "long-form": "Long-form",
+                }
+                for eng_val in POLLY_ENGINES:
+                    p_eng_combo.addItem(polly_engine_labels.get(eng_val, eng_val), eng_val)
+                cur_p_eng = str(item.get("polly_engine", "auto") or "auto").strip().lower()
+                p_eng_idx = p_eng_combo.findData(cur_p_eng)
+                if p_eng_idx >= 0:
+                    p_eng_combo.setCurrentIndex(p_eng_idx)
+                p_eng_combo.currentIndexChanged.connect(
+                    lambda _idx, iid=item_id, cb=p_eng_combo: self._on_online_item_field_changed(
+                        iid, "polly_engine", str(cb.currentData() or "auto")
+                    )
+                )
+                p_row.addWidget(p_eng_combo, 1)
+
+                p_fetch_btn = QPushButton(tr("ui_139", "🔄 Оновити голоси"))
+                p_fetch_btn.setStyleSheet(_compact_inline_btn_css)
+                p_fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                p_fetch_btn.clicked.connect(
+                    lambda checked=False, iid=item_id, btn=p_fetch_btn: self._start_fetch_provider_catalog(
+                        iid, btn, silent=False
+                    )
+                )
+                p_row.addWidget(p_fetch_btn)
+                online_form.addRow(p_reg_lbl, p_row)
+
             c_cnt = len(list(item.get("custom_voices") or []))
             if c_cnt > 0:
                 st_text = tr("ui_f_004", "🟢 Авто-пошук: знайдено {count} голосів з API", count=c_cnt)
+            elif prov_key == "polly" and (not str(item.get("api_key", "")).strip() or not str(item.get("secret_key", "")).strip()):
+                st_text = tr("polly.card.enter_keys_hint", "⚪ Введіть Access Key ID та Secret Access Key — голоси підтягнуться автоматично")
             elif str(item.get("api_key", "")).strip():
                 st_text = tr("ui_167", "🟡 Очікується авто-пошук голосів з API...")
             else:
@@ -2963,12 +3278,28 @@ class MainWindow(QMainWindow):
                     except (TypeError, ValueError):
                         cur_deg = 1.0
                     st_text += tr("azure.card.style_suffix", " • 🎭 Стиль: {style} ({deg}x)", style=cur_style, deg=f"{cur_deg:.2f}")
-                elif c_cnt == 0 and not str(item.get("api_key", "")).strip():
-                    st_text = tr("azure.card.enter_key_hint", "⚪ Введіть API ключ і регіон Azure Speech, або відкрийте «Налаштування» для вибору стилю")
+                elif not self._is_azure_item_connected(item) and not str(item.get("api_key", "")).strip():
+                    st_text = tr("azure.card.enter_key_hint", "⚪ Введіть API ключ і регіон Azure Speech — після підключення з'явиться кнопка «Налаштування» стилів")
             st_lbl = QLabel(st_text)
             st_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
             self._online_status_labels[item_id] = st_lbl
-            c_lay.addWidget(st_lbl)
+            if prov_key == "deepgram":
+                dg_row = QHBoxLayout()
+                dg_row.setContentsMargins(0, 0, 0, 0)
+                dg_row.setSpacing(8)
+                dg_row.addWidget(st_lbl, 1)
+                dg_fetch_btn = QPushButton(tr("ui_139", "🔄 Оновити голоси"))
+                dg_fetch_btn.setStyleSheet(_compact_inline_btn_css)
+                dg_fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                dg_fetch_btn.clicked.connect(
+                    lambda checked=False, iid=item_id, btn=dg_fetch_btn: self._start_fetch_provider_catalog(
+                        iid, btn, silent=False
+                    )
+                )
+                dg_row.addWidget(dg_fetch_btn)
+                c_lay.addLayout(dg_row)
+            else:
+                c_lay.addWidget(st_lbl)
 
             self.online_cards_layout.addWidget(card)
 
@@ -3556,6 +3887,14 @@ class MainWindow(QMainWindow):
             new_entry["style_degree"] = 1.0
             new_entry["role"] = ""
             new_entry["pitch_pct"] = 0
+        elif prov_key == "polly":
+            new_entry["secret_key"] = ""
+            new_entry["region"] = "us-east-1"
+            new_entry["polly_engine"] = "auto"
+        elif prov_key == "local_tts_api":
+            new_entry["base_url"] = str(prov_spec.get("default_base_url", "http://127.0.0.1:8880/v1"))
+            new_entry["model"] = str(prov_spec.get("default_model", "kokoro"))
+            new_entry["custom_voice"] = ""
 
         items.append(new_entry)
         config.set("online_items", items)
@@ -3571,7 +3910,11 @@ class MainWindow(QMainWindow):
         removed_title = (
             "Google AI Studio (Gemini TTS)"
             if removed and str(removed.get("provider", "")) == "gemini_tts"
-            else str((removed or {}).get("title", (removed or {}).get("provider", "")))
+            else (
+                tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+                if removed and str(removed.get("provider", "")) == "local_tts_api"
+                else str((removed or {}).get("title", (removed or {}).get("provider", "")))
+            )
         )
         if removed and QMessageBox.question(self, tr("common.confirm", "Підтвердження"), tr("confirm.delete_service", "Точно видалити сервіс «{name}»?", name=removed_title)) != QMessageBox.StandardButton.Yes:
             return
@@ -3579,6 +3922,8 @@ class MainWindow(QMainWindow):
         if old_t is not None:
             old_t.stop()
             old_t.deleteLater()
+        self._online_catalog_connected.pop(item_id, None)
+        self._azure_settings_btns.pop(item_id, None)
         items: List[Dict[str, Any]] = [x for x in all_items if str(x.get("id")) != item_id]
         config.set("online_items", items)
         self._populate_online_add_combo()
@@ -3588,16 +3933,97 @@ class MainWindow(QMainWindow):
         self._rebuild_online_cards()
         self._sync_tts_page_selectors()
 
+    def _is_azure_item_connected(self, item: Optional[Dict[str, Any]]) -> bool:
+        if not isinstance(item, dict):
+            return False
+        item_id = str(item.get("id", "")).strip()
+        if not item_id or str(item.get("provider", "")).strip() != "azure":
+            return False
+        if not str(item.get("api_key", "")).strip():
+            return False
+        return bool(self._online_catalog_connected.get(item_id, False) or item.get("custom_voices"))
+
+    def _refresh_azure_settings_visibility(self, item_id: str) -> None:
+        item = next((x for x in config.get("online_items", []) if isinstance(x, dict) and str(x.get("id", "")) == item_id), None)
+        connected = self._is_azure_item_connected(item)
+        btn = self._azure_settings_btns.get(item_id)
+        if btn is not None:
+            try:
+                btn.setVisible(connected)
+            except RuntimeError:
+                pass
+        self._sync_active_engine_settings_btn()
+
+    def _schedule_online_catalog_debounce(self, item_id: str) -> None:
+        st_lbl = self._online_status_labels.get(item_id)
+        if st_lbl is not None:
+            try:
+                st_lbl.setText(tr("ui_171", "⏳ Автоматичний пошук голосів і моделей через API..."))
+            except RuntimeError:
+                pass
+        old_t = self._api_debounce_timers.get(item_id)
+        if old_t is not None:
+            old_t.stop()
+        t = QTimer(self)
+        t.setSingleShot(True)
+        t.timeout.connect(lambda iid=item_id: self._start_fetch_provider_catalog(iid, None, silent=True))
+        self._api_debounce_timers[item_id] = t
+        t.start(900)
+
+    def _on_azure_region_changed(self, item_id: str, new_region: str) -> None:
+        self._online_catalog_connected[item_id] = False
+        items: List[Dict[str, Any]] = list(config.get("online_items", []))
+        api_key = ""
+        for x in items:
+            if str(x.get("id")) == item_id:
+                x["region"] = new_region
+                x["custom_voices"] = []
+                api_key = str(x.get("api_key", "")).strip()
+                break
+        config.set("online_items", items)
+        self._refresh_azure_settings_visibility(item_id)
+        if len(api_key) >= 12:
+            self._schedule_online_catalog_debounce(item_id)
+
+    def _on_online_item_secret_changed(self, item_id: str, new_secret: str) -> None:
+        clean_secret = new_secret.strip()
+        self._online_catalog_connected[item_id] = False
+        items: List[Dict[str, Any]] = list(config.get("online_items", []))
+        api_key = ""
+        for x in items:
+            if str(x.get("id")) == item_id:
+                x["secret_key"] = clean_secret
+                api_key = str(x.get("api_key", "")).strip()
+                break
+        config.set("online_items", items)
+        if len(api_key) >= 12 and len(clean_secret) >= 12:
+            self._schedule_online_catalog_debounce(item_id)
+        else:
+            st_lbl = self._online_status_labels.get(item_id)
+            if st_lbl is not None:
+                try:
+                    st_lbl.setText(tr("polly.card.enter_keys_hint", "⚪ Введіть Access Key ID та Secret Access Key — голоси підтягнуться автоматично"))
+                except RuntimeError:
+                    pass
+
     def _on_online_item_key_changed(self, item_id: str, new_key: str) -> None:
         clean_key = new_key.strip()
         self._online_catalog_connected[item_id] = False
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
+        prov = ""
+        secret_key = ""
         for x in items:
             if str(x.get("id")) == item_id:
+                prov = str(x.get("provider", "")).strip()
                 x["api_key"] = clean_key
                 x["available_models"] = []
+                if prov == "azure":
+                    x["custom_voices"] = []
+                secret_key = str(x.get("secret_key", "")).strip()
                 break
         config.set("online_items", items)
+        if prov == "azure":
+            self._refresh_azure_settings_visibility(item_id)
         combo = self._online_model_combos.get(item_id)
         if combo is not None:
             combo.blockSignals(True)
@@ -3605,25 +4031,30 @@ class MainWindow(QMainWindow):
             combo.blockSignals(False)
             combo.setEnabled(False)
 
+        if prov == "polly":
+            if len(clean_key) >= 12 and len(secret_key) >= 12:
+                self._schedule_online_catalog_debounce(item_id)
+            else:
+                st_lbl = self._online_status_labels.get(item_id)
+                if st_lbl is not None:
+                    try:
+                        st_lbl.setText(tr("polly.card.enter_keys_hint", "⚪ Введіть Access Key ID та Secret Access Key — голоси підтягнуться автоматично"))
+                    except RuntimeError:
+                        pass
+            return
+
         if len(clean_key) >= 12:
-            st_lbl = self._online_status_labels.get(item_id)
-            if st_lbl is not None:
-                try:
-                    st_lbl.setText(tr("ui_171", "⏳ Автоматичний пошук голосів і моделей через API..."))
-                except RuntimeError:
-                    pass
-            old_t = self._api_debounce_timers.get(item_id)
-            if old_t is not None:
-                old_t.stop()
-            t = QTimer(self)
-            t.setSingleShot(True)
-            t.timeout.connect(lambda iid=item_id: self._start_fetch_provider_catalog(iid, None, silent=True))
-            self._api_debounce_timers[item_id] = t
-            t.start(900)
+            self._schedule_online_catalog_debounce(item_id)
         else:
             st_lbl = self._online_status_labels.get(item_id)
             if st_lbl is not None:
-                st_lbl.setText(tr("ui_228", "⚪ Введіть API ключ — список моделей підтягнеться автоматично"))
+                try:
+                    if prov == "azure":
+                        st_lbl.setText(tr("azure.card.enter_key_hint", "⚪ Введіть API ключ і регіон Azure Speech — після підключення з'явиться кнопка «Налаштування» стилів"))
+                    else:
+                        st_lbl.setText(tr("ui_228", "⚪ Введіть API ключ — список моделей підтягнеться автоматично"))
+                except RuntimeError:
+                    pass
 
     def _on_online_item_field_changed(self, item_id: str, field: str, value: Any) -> None:
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
@@ -3861,6 +4292,22 @@ class MainWindow(QMainWindow):
             if prov == "edge":
                 if bool(item.get("installed", False)):
                     self._start_fetch_provider_catalog(item_id, None, silent=True)
+            elif prov == "azure":
+                if is_azure_supported_for_lang(cur_lang) and str(item.get("api_key", "")).strip():
+                    self._start_fetch_provider_catalog(item_id, None, silent=True)
+            elif prov == "deepgram":
+                if is_deepgram_supported_for_lang(cur_lang) and str(item.get("api_key", "")).strip():
+                    self._start_fetch_provider_catalog(item_id, None, silent=True)
+            elif prov == "polly":
+                if (
+                    is_polly_supported_for_lang(cur_lang)
+                    and str(item.get("api_key", "")).strip()
+                    and str(item.get("secret_key", "")).strip()
+                ):
+                    self._start_fetch_provider_catalog(item_id, None, silent=True)
+            elif prov == "local_tts_api":
+                if str(item.get("base_url", "")).strip():
+                    self._start_fetch_provider_catalog(item_id, None, silent=True)
             elif str(item.get("api_key", "")).strip():
                 self._start_fetch_provider_catalog(item_id, None, silent=True)
 
@@ -3871,7 +4318,18 @@ class MainWindow(QMainWindow):
             return
         prov = str(item.get("provider", "")).strip()
         api_key = str(item.get("api_key", "")).strip()
-        if prov != "edge" and not api_key:
+        secret_key = str(item.get("secret_key", "")).strip()
+        base_url = str(item.get("base_url", "")).strip()
+        if prov == "polly":
+            if not api_key or not secret_key:
+                if not silent:
+                    QMessageBox.warning(
+                        self,
+                        "Amazon Polly",
+                        tr("polly.err.enter_keys_first", "Спочатку введіть Access Key ID та Secret Access Key Amazon Polly."),
+                    )
+                return
+        elif prov not in ("edge", "local_tts_api") and not api_key:
             if not silent:
                 QMessageBox.warning(self, tr("ui_191", "Пошук голосів"), tr("ui_192", "Спочатку введіть API ключ."))
             return
@@ -3879,9 +4337,12 @@ class MainWindow(QMainWindow):
         self._online_catalog_connected[item_id] = False
         for current in items:
             if str(current.get("id")) == item_id:
-                current["available_models"] = []
+                if prov != "local_tts_api":
+                    current["available_models"] = []
                 break
         config.set("online_items", items)
+        if prov == "azure":
+            self._refresh_azure_settings_visibility(item_id)
         combo = self._online_model_combos.get(item_id)
         if combo is not None:
             combo.blockSignals(True)
@@ -3898,19 +4359,30 @@ class MainWindow(QMainWindow):
         st_lbl = self._online_status_labels.get(item_id)
         if st_lbl is not None:
             try:
-                st_lbl.setText(tr("ui_193", "⏳ Оновлення голосів і моделей через API..."))
+                st_lbl.setText(
+                    tr("local_tts.status.connecting", "⏳ Підключення до локального TTS-сервера...")
+                    if prov == "local_tts_api"
+                    else tr("ui_193", "⏳ Оновлення голосів і моделей через API...")
+                )
             except RuntimeError:
                 pass
 
-        az_region = str(item.get("region", "eastus") or "eastus").strip() if prov == "azure" else ""
+        region_val = (
+            str(item.get("region", "eastus") or "eastus").strip()
+            if prov == "azure"
+            else (str(item.get("region", "us-east-1") or "us-east-1").strip() if prov == "polly" else "")
+        )
 
         def _worker() -> None:
             try:
-                catalog = (
-                    tts_manager.fetch_provider_catalog(prov, api_key, region=az_region)
-                    if prov == "azure"
-                    else tts_manager.fetch_provider_catalog(prov, api_key)
-                )
+                if prov == "azure":
+                    catalog = tts_manager.fetch_provider_catalog(prov, api_key, region=region_val)
+                elif prov == "polly":
+                    catalog = tts_manager.fetch_provider_catalog(prov, api_key, region=region_val, secret_key=secret_key)
+                elif prov == "local_tts_api":
+                    catalog = tts_manager.fetch_provider_catalog(prov, api_key, base_url=base_url)
+                else:
+                    catalog = tts_manager.fetch_provider_catalog(prov, api_key)
                 self.provider_catalog_fetched.emit(item_id, catalog, "", btn, silent)
             except Exception as exc:
                 self.provider_catalog_fetched.emit(item_id, {}, str(exc), btn, silent)
@@ -3920,10 +4392,16 @@ class MainWindow(QMainWindow):
     def _on_provider_catalog_fetched(
         self, item_id: str, catalog: object, err: str, btn: object, silent: bool
     ) -> None:
+        items_pre = list(config.get("online_items", []))
+        pre_prov = next((str(x.get("provider", "")) for x in items_pre if str(x.get("id")) == item_id), "")
         if isinstance(btn, QPushButton):
             try:
                 btn.setEnabled(True)
-                btn.setText(tr("ui_139", "🔄 Оновити голоси"))
+                btn.setText(
+                    tr("local_tts.card.connect_btn", "🔄 Підключити")
+                    if pre_prov == "local_tts_api"
+                    else tr("ui_139", "🔄 Оновити голоси")
+                )
             except RuntimeError:
                 pass
 
@@ -3934,9 +4412,16 @@ class MainWindow(QMainWindow):
             for item in items:
                 if str(item.get("id")) == item_id:
                     provider = str(item.get("provider", ""))
-                    item["available_models"] = list(FISH_AUDIO_API_MODELS) if provider == "fish_audio" else []
+                    if provider == "fish_audio":
+                        item["available_models"] = list(FISH_AUDIO_API_MODELS)
+                    elif provider != "local_tts_api":
+                        item["available_models"] = []
+                    if provider == "azure":
+                        item["custom_voices"] = []
                     break
             config.set("online_items", items)
+            if provider == "azure":
+                self._refresh_azure_settings_visibility(item_id)
             combo = self._online_model_combos.get(item_id)
             if combo is not None:
                 if provider == "fish_audio":
@@ -3949,7 +4434,11 @@ class MainWindow(QMainWindow):
             st_lbl = self._online_status_labels.get(item_id)
             if st_lbl is not None:
                 try:
-                    st_lbl.setText(tr("ui_f_008", "🔴 Помилка API: {err}", err=err[:95]))
+                    st_lbl.setText(
+                        tr("local_tts.status.offline", "🔴 {err}", err=err[:110])
+                        if provider == "local_tts_api"
+                        else tr("ui_f_008", "🔴 Помилка API: {err}", err=err[:95])
+                    )
                 except RuntimeError:
                     pass
             if not silent:
@@ -3960,16 +4449,16 @@ class MainWindow(QMainWindow):
         models_list = list(cat.get("models") or [])
         self._online_catalog_connected[item_id] = True
 
-        items: List[Dict[str, Any]] = list(config.get("online_items", []))
+        items = list(config.get("online_items", []))
         cur_lang = str(config.get("app_language", "uk")).strip().lower() or "uk"
         prov = ""
         for x in items:
             if str(x.get("id")) == item_id:
                 x["custom_voices"] = voice_list
                 x["available_models"] = models_list
-                if models_list and str(x.get("provider", "")) == "gemini_tts" and not str(x.get("model", "")).strip():
-                    x["model"] = models_list[0]
                 prov = str(x.get("provider", ""))
+                if models_list and prov in ("gemini_tts", "local_tts_api") and not str(x.get("model", "")).strip():
+                    x["model"] = models_list[0]
                 if prov == "fish_audio":
                     x["voices_lang"] = cur_lang
                 break
@@ -3984,9 +4473,14 @@ class MainWindow(QMainWindow):
 
         if not silent:
             matched_count = len(tts_manager.get_voices_for_engine(f"online:{item_id}"))
+            msg_title = (
+                tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+                if prov == "local_tts_api"
+                else ONLINE_PROVIDERS.get(prov, {}).get("title", "TTS API")
+            )
             QMessageBox.information(
                 self,
-                ONLINE_PROVIDERS.get(prov, {}).get("title", "TTS API"),
+                msg_title,
                 tr("ui_f_009", "Знайдено {total} голосів через API.\nДоступно за поточними фільтрами (мова/стать/режим): {matched}.", total=len(voice_list), matched=matched_count),
             )
 
@@ -6719,7 +7213,12 @@ class MainWindow(QMainWindow):
         if eng_id.startswith("online:"):
             tag = eng_id.split(":", 1)[1]
             for item in config.get("online_items", []):
-                if isinstance(item, dict) and str(item.get("id", "")) == tag and str(item.get("provider", "")) == "azure":
+                if (
+                    isinstance(item, dict)
+                    and str(item.get("id", "")) == tag
+                    and str(item.get("provider", "")) == "azure"
+                    and self._is_azure_item_connected(item)
+                ):
                     self._open_azure_settings_dialog(tag)
                     return
 
@@ -6731,7 +7230,9 @@ class MainWindow(QMainWindow):
         if not show and eng_id.startswith("online:"):
             tag = eng_id.split(":", 1)[1]
             show = any(
-                isinstance(x, dict) and str(x.get("id", "")) == tag and str(x.get("provider", "")) == "azure"
+                isinstance(x, dict)
+                and str(x.get("id", "")) == tag
+                and self._is_azure_item_connected(x)
                 for x in config.get("online_items", [])
             )
         self.all_prim_settings_btn.setVisible(show)

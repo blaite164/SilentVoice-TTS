@@ -6,10 +6,14 @@ import asyncio
 import base64
 from collections import deque
 import concurrent.futures
+from datetime import datetime, timezone
 import gc
 import gzip
+import hashlib
+import hmac
 import importlib
 import io
+import ipaddress
 import json
 import os
 import queue
@@ -55,13 +59,158 @@ from core.tts._compat import tm_ns
 from core.tts.dsp import _fx_speed_and_pitch_array
 from core.tts.specs import (
     AZURE_REGIONS,
+    DEEPGRAM_SUPPORTED_LANGS,
     FISH_AUDIO_API_MODELS,
     ONLINE_PROVIDERS,
+    POLLY_REGIONS,
+    POLLY_SUPPORTED_LANGS,
     check_google_quota,
     classify_google_voice_model,
     is_azure_supported_for_lang,
+    is_deepgram_supported_for_lang,
+    is_polly_supported_for_lang,
     record_google_usage,
 )
+
+
+def _is_loopback_url(url: str) -> bool:
+    """Повертає True, якщо URL вказує на локальну машину (localhost / 127.0.0.1 / ::1)."""
+    try:
+        parsed = urllib.parse.urlsplit(str(url or "").strip())
+        host = (parsed.hostname or "").strip().lower().strip("[]")
+        if not host:
+            return False
+        if host == "localhost" or host.endswith(".localhost"):
+            return True
+        return ipaddress.ip_address(host).is_loopback
+    except Exception:
+        return False
+
+
+def _normalize_local_tts_base_url(raw_url: str) -> Tuple[str, str]:
+    """Нормалізує адресу локального OpenAI-сумісного TTS-сервера -> (api_base, speech_url)."""
+    url = str(raw_url or "").strip()
+    if not url:
+        url = str(ONLINE_PROVIDERS["local_tts_api"].get("default_base_url", "http://127.0.0.1:8880/v1"))
+    if not re.match(r"^https?://", url, flags=re.IGNORECASE):
+        url = f"http://{url}"
+    url = url.rstrip("/")
+    low = url.lower()
+    if low.endswith("/audio/speech"):
+        api_base = url[: -len("/audio/speech")].rstrip("/")
+        return api_base, url
+    parsed = urllib.parse.urlsplit(url)
+    path = (parsed.path or "").rstrip("/")
+    if not path:
+        api_base = f"{url}/v1"
+    else:
+        api_base = url
+    return api_base, f"{api_base}/audio/speech"
+
+
+def _aws_sigv4_headers(
+    method: str,
+    host: str,
+    canonical_uri: str,
+    query_params: Optional[Dict[str, str]],
+    body_bytes: bytes,
+    access_key: str,
+    secret_key: str,
+    region: str,
+    service: str = "polly",
+    content_type: str = "",
+    now_utc: Optional[datetime] = None,
+) -> Tuple[Dict[str, str], str]:
+    """Формує підписані заголовки AWS Signature Version 4 (без залежності від boto3) та канонічний query string."""
+    dt = now_utc or datetime.now(timezone.utc)
+    amz_date = dt.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = dt.strftime("%Y%m%d")
+
+    encoded_params = sorted(
+        (
+            urllib.parse.quote(str(k), safe="-_.~"),
+            urllib.parse.quote(str(v), safe="-_.~"),
+        )
+        for k, v in (query_params or {}).items()
+    )
+    canonical_qs = "&".join(f"{k}={v}" for k, v in encoded_params)
+
+    payload_hash = hashlib.sha256(body_bytes).hexdigest()
+    hdrs_lower: Dict[str, str] = {
+        "host": host,
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+    }
+    if content_type:
+        hdrs_lower["content-type"] = content_type
+
+    sorted_hdr_keys = sorted(hdrs_lower.keys())
+    canonical_headers = "".join(f"{k}:{hdrs_lower[k].strip()}\n" for k in sorted_hdr_keys)
+    signed_headers = ";".join(sorted_hdr_keys)
+
+    canonical_request = "\n".join(
+        [
+            method.upper(),
+            canonical_uri or "/",
+            canonical_qs,
+            canonical_headers,
+            signed_headers,
+            payload_hash,
+        ]
+    )
+    credential_scope = f"{date_stamp}/{region}/{service}/aws4_request"
+    string_to_sign = "\n".join(
+        [
+            "AWS4-HMAC-SHA256",
+            amz_date,
+            credential_scope,
+            hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
+        ]
+    )
+
+    def _sign(key_bytes: bytes, msg: str) -> bytes:
+        return hmac.new(key_bytes, msg.encode("utf-8"), hashlib.sha256).digest()
+
+    k_date = _sign(f"AWS4{secret_key}".encode("utf-8"), date_stamp)
+    k_region = _sign(k_date, region)
+    k_service = _sign(k_region, service)
+    k_signing = _sign(k_service, "aws4_request")
+    signature = hmac.new(k_signing, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    headers: Dict[str, str] = {
+        "Host": host,
+        "X-Amz-Date": amz_date,
+        "X-Amz-Content-Sha256": payload_hash,
+        "Authorization": (
+            f"AWS4-HMAC-SHA256 Credential={access_key}/{credential_scope}, "
+            f"SignedHeaders={signed_headers}, Signature={signature}"
+        ),
+    }
+    if content_type:
+        headers["Content-Type"] = content_type
+    return headers, canonical_qs
+
+
+def _polly_short_lang(lang_code: str) -> str:
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    if short in ("cmn", "yue"):
+        return "zh"
+    if short == "arb":
+        return "ar"
+    if short == "no":
+        return "nb"
+    return short
+
+
+def _guess_kokoro_gender(voice_id: str) -> Optional[str]:
+    low = str(voice_id or "").strip().lower()
+    if len(low) >= 3 and low[2] == "_" and low[0] in "abefhijpz":
+        if low[1] == "f":
+            return "female"
+        if low[1] == "m":
+            return "male"
+    return None
 
 
 class OnlineTTSEnginesMixin:
@@ -108,6 +257,12 @@ class OnlineTTSEnginesMixin:
             return self._synth_gemini_tts(clean_text, voice_id, api_key, item)
         if provider == "azure":
             return self._synth_azure(clean_text, voice_id, api_key, speed, item)
+        if provider == "deepgram":
+            return self._synth_deepgram(clean_text, voice_id, api_key, speed, item)
+        if provider == "polly":
+            return self._synth_polly(clean_text, voice_id, api_key, speed, item)
+        if provider == "local_tts_api":
+            return self._synth_local_tts_api(clean_text, voice_id, api_key, speed, item)
         raise RuntimeError(tr("tts.err.unknown_online_provider", "Невідомий онлайн-провайдер: {provider}", provider=provider))
 
 
@@ -630,6 +785,514 @@ class OnlineTTSEnginesMixin:
         return voices
 
 
+    def _synth_deepgram(
+        self,
+        text: str,
+        voice_id: str,
+        api_key: str,
+        speed: float,
+        item: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[np.ndarray, int]:
+        clean_key = re.sub(r"^(token|bearer)\s+", "", str(api_key or "").strip().strip("\"'"), flags=re.IGNORECASE).strip()
+        if not clean_key:
+            raise RuntimeError(
+                tr("tts.err.enter_key_online", "Введіть API ключ у блоці {provider} (вкладка «Онлайн-голоси»).", provider="Deepgram Aura-2")
+            )
+        model_id = str(voice_id or "").strip() or ONLINE_PROVIDERS["deepgram"]["voices"][0]["id"]
+        url = "https://api.deepgram.com/v1/speak"
+        headers = {
+            "Authorization": f"Token {clean_key}",
+            "Content-Type": "application/json",
+        }
+        params = {
+            "model": model_id,
+            "encoding": "linear16",
+            "container": "wav",
+            "sample_rate": "24000",
+        }
+        resp = self._http_session.post(
+            url,
+            headers=headers,
+            params=params,
+            json={"text": text},
+            proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(),
+            timeout=25,
+        )
+        if resp.status_code != 200:
+            err_detail = resp.text[:160]
+            try:
+                err_json = resp.json()
+                if isinstance(err_json, dict):
+                    err_detail = str(err_json.get("err_msg") or err_json.get("message") or err_detail)[:160]
+            except Exception:
+                pass
+            raise RuntimeError(
+                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Deepgram API", code=resp.status_code, msg=err_detail)
+            )
+        data, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
+        if data.ndim > 1:
+            data = np.mean(data, axis=1).astype(np.float32)
+        if abs(speed - 1.0) > 0.02:
+            data = _fx_speed_and_pitch_array(data, int(sr), speed_rate=speed)
+        return data, int(sr)
+
+
+    @staticmethod
+    def fetch_deepgram_voices(api_key: str) -> List[Dict[str, Any]]:
+        """Перевіряє API-ключ Deepgram та завантажує доступні голоси Aura-2."""
+        key = re.sub(r"^(token|bearer)\s+", "", str(api_key or "").strip().strip("\"'"), flags=re.IGNORECASE).strip()
+        if not key:
+            raise RuntimeError(tr("tts.err.enter_key_first", "Спочатку введіть API ключ {provider}.", provider="Deepgram"))
+        headers = {"Authorization": f"Token {key}"}
+        proxies = (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
+
+        # /v1/models публічний, тому спочатку перевіряємо валідність ключа на /v1/projects
+        # (200 — повний доступ, 403 — валідний ключ із обмеженими правами на TTS; 401 — невірний ключ).
+        check_resp = (tm_ns() or sys.modules[__name__]).requests.get(
+            "https://api.deepgram.com/v1/projects",
+            headers=headers,
+            proxies=proxies,
+            timeout=15,
+        )
+        if check_resp.status_code == 401:
+            raise RuntimeError(
+                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Deepgram API", code=401, msg=check_resp.text[:160])
+            )
+        if check_resp.status_code not in (200, 403):
+            raise RuntimeError(
+                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Deepgram API", code=check_resp.status_code, msg=check_resp.text[:160])
+            )
+
+        voices: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        try:
+            m_resp = (tm_ns() or sys.modules[__name__]).requests.get(
+                "https://api.deepgram.com/v1/models",
+                headers=headers,
+                proxies=proxies,
+                timeout=15,
+            )
+            if m_resp.status_code == 200 and isinstance(m_resp.json(), dict):
+                raw_tts = m_resp.json().get("tts") or []
+                for m in raw_tts:
+                    if not isinstance(m, dict):
+                        continue
+                    cid = str(m.get("canonical_name") or "").strip()
+                    if not cid or cid in seen:
+                        continue
+                    arch = str(m.get("architecture") or "").strip().lower()
+                    if not cid.startswith("aura-"):
+                        continue
+                    langs = [str(lc).strip() for lc in (m.get("languages") or []) if str(lc).strip()]
+                    primary_lc = langs[0] if langs else ""
+                    short_lang = primary_lc.split("-")[0].lower() if "-" in primary_lc else primary_lc.lower()
+                    if not short_lang and "-" in cid:
+                        short_lang = cid.rsplit("-", 1)[-1].lower()
+                    if not is_deepgram_supported_for_lang(short_lang):
+                        continue
+                    seen.add(cid)
+                    meta = m.get("metadata") if isinstance(m.get("metadata"), dict) else {}
+                    tags = [str(t).lower() for t in (meta.get("tags") or [])]
+                    gender: Optional[str] = None
+                    if any(t in ("feminine", "female", "woman", "girl") for t in tags):
+                        gender = "female"
+                    elif any(t in ("masculine", "male", "man", "boy") for t in tags):
+                        gender = "male"
+                    raw_name = str(m.get("name") or cid).strip()
+                    pretty_name = raw_name.title() if raw_name.islower() else raw_name
+                    is_v2 = cid.startswith("aura-2-") or "aura-2" in arch
+                    tier = "Aura-2" if is_v2 else "Aura"
+                    lc_label = primary_lc or short_lang
+                    voices.append({
+                        "id": cid,
+                        "name": f"{pretty_name} ({lc_label}, {tier})",
+                        "gender": gender,
+                        "lang": short_lang,
+                        "lang_code": lc_label,
+                        "_v2": 0 if is_v2 else 1,
+                    })
+        except Exception:
+            pass
+
+        if not voices:
+            return [dict(v) for v in ONLINE_PROVIDERS["deepgram"]["voices"]]
+
+        voices.sort(key=lambda x: (x.get("_v2", 1), str(x.get("lang", "")), str(x.get("name", ""))))
+        for v in voices:
+            v.pop("_v2", None)
+        return voices
+
+
+    def _synth_polly(
+        self,
+        text: str,
+        voice_id: str,
+        api_key: str,
+        speed: float,
+        item: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[np.ndarray, int]:
+        cfg_item = item or {}
+        access_key = str(api_key or "").strip().strip("\"'")
+        secret_key = str(cfg_item.get("secret_key", "") or "").strip().strip("\"'")
+        if not access_key or not secret_key:
+            raise RuntimeError(
+                tr(
+                    "polly.err.enter_keys",
+                    "Введіть Access Key ID та Secret Access Key у блоці Amazon Polly (вкладка «Онлайн-голоси»).",
+                )
+            )
+        raw_region = str(cfg_item.get("region", "us-east-1") or "us-east-1").strip().lower()
+        region = re.sub(r"[^a-z0-9-]", "", raw_region) or "us-east-1"
+        vid = str(voice_id or "").strip() or "Joanna"
+
+        pref_engine = str(cfg_item.get("polly_engine", "auto") or "auto").strip().lower()
+        voice_engines: List[str] = []
+        for pool in (cfg_item.get("custom_voices") or [], ONLINE_PROVIDERS["polly"]["voices"]):
+            for v in pool:
+                if isinstance(v, dict) and str(v.get("id", "")) == vid:
+                    voice_engines = [str(e).lower() for e in (v.get("engines") or []) if str(e).strip()]
+                    break
+            if voice_engines:
+                break
+
+        if pref_engine and pref_engine != "auto":
+            engine = pref_engine
+        else:
+            engine = "standard"
+            for candidate in ("neural", "generative", "long-form", "standard"):
+                if candidate in voice_engines:
+                    engine = candidate
+                    break
+            else:
+                if not voice_engines:
+                    engine = "neural"
+
+        host = f"polly.{region}.amazonaws.com"
+        uri = "/v1/speech"
+        url = f"https://{host}{uri}"
+        proxies = (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
+
+        def _post_polly(eng_name: str) -> requests.Response:
+            payload: Dict[str, Any] = {
+                "Text": text,
+                "TextType": "text",
+                "VoiceId": vid,
+                "OutputFormat": "ogg_vorbis",
+                "Engine": eng_name,
+            }
+            body_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            headers, _ = _aws_sigv4_headers(
+                method="POST",
+                host=host,
+                canonical_uri=uri,
+                query_params=None,
+                body_bytes=body_bytes,
+                access_key=access_key,
+                secret_key=secret_key,
+                region=region,
+                service="polly",
+                content_type="application/json",
+            )
+            return self._http_session.post(url, headers=headers, data=body_bytes, proxies=proxies, timeout=25)
+
+        resp = _post_polly(engine)
+        if resp.status_code == 400 and engine != "standard":
+            low_body = (resp.text or "").lower()
+            if "engine" in low_body or "not support" in low_body or "invalid" in low_body:
+                resp = _post_polly("standard")
+
+        if resp.status_code != 200:
+            err_detail = resp.text[:160]
+            try:
+                err_json = resp.json()
+                if isinstance(err_json, dict):
+                    err_detail = str(err_json.get("message") or err_json.get("Message") or err_detail)[:160]
+            except Exception:
+                pass
+            raise RuntimeError(
+                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Amazon Polly", code=resp.status_code, msg=err_detail)
+            )
+
+        data, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
+        if data.ndim > 1:
+            data = np.mean(data, axis=1).astype(np.float32)
+        if abs(speed - 1.0) > 0.02:
+            data = _fx_speed_and_pitch_array(data, int(sr), speed_rate=speed)
+        return data, int(sr)
+
+
+    @staticmethod
+    def fetch_polly_voices(api_key: str, secret_key: str, region: str = "us-east-1") -> List[Dict[str, Any]]:
+        """Завантажує список голосів Amazon Polly через AWS SigV4 (DescribeVoices)."""
+        ak = str(api_key or "").strip().strip("\"'")
+        sk = str(secret_key or "").strip().strip("\"'")
+        if not ak or not sk:
+            raise RuntimeError(
+                tr("polly.err.enter_keys_first", "Спочатку введіть Access Key ID та Secret Access Key Amazon Polly.")
+            )
+        clean_region = re.sub(r"[^a-z0-9-]", "", str(region or "us-east-1").strip().lower()) or "us-east-1"
+        host = f"polly.{clean_region}.amazonaws.com"
+        uri = "/v1/voices"
+        proxies = (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
+
+        voices: List[Dict[str, Any]] = []
+        seen: set[str] = set()
+        next_token: Optional[str] = None
+
+        for _page in range(10):
+            q_params: Dict[str, str] = {"NextToken": next_token} if next_token else {}
+            headers, canonical_qs = _aws_sigv4_headers(
+                method="GET",
+                host=host,
+                canonical_uri=uri,
+                query_params=q_params,
+                body_bytes=b"",
+                access_key=ak,
+                secret_key=sk,
+                region=clean_region,
+                service="polly",
+            )
+            req_url = f"https://{host}{uri}?{canonical_qs}" if canonical_qs else f"https://{host}{uri}"
+            resp = (tm_ns() or sys.modules[__name__]).requests.get(req_url, headers=headers, proxies=proxies, timeout=20)
+            if resp.status_code != 200:
+                err_detail = resp.text[:160]
+                try:
+                    err_json = resp.json()
+                    if isinstance(err_json, dict):
+                        err_detail = str(err_json.get("message") or err_json.get("Message") or err_detail)[:160]
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Amazon Polly", code=resp.status_code, msg=err_detail)
+                )
+            payload = resp.json() if resp.content else {}
+            if not isinstance(payload, dict):
+                break
+            for v in payload.get("Voices") or []:
+                if not isinstance(v, dict):
+                    continue
+                vid = str(v.get("Id", "")).strip()
+                if not vid or vid in seen:
+                    continue
+                loc = str(v.get("LanguageCode", "")).strip()
+                short_lang = _polly_short_lang(loc)
+                if not is_polly_supported_for_lang(short_lang):
+                    continue
+                seen.add(vid)
+                engines = [str(e).strip().lower() for e in (v.get("SupportedEngines") or []) if str(e).strip()]
+                if not engines:
+                    engines = ["standard"]
+                g_raw = str(v.get("Gender", "")).strip().lower()
+                gender: Optional[str] = "female" if g_raw == "female" else ("male" if g_raw == "male" else None)
+                name = str(v.get("Name") or vid).strip()
+                if "neural" in engines:
+                    tier = "Neural"
+                    rank = 0
+                elif "generative" in engines:
+                    tier = "Generative"
+                    rank = 1
+                else:
+                    tier = "Standard"
+                    rank = 2
+                voices.append({
+                    "id": vid,
+                    "name": f"{name} ({loc}, {tier})",
+                    "gender": gender,
+                    "lang": short_lang,
+                    "lang_code": loc,
+                    "engines": engines,
+                    "_rank": rank,
+                })
+            next_token = str(payload.get("NextToken") or "").strip() or None
+            if not next_token:
+                break
+
+        voices.sort(key=lambda x: (x.get("_rank", 2), str(x.get("lang", "")), str(x.get("name", ""))))
+        for v in voices:
+            v.pop("_rank", None)
+        return voices
+
+
+    def _synth_local_tts_api(
+        self,
+        text: str,
+        voice_id: str,
+        api_key: str,
+        speed: float,
+        item: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[np.ndarray, int]:
+        cfg_item = item or {}
+        api_base, speech_url = _normalize_local_tts_base_url(str(cfg_item.get("base_url", "")))
+        model_id = str(cfg_item.get("model", "") or ONLINE_PROVIDERS["local_tts_api"]["default_model"]).strip() or "tts-1"
+        custom_v = str(cfg_item.get("custom_voice", "") or "").strip()
+        target_voice = custom_v if (not voice_id or voice_id == "__custom__") else str(voice_id).strip()
+        if not target_voice:
+            target_voice = "alloy"
+
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        clean_key = re.sub(r"^bearer\s+", "", str(api_key or "").strip().strip("\"'"), flags=re.IGNORECASE).strip()
+        if clean_key:
+            headers["Authorization"] = f"Bearer {clean_key}"
+
+        payload: Dict[str, Any] = {
+            "model": model_id,
+            "input": text,
+            "voice": target_voice,
+            "response_format": "wav",
+            "speed": round(max(0.25, min(4.0, float(speed))), 2),
+        }
+        proxies = {"http": None, "https": None} if _is_loopback_url(api_base) else (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
+        try:
+            resp = self._http_session.post(
+                speech_url,
+                headers=headers,
+                json=payload,
+                proxies=proxies,
+                timeout=60,
+            )
+        except requests.exceptions.RequestException as exc:
+            raise RuntimeError(
+                tr(
+                    "local_tts.err.unreachable",
+                    "Не вдалося підключитися до локального TTS-сервера ({url}). Переконайтеся, що сервер запущено.",
+                    url=api_base,
+                )
+            ) from exc
+
+        if resp.status_code != 200:
+            err_detail = resp.text[:160]
+            try:
+                err_json = resp.json()
+                if isinstance(err_json, dict):
+                    err_obj = err_json.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        err_detail = str(err_obj["message"])[:160]
+                    elif err_json.get("detail"):
+                        err_detail = str(err_json["detail"])[:160]
+            except Exception:
+                pass
+            raise RuntimeError(
+                tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Local TTS API", code=resp.status_code, msg=err_detail)
+            )
+
+        data, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
+        if data.ndim > 1:
+            data = np.mean(data, axis=1).astype(np.float32)
+        return data, int(sr)
+
+
+    @staticmethod
+    def fetch_local_tts_api_catalog(base_url: str, api_key: str = "") -> Tuple[List[Dict[str, Any]], List[str]]:
+        """Перевіряє локальний OpenAI-сумісний TTS-сервер та знаходить голоси й моделі."""
+        api_base, _ = _normalize_local_tts_base_url(base_url)
+        headers: Dict[str, str] = {}
+        clean_key = re.sub(r"^bearer\s+", "", str(api_key or "").strip().strip("\"'"), flags=re.IGNORECASE).strip()
+        if clean_key:
+            headers["Authorization"] = f"Bearer {clean_key}"
+        proxies = {"http": None, "https": None} if _is_loopback_url(api_base) else (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
+        req_mod = (tm_ns() or sys.modules[__name__]).requests
+
+        reachable = False
+        auth_error_code: Optional[int] = None
+        voices: List[Dict[str, Any]] = []
+        seen_v: set[str] = set()
+        models: List[str] = []
+
+        def _parse_voice_entries(raw_payload: Any) -> None:
+            entries: List[Any] = []
+            if isinstance(raw_payload, list):
+                entries = raw_payload
+            elif isinstance(raw_payload, dict):
+                for key_name in ("voices", "data", "items"):
+                    val = raw_payload.get(key_name)
+                    if isinstance(val, list):
+                        entries = val
+                        break
+            for entry in entries:
+                if isinstance(entry, str):
+                    vid = entry.strip()
+                    if not vid or vid in seen_v:
+                        continue
+                    seen_v.add(vid)
+                    voices.append({
+                        "id": vid,
+                        "name": vid,
+                        "gender": _guess_kokoro_gender(vid),
+                        "lang": "multi",
+                    })
+                elif isinstance(entry, dict):
+                    vid = str(entry.get("id") or entry.get("voice_id") or entry.get("name") or "").strip()
+                    if not vid or vid in seen_v:
+                        continue
+                    seen_v.add(vid)
+                    vname = str(entry.get("name") or vid).strip()
+                    g_raw = str(entry.get("gender", "")).strip().lower()
+                    gender: Optional[str] = (
+                        "female" if g_raw == "female" else ("male" if g_raw == "male" else _guess_kokoro_gender(vid))
+                    )
+                    voices.append({
+                        "id": vid,
+                        "name": vname,
+                        "gender": gender,
+                        "lang": "multi",
+                    })
+
+        for v_path in ("/audio/voices", "/voices"):
+            try:
+                v_resp = req_mod.get(f"{api_base}{v_path}", headers=headers, proxies=proxies, timeout=8)
+                reachable = True
+                if v_resp.status_code in (401, 403):
+                    auth_error_code = v_resp.status_code
+                    continue
+                if v_resp.status_code == 200:
+                    try:
+                        _parse_voice_entries(v_resp.json())
+                    except Exception:
+                        pass
+                    if voices:
+                        break
+            except requests.exceptions.RequestException:
+                pass
+
+        try:
+            m_resp = req_mod.get(f"{api_base}/models", headers=headers, proxies=proxies, timeout=8)
+            reachable = True
+            if m_resp.status_code in (401, 403):
+                auth_error_code = auth_error_code or m_resp.status_code
+            elif m_resp.status_code == 200:
+                raw_m = m_resp.json()
+                m_list = raw_m.get("data") if isinstance(raw_m, dict) else (raw_m if isinstance(raw_m, list) else [])
+                if not m_list and isinstance(raw_m, dict) and isinstance(raw_m.get("models"), list):
+                    m_list = raw_m["models"]
+                for m in m_list or []:
+                    mid = str(m.get("id") if isinstance(m, dict) else m).strip()
+                    if mid and mid not in models:
+                        models.append(mid)
+        except requests.exceptions.RequestException:
+            pass
+
+        if not reachable:
+            raise RuntimeError(
+                tr(
+                    "local_tts.err.unreachable",
+                    "Не вдалося підключитися до локального TTS-сервера ({url}). Переконайтеся, що сервер запущено.",
+                    url=api_base,
+                )
+            )
+        if auth_error_code and not voices and not models:
+            raise RuntimeError(
+                tr(
+                    "local_tts.err.auth_required",
+                    "Сервер повернув помилку доступу ({code}). Увімкніть «Сервер просить ключ доступу» та введіть ключ.",
+                    code=auth_error_code,
+                )
+            )
+
+        if not voices:
+            voices = [dict(v) for v in ONLINE_PROVIDERS["local_tts_api"]["voices"]]
+        return voices, models
+
+
     @staticmethod
     def fetch_fish_audio_voices(api_key: str, lang: Optional[str] = None) -> List[Dict[str, Any]]:
         """Завантажує власні та популярні голоси з Fish Audio API для обраної мови."""
@@ -1055,7 +1718,14 @@ class OnlineTTSEnginesMixin:
 
 
     @classmethod
-    def fetch_provider_catalog(cls, provider: str, api_key: str = "", region: str = "eastus") -> Dict[str, Any]:
+    def fetch_provider_catalog(
+        cls,
+        provider: str,
+        api_key: str = "",
+        region: str = "eastus",
+        secret_key: str = "",
+        base_url: str = "",
+    ) -> Dict[str, Any]:
         """Універсальний пошук доступних голосів і моделей для будь-якого онлайн-провайдера."""
         prov = str(provider or "").strip().lower()
         if prov == "google":
@@ -1076,6 +1746,13 @@ class OnlineTTSEnginesMixin:
             }
         if prov == "azure":
             return {"voices": cls.fetch_azure_voices(api_key, region=region), "models": []}
+        if prov == "deepgram":
+            return {"voices": cls.fetch_deepgram_voices(api_key), "models": []}
+        if prov == "polly":
+            return {"voices": cls.fetch_polly_voices(api_key, secret_key=secret_key, region=region or "us-east-1"), "models": []}
+        if prov == "local_tts_api":
+            voices, models = cls.fetch_local_tts_api_catalog(base_url=base_url, api_key=api_key)
+            return {"voices": voices, "models": models}
         if prov == "edge":
             return {"voices": cls.fetch_edge_tts_voices(), "models": []}
         raise RuntimeError(tr("tts.err.provider_no_api_fetch", "Провайдер {provider} не підтримує пошук через API.", provider=prov))

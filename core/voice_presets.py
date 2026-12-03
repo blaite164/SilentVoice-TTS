@@ -35,6 +35,9 @@ _ONLINE_STYLE_KEYS = (
     "style_degree",
     "role",
     "pitch_pct",
+    "polly_engine",
+    "base_url",
+    "custom_voice",
 )
 
 _AZURE_STYLE_DEFAULTS: Dict[str, Any] = {

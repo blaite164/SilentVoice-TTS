@@ -510,6 +510,103 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": "zh-CN-YunzeNeural", "name": "云泽 (zh-CN) ✨", "gender": "male", "lang": "zh", "lang_code": "zh-CN", "styles": ["calm", "fearful", "cheerful", "disgruntled", "serious", "angry", "sad", "depressed", "documentary-narration"], "roles": ["OlderAdultMale", "SeniorMale"]},
         ],
     },
+    "deepgram": {
+        "provider": "deepgram",
+        "title": "Deepgram Aura-2 TTS API",
+        "subtitle": "Aura-2 (Low Latency)",
+        "voices": [
+            # en
+            {"id": "aura-2-thalia-en", "name": "Thalia (en-US, Aura-2)", "gender": "female", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-andromeda-en", "name": "Andromeda (en-US, Aura-2)", "gender": "female", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-helena-en", "name": "Helena (en-US, Aura-2)", "gender": "female", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-aurora-en", "name": "Aurora (en-US, Aura-2)", "gender": "female", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-apollo-en", "name": "Apollo (en-US, Aura-2)", "gender": "male", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-orion-en", "name": "Orion (en-US, Aura-2)", "gender": "male", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-arcas-en", "name": "Arcas (en-US, Aura-2)", "gender": "male", "lang": "en", "lang_code": "en-US"},
+            {"id": "aura-2-aries-en", "name": "Aries (en-US, Aura-2)", "gender": "male", "lang": "en", "lang_code": "en-US"},
+            # de
+            {"id": "aura-2-aurelia-de", "name": "Aurelia (de-DE, Aura-2)", "gender": "female", "lang": "de", "lang_code": "de-DE"},
+            {"id": "aura-2-viktoria-de", "name": "Viktoria (de-DE, Aura-2)", "gender": "female", "lang": "de", "lang_code": "de-DE"},
+            {"id": "aura-2-julius-de", "name": "Julius (de-DE, Aura-2)", "gender": "male", "lang": "de", "lang_code": "de-DE"},
+            {"id": "aura-2-fabian-de", "name": "Fabian (de-DE, Aura-2)", "gender": "male", "lang": "de", "lang_code": "de-DE"},
+            # es
+            {"id": "aura-2-celeste-es", "name": "Celeste (es-ES, Aura-2)", "gender": "female", "lang": "es", "lang_code": "es-ES"},
+            {"id": "aura-2-estrella-es", "name": "Estrella (es-MX, Aura-2)", "gender": "female", "lang": "es", "lang_code": "es-MX"},
+            {"id": "aura-2-alvaro-es", "name": "Alvaro (es-ES, Aura-2)", "gender": "male", "lang": "es", "lang_code": "es-ES"},
+            {"id": "aura-2-nestor-es", "name": "Nestor (es-ES, Aura-2)", "gender": "male", "lang": "es", "lang_code": "es-ES"},
+            # fr
+            {"id": "aura-2-agathe-fr", "name": "Agathe (fr-FR, Aura-2)", "gender": "female", "lang": "fr", "lang_code": "fr-FR"},
+            {"id": "aura-2-hector-fr", "name": "Hector (fr-FR, Aura-2)", "gender": "male", "lang": "fr", "lang_code": "fr-FR"},
+            # it
+            {"id": "aura-2-melia-it", "name": "Melia (it-IT, Aura-2)", "gender": "female", "lang": "it", "lang_code": "it-IT"},
+            {"id": "aura-2-livia-it", "name": "Livia (it-IT, Aura-2)", "gender": "female", "lang": "it", "lang_code": "it-IT"},
+            {"id": "aura-2-dionisio-it", "name": "Dionisio (it-IT, Aura-2)", "gender": "male", "lang": "it", "lang_code": "it-IT"},
+            # nl
+            {"id": "aura-2-beatrix-nl", "name": "Beatrix (nl-NL, Aura-2)", "gender": "female", "lang": "nl", "lang_code": "nl-NL"},
+            {"id": "aura-2-rhea-nl", "name": "Rhea (nl-NL, Aura-2)", "gender": "female", "lang": "nl", "lang_code": "nl-NL"},
+            {"id": "aura-2-cornelius-nl", "name": "Cornelius (nl-NL, Aura-2)", "gender": "male", "lang": "nl", "lang_code": "nl-NL"},
+            # ja
+            {"id": "aura-2-uzume-ja", "name": "Uzume (ja-JP, Aura-2)", "gender": "female", "lang": "ja", "lang_code": "ja-JP"},
+            {"id": "aura-2-ama-ja", "name": "Ama (ja-JP, Aura-2)", "gender": "female", "lang": "ja", "lang_code": "ja-JP"},
+            {"id": "aura-2-fujin-ja", "name": "Fujin (ja-JP, Aura-2)", "gender": "male", "lang": "ja", "lang_code": "ja-JP"},
+        ],
+    },
+    "polly": {
+        "provider": "polly",
+        "title": "Amazon Polly TTS API",
+        "subtitle": "AWS Neural / Standard",
+        "voices": [
+            # en
+            {"id": "Joanna", "name": "Joanna (en-US, Neural)", "gender": "female", "lang": "en", "lang_code": "en-US", "engines": ["neural", "standard"]},
+            {"id": "Ruth", "name": "Ruth (en-US, Neural)", "gender": "female", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural", "long-form"]},
+            {"id": "Danielle", "name": "Danielle (en-US, Neural)", "gender": "female", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural", "long-form"]},
+            {"id": "Matthew", "name": "Matthew (en-US, Neural)", "gender": "male", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural", "standard"]},
+            {"id": "Stephen", "name": "Stephen (en-US, Neural)", "gender": "male", "lang": "en", "lang_code": "en-US", "engines": ["generative", "neural"]},
+            {"id": "Amy", "name": "Amy (en-GB, Neural)", "gender": "female", "lang": "en", "lang_code": "en-GB", "engines": ["generative", "neural", "standard"]},
+            {"id": "Brian", "name": "Brian (en-GB, Neural)", "gender": "male", "lang": "en", "lang_code": "en-GB", "engines": ["neural", "standard"]},
+            # ru (AWS Polly supports Standard for ru-RU)
+            {"id": "Tatyana", "name": "Tatyana (ru-RU, Standard)", "gender": "female", "lang": "ru", "lang_code": "ru-RU", "engines": ["standard"]},
+            {"id": "Maxim", "name": "Maxim (ru-RU, Standard)", "gender": "male", "lang": "ru", "lang_code": "ru-RU", "engines": ["standard"]},
+            # de
+            {"id": "Vicki", "name": "Vicki (de-DE, Neural)", "gender": "female", "lang": "de", "lang_code": "de-DE", "engines": ["generative", "neural", "standard"]},
+            {"id": "Daniel", "name": "Daniel (de-DE, Neural)", "gender": "male", "lang": "de", "lang_code": "de-DE", "engines": ["generative", "neural"]},
+            # es
+            {"id": "Lucia", "name": "Lucia (es-ES, Neural)", "gender": "female", "lang": "es", "lang_code": "es-ES", "engines": ["generative", "neural", "standard"]},
+            {"id": "Sergio", "name": "Sergio (es-ES, Neural)", "gender": "male", "lang": "es", "lang_code": "es-ES", "engines": ["generative", "neural"]},
+            {"id": "Mia", "name": "Mia (es-MX, Neural)", "gender": "female", "lang": "es", "lang_code": "es-MX", "engines": ["generative", "neural", "standard"]},
+            # fr
+            {"id": "Lea", "name": "Léa (fr-FR, Neural)", "gender": "female", "lang": "fr", "lang_code": "fr-FR", "engines": ["generative", "neural", "standard"]},
+            {"id": "Remi", "name": "Rémi (fr-FR, Neural)", "gender": "male", "lang": "fr", "lang_code": "fr-FR", "engines": ["generative", "neural"]},
+            # pl
+            {"id": "Ola", "name": "Ola (pl-PL, Neural)", "gender": "female", "lang": "pl", "lang_code": "pl-PL", "engines": ["neural"]},
+            {"id": "Ewa", "name": "Ewa (pl-PL, Standard)", "gender": "female", "lang": "pl", "lang_code": "pl-PL", "engines": ["standard"]},
+            {"id": "Jacek", "name": "Jacek (pl-PL, Standard)", "gender": "male", "lang": "pl", "lang_code": "pl-PL", "engines": ["standard"]},
+            # other supported languages (fallback defaults before API sync)
+            {"id": "Bianca", "name": "Bianca (it-IT, Neural)", "gender": "female", "lang": "it", "lang_code": "it-IT", "engines": ["generative", "neural", "standard"]},
+            {"id": "Adriano", "name": "Adriano (it-IT, Neural)", "gender": "male", "lang": "it", "lang_code": "it-IT", "engines": ["neural"]},
+            {"id": "Laura", "name": "Laura (nl-NL, Neural)", "gender": "female", "lang": "nl", "lang_code": "nl-NL", "engines": ["neural"]},
+            {"id": "Kazuha", "name": "Kazuha (ja-JP, Neural)", "gender": "female", "lang": "ja", "lang_code": "ja-JP", "engines": ["neural"]},
+            {"id": "Takumi", "name": "Takumi (ja-JP, Neural)", "gender": "male", "lang": "ja", "lang_code": "ja-JP", "engines": ["neural", "standard"]},
+            {"id": "Seoyeon", "name": "Seoyeon (ko-KR, Neural)", "gender": "female", "lang": "ko", "lang_code": "ko-KR", "engines": ["neural", "standard"]},
+            {"id": "Camila", "name": "Camila (pt-BR, Neural)", "gender": "female", "lang": "pt", "lang_code": "pt-BR", "engines": ["neural", "standard"]},
+            {"id": "Zhiyu", "name": "Zhiyu (cmn-CN, Neural)", "gender": "female", "lang": "zh", "lang_code": "cmn-CN", "engines": ["neural", "standard"]},
+            {"id": "Jitka", "name": "Jitka (cs-CZ, Neural)", "gender": "female", "lang": "cs", "lang_code": "cs-CZ", "engines": ["neural"]},
+            {"id": "Burcu", "name": "Burcu (tr-TR, Neural)", "gender": "female", "lang": "tr", "lang_code": "tr-TR", "engines": ["neural"]},
+        ],
+    },
+    "local_tts_api": {
+        "provider": "local_tts_api",
+        "title": "Локальний TTS-сервер (OpenAI API)",
+        "subtitle": "Kokoro-FastAPI / OpenedAI / AllTalk",
+        "default_base_url": "http://127.0.0.1:8880/v1",
+        "default_model": "kokoro",
+        "voices": [
+            {"id": "af_heart", "name": "af_heart (Kokoro)", "gender": "female", "lang": "multi"},
+            {"id": "alloy", "name": "alloy (OpenAI-compat)", "gender": None, "lang": "multi"},
+            {"id": "nova", "name": "nova (OpenAI-compat)", "gender": "female", "lang": "multi"},
+            {"id": "onyx", "name": "onyx (OpenAI-compat)", "gender": "male", "lang": "multi"},
+        ],
+    },
 }
 
 
@@ -549,6 +646,102 @@ def is_azure_supported_for_lang(lang_code: str) -> bool:
     norm = str(lang_code or "").strip().lower().replace("_", "-")
     short = norm.split("-", 1)[0] if "-" in norm else norm
     return short in AZURE_STYLED_LANGS
+
+
+# Мови Deepgram Aura-2 TTS (офіційний список підтримуваних мов Aura-2).
+DEEPGRAM_SUPPORTED_LANGS: Tuple[str, ...] = ("en", "es", "de", "fr", "it", "nl", "ja")
+
+
+def is_deepgram_supported_for_lang(lang_code: str) -> bool:
+    """Повертає True лише для мов, які підтримує Deepgram Aura-2 TTS."""
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    return short in DEEPGRAM_SUPPORTED_LANGS
+
+
+# Базові ISO-коди мов, які підтримує Amazon Polly (українська `uk` наразі не підтримується AWS Polly).
+POLLY_SUPPORTED_LANGS: Tuple[str, ...] = (
+    "ar",
+    "ca",
+    "cs",
+    "cy",
+    "da",
+    "de",
+    "en",
+    "es",
+    "fi",
+    "fr",
+    "hi",
+    "is",
+    "it",
+    "ja",
+    "ko",
+    "nb",
+    "nl",
+    "pl",
+    "pt",
+    "ro",
+    "ru",
+    "sv",
+    "tr",
+    "zh",
+)
+
+POLLY_REGIONS: Tuple[str, ...] = (
+    "us-east-1",
+    "us-east-2",
+    "us-west-2",
+    "eu-central-1",
+    "eu-west-1",
+    "eu-west-2",
+    "eu-west-3",
+    "eu-north-1",
+    "ap-northeast-1",
+    "ap-northeast-2",
+    "ap-southeast-1",
+    "ap-southeast-2",
+    "ap-south-1",
+    "ca-central-1",
+    "sa-east-1",
+)
+
+POLLY_ENGINES: Tuple[str, ...] = ("auto", "neural", "standard", "generative", "long-form")
+
+
+def is_polly_supported_for_lang(lang_code: str) -> bool:
+    """Повертає True лише для мов, які підтримує Amazon Polly."""
+    norm = str(lang_code or "").strip().lower().replace("_", "-")
+    short = norm.split("-", 1)[0] if "-" in norm else norm
+    if short in ("cmn", "yue"):
+        short = "zh"
+    elif short == "arb":
+        short = "ar"
+    elif short == "no":
+        short = "nb"
+    return short in POLLY_SUPPORTED_LANGS
+
+
+# Популярні готові профілі для простого підключення локальних OpenAI-сумісних TTS-серверів.
+LOCAL_TTS_API_PRESETS: Tuple[Dict[str, str], ...] = (
+    {
+        "id": "kokoro_fastapi",
+        "title": "Kokoro-FastAPI (порт 8880)",
+        "base_url": "http://127.0.0.1:8880/v1",
+        "model": "kokoro",
+    },
+    {
+        "id": "openedai_speech",
+        "title": "OpenedAI Speech (порт 8000)",
+        "base_url": "http://127.0.0.1:8000/v1",
+        "model": "tts-1",
+    },
+    {
+        "id": "alltalk",
+        "title": "AllTalk TTS (порт 7851)",
+        "base_url": "http://127.0.0.1:7851/v1",
+        "model": "tts-1",
+    },
+)
 
 
 FISH_AUDIO_API_MODELS = ["s2.1-pro-free", "drama-3", "s2.1-pro", "s2-pro", "s1"]

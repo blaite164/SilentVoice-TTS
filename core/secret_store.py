@@ -34,6 +34,7 @@ NESTED_SECRET_KEYS = frozenset({
     "apikey",
     "token",
     "secret",
+    "secret_key",
     "password",
     "authorization",
     "tg_api_hash",

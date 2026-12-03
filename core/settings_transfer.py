@@ -80,6 +80,7 @@ _SECRET_FIELD_NAMES = frozenset({
     "apikey",
     "token",
     "secret",
+    "secret_key",
     "password",
     "authorization",
     "tg_api_id",
@@ -252,12 +253,13 @@ def _merge_service_items(incoming: Any, current: Any, allow_imported_keys: bool)
         # reuses an existing item ID with a different provider (e.g., local_api).
         if isinstance(old_item, dict) and str(old_item.get("provider", "")).strip() != prov:
             old_item = None
-        if old_item is None and prov and prov != "local_api":
+        if old_item is None and prov and prov not in ("local_api", "local_tts_api"):
             old_item = current_by_provider.get(prov)
         old_dict = old_item if isinstance(old_item, dict) else {}
         existing_key = str(old_dict.get("api_key", "") or "")
+        existing_secret = str(old_dict.get("secret_key", "") or "")
         # Never attach a local API key onto a newly imported non-loopback custom base_url.
-        if prov in ("local_api", "ollama") and existing_key:
+        if prov in ("local_api", "local_tts_api", "ollama") and existing_key:
             inc_url = str(item.get("base_url", "") or "").strip()
             old_url = str(old_dict.get("base_url", "") or "").strip()
             if inc_url != old_url and not _is_loopback_base_url(inc_url):
@@ -265,11 +267,17 @@ def _merge_service_items(incoming: Any, current: Any, allow_imported_keys: bool)
         if allow_imported_keys:
             if not str(item.get("api_key", "") or ""):
                 item["api_key"] = existing_key
+            if not str(item.get("secret_key", "") or "") and existing_secret:
+                item["secret_key"] = existing_secret
             for tg_key in ("tg_api_id", "tg_api_hash", "tg_phone"):
                 if not item.get(tg_key) and old_dict.get(tg_key):
                     item[tg_key] = old_dict[tg_key]
         else:
             item["api_key"] = existing_key
+            if existing_secret:
+                item["secret_key"] = existing_secret
+            else:
+                item.pop("secret_key", None)
             for tg_key in ("tg_api_id", "tg_api_hash", "tg_phone"):
                 if old_dict.get(tg_key):
                     item[tg_key] = old_dict[tg_key]

@@ -174,11 +174,34 @@ class AzureTtsTests(unittest.TestCase):
             self.assertNotIn("azure", combo_keys)
             self.assertEqual(win.online_cards_layout.count(), 0)
 
-            # Switch to EN -> Azure card becomes visible with Settings button
+            # Switch to EN -> Azure card becomes visible, but Settings button stays hidden until connected
             en_idx = win.sidebar_lang_combo.findData("en")
             self.assertGreaterEqual(en_idx, 0)
             win.sidebar_lang_combo.setCurrentIndex(en_idx)
             self.assertEqual(win.online_cards_layout.count(), 1)
+            self.assertIn("az1", win._azure_settings_btns)
+            self.assertTrue(win._azure_settings_btns["az1"].isHidden())
+            config._data["active_engine"] = "online:az1"
+            win._sync_active_engine_settings_btn()
+            self.assertTrue(win.all_prim_settings_btn.isHidden())
+
+            # Simulate successful API connection -> Settings button appears on card and in active engine bar
+            win._on_provider_catalog_fetched(
+                "az1",
+                {"voices": [dict(ONLINE_PROVIDERS["azure"]["voices"][0])], "models": []},
+                "",
+                None,
+                True,
+            )
+            self.assertIn("az1", win._azure_settings_btns)
+            self.assertFalse(win._azure_settings_btns["az1"].isHidden())
+            win._sync_active_engine_settings_btn()
+            self.assertFalse(win.all_prim_settings_btn.isHidden())
+
+            # Clearing API key disconnects Azure -> Settings button hides again
+            win._on_online_item_key_changed("az1", "")
+            self.assertTrue(win._azure_settings_btns["az1"].isHidden())
+            self.assertTrue(win.all_prim_settings_btn.isHidden())
 
             dlg = AzureSettingsDialog("az1", win)
             try:

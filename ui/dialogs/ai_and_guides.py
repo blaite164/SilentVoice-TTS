@@ -385,10 +385,61 @@ class ApiGuideDialog(QDialog):
                     "• Після створення відкрийте ресурс → зліва <b>Keys and Endpoint</b>.\n"
                     "• Скопіюйте <b>KEY 1</b> в поле <b>API ключ</b> та виберіть точний <b>Location/Region</b> в списку <b>Регіон</b> у SilentVoice.\n\n"
                     "<b>3. Емоційні стилі (⚙️ Налаштування):</b>\n"
-                    "• Стилі озвучення (радість, сум, шепіт, злість тощо) підтримуються Azure лише для окремих мов (зокрема <b>EN, DE, FR, ES</b>, та для голосів із позначкою ✨).",
+                    "• Після підключення ключа з'явиться кнопка <b>Налаштування</b>. Стилі озвучення (радість, сум, шепіт, злість тощо) підтримуються Azure лише для окремих мов (зокрема <b>EN, DE, FR, ES</b>, та для голосів із позначкою ✨).",
                 ),
                 tr("azure.guide.btn", "Відкрити Azure Speech Portal"),
                 "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices",
+            ),
+            "deepgram": (
+                tr("deepgram.guide.title", "⚡ Як отримати API ключ для Deepgram Aura-2"),
+                tr(
+                    "deepgram.guide.html",
+                    "<b>1. Реєстрація та стартовий баланс:</b>\n"
+                    "• Перейдіть на <b>console.deepgram.com</b> (кнопка нижче) та створіть безкоштовний акаунт.\n"
+                    "• Новим акаунтам надається безкоштовний стартовий кредит (<b>$200</b> без прив'язки картки), якого вистачає на мільйони символів озвучення.\n\n"
+                    "<b>2. Створення API-ключа:</b>\n"
+                    "• У консолі відкрийте <b>API Keys</b> → <b>Create a New API Key</b>.\n"
+                    "• Введіть будь-яку назву, оберіть права <b>Member</b> (або <b>Usage / Speak</b>) і натисніть <b>Create Key</b>.\n"
+                    "• Скопіюйте ключ і вставте в поле <b>API ключ</b> у SilentVoice — голоси Aura-2 підтягнуться автоматично.\n\n"
+                    "<b>3. Підтримувані мови:</b>\n"
+                    "• Deepgram Aura-2 підтримує <b>EN, ES, DE, FR, IT, NL, JA</b> та вирізняється дуже низькою затримкою озвучення.",
+                ),
+                tr("deepgram.guide.btn", "Відкрити Deepgram Console"),
+                "https://console.deepgram.com/",
+            ),
+            "polly": (
+                tr("polly.guide.title", "☁️ Як підключити Amazon Polly (AWS)"),
+                tr(
+                    "polly.guide.html",
+                    "<b>1. Акаунт AWS і безкоштовний ліміт:</b>\n"
+                    "• Увійдіть в <b>AWS Console</b> (кнопка нижче). Протягом перших 12 місяців AWS надає <b>5 млн стандартних</b> та <b>1 млн нейронних</b> символів на місяць безкоштовно.\n\n"
+                    "<b>2. Створення Access Key ID та Secret Access Key:</b>\n"
+                    "• Відкрийте сервіс <b>IAM</b> → <b>Users</b> → <b>Create user</b> (наприклад <code>silentvoice-polly</code>).\n"
+                    "• На кроці дозволів оберіть <b>Attach policies directly</b> та додайте політику <b>AmazonPollyReadOnlyAccess</b> (або <b>AmazonPollyFullAccess</b>).\n"
+                    "• Відкрийте створеного користувача → вкладка <b>Security credentials</b> → <b>Create access key</b> → оберіть <b>Application running outside AWS</b>.\n"
+                    "• Скопіюйте <b>Access Key ID</b> та <b>Secret Access Key</b> у відповідні поля SilentVoice, оберіть найближчий <b>Регіон</b> (наприклад <code>eu-central-1</code> або <code>us-east-1</code>) і натисніть <b>🔄 Оновити голоси</b>.\n\n"
+                    "<b>3. Режим рушія:</b>\n"
+                    "• Залиште <b>Авто (Neural)</b> — програма сама обиратиме нейронний голос там, де він доступний, або стандартний для мов без Neural.",
+                ),
+                tr("polly.guide.btn", "Відкрити AWS IAM Console"),
+                "https://console.aws.amazon.com/iam/home#/users",
+            ),
+            "local_tts_api": (
+                tr("local_tts.guide.title", "🖥️ Як підключити локальний TTS-сервер (OpenAI API)"),
+                tr(
+                    "local_tts.guide.html",
+                    "<b>Працює повністю на вашому ПК без інтернету та платних ключів!</b>\n\n"
+                    "<b>1. Запустіть будь-який OpenAI-сумісний TTS-сервер:</b>\n"
+                    "• <b>Kokoro-FastAPI</b> — швидкі й природні голоси, адреса за замовчуванням <code>http://127.0.0.1:8880/v1</code>.\n"
+                    "• <b>OpenedAI Speech</b> — запуск Piper/XTTS через OpenAI API, адреса <code>http://127.0.0.1:8000/v1</code>.\n"
+                    "• <b>AllTalk TTS</b> або будь-який інший сервер із підтримкою <code>/v1/audio/speech</code>.\n\n"
+                    "<b>2. Підключення в 2 кліки:</b>\n"
+                    "• Оберіть ваш сервер у списку <b>Сервер</b> (адреса та модель підставляться автоматично) або впишіть свою адресу.\n"
+                    "• Натисніть <b>🔄 Підключити</b> — SilentVoice сам знайде голоси та моделі й додасть їх у верхній список <b>Голос</b>.\n\n"
+                    "<i>💡 Ключ доступу зазвичай не потрібен — вмикайте галочку «Сервер просить ключ доступу», лише якщо ви самі задали пароль/токен на сервері.</i>",
+                ),
+                tr("local_tts.guide.btn", "Відкрити Kokoro-FastAPI (GitHub)"),
+                "https://github.com/remsky/Kokoro-FastAPI",
             ),
             "silero_bot": (
                 tr("tg.guide.title", "🤖 Як підключити @silero_voice_bot через Telegram"),
