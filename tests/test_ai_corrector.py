@@ -1,6 +1,11 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.ai_corrector import (
     DEFAULT_AI_PROMPTS,
     _call_ai_item,

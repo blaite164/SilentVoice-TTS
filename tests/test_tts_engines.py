@@ -2,6 +2,11 @@ import time
 import unittest
 from unittest.mock import patch
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.config import config
 from core.tts.base import TTSEngineAdapter
 from core.tts_manager import tts_manager
@@ -36,7 +41,7 @@ class TTSEngineRegistryTests(unittest.TestCase):
         try:
             tts_manager._silero_cache["dummy.pt"] = object()
             tts_manager._holos_model = object()
-            stale_ts = time.monotonic() - 400.0
+            stale_ts = 600.0
             silero_eng._last_used_monotonic = stale_ts
             holos_eng._last_used_monotonic = stale_ts
 
@@ -51,7 +56,10 @@ class TTSEngineRegistryTests(unittest.TestCase):
                     return False
                 return base_get(key, default)
 
-            with patch.object(config, "get", side_effect=_fake_get):
+            with (
+                patch("core.tts.base.time.monotonic", return_value=1000.0),
+                patch.object(config, "get", side_effect=_fake_get),
+            ):
                 unloaded = tts_manager.unload_idle_engines(max_idle_sec=300.0)
 
             # Silero stays loaded because it is active_engine; Holos gets unloaded

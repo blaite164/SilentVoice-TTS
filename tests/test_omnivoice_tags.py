@@ -8,6 +8,11 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.omnivoice_tags import (
     OMNIVOICE_ALL_OFFICIAL_TAGS,
     OMNIVOICE_REACTION_TAGS,

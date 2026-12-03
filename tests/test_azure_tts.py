@@ -8,6 +8,11 @@ import numpy as np
 import soundfile as sf
 from PySide6.QtWidgets import QApplication
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.config import config
 from core.tts.specs import ONLINE_PROVIDERS, is_azure_supported_for_lang
 from core.tts_manager import tts_manager

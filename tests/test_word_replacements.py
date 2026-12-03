@@ -5,6 +5,11 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.config import config
 from core.text_normalizer import apply_word_replacements
 from core.tts_manager import tts_manager

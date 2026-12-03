@@ -3,6 +3,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.config import config
 from core.obs_server import (
     BLAITE_CUSTOM_TEST_CSS,

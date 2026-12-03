@@ -7,6 +7,11 @@ from unittest import mock
 import numpy as np
 import soundfile as sf
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core import omnivoice_tts
 from core.config import config
 from core.tts_manager import CLONE_ENGINE_IDS, ENGINE_SPECS, tts_manager

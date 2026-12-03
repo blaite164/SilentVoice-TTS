@@ -8,6 +8,11 @@ from unittest.mock import patch
 
 import numpy as np
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 import core.audio_router as audio_router_mod
 from core.audio_router import (
     DualAudioRouter,

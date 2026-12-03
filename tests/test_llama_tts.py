@@ -8,6 +8,11 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import soundfile as sf
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 import core.llama_tts as llama_tts
 from core.tts_manager import ENGINE_SPECS, tts_manager
 

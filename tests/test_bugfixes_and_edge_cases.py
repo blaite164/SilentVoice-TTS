@@ -12,6 +12,11 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.ai_corrector import correct_text_with_ai
 from core.config import config
 from core.obs_animations import (
@@ -2738,6 +2743,59 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         finally:
             picker.hide_picker()
             picker.deleteLater()
+
+    def test_hotkey_ignores_os_key_auto_repeat_on_repeat_and_quick_hotkeys(self) -> None:
+        import ctypes
+        from core.win_api import (
+            KBDLLHOOKSTRUCT,
+            KeyboardHookManager,
+            WM_KEYDOWN,
+            WM_KEYUP,
+        )
+
+        mgr = KeyboardHookManager()
+        mgr.update_from_config(
+            {
+                "hotkey_repeat_last": "Ctrl+Shift+R",
+                "hotkey_toggle_input": "Ctrl+Space",
+                "quick_phrases": [{"id": "qp1", "title": "Hi", "text": "Привіт!", "hotkey": "Alt+1"}],
+            }
+        )
+        repeats: list[bool] = []
+        quicks: list[str] = []
+        mgr.repeat_last_triggered.connect(lambda: repeats.append(True))
+        mgr.quick_phrase_triggered.connect(quicks.append)
+
+        def _fake_next_hook(_hook, _ncode, _wp, _lp):
+            return 0
+
+        def _fire_key(vk_code: int, wparam: int, mods_set: set[str]) -> None:
+            kb = KBDLLHOOKSTRUCT()
+            kb.vkCode = vk_code
+            kb.scanCode = 0
+            lp = ctypes.addressof(kb)
+            with (
+                patch.object(mgr, "_get_pressed_modifiers", return_value=set(mods_set)),
+                patch("core.win_api.user32.CallNextHookEx", side_effect=_fake_next_hook),
+            ):
+                mgr._low_level_keyboard_proc(0, wparam, lp)
+
+        # Simulate holding Ctrl+Shift+R across 5 OS auto-repeat WM_KEYDOWN ticks -> must trigger ONCE
+        for _ in range(5):
+            _fire_key(ord("R"), WM_KEYDOWN, {"ctrl", "shift"})
+        _fire_key(ord("R"), WM_KEYUP, {"ctrl", "shift"})
+        self.assertEqual(len(repeats), 1)
+
+        # Second fresh press triggers again once
+        _fire_key(ord("R"), WM_KEYDOWN, {"ctrl", "shift"})
+        _fire_key(ord("R"), WM_KEYUP, {"ctrl", "shift"})
+        self.assertEqual(len(repeats), 2)
+
+        # Same auto-repeat protection for quick phrase hotkeys (Alt+1 held)
+        for _ in range(4):
+            _fire_key(ord("1"), WM_KEYDOWN, {"alt"})
+        _fire_key(ord("1"), WM_KEYUP, {"alt"})
+        self.assertEqual(quicks, ["Привіт!"])
 
 
 if __name__ == "__main__":

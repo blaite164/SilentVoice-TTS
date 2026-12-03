@@ -3,6 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.checksums import (
     get_registered_url_sha256,
     parse_sha256sums_text,

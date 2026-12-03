@@ -427,6 +427,32 @@ def clamp_combo_popup_to_screen(
 class _DialogCenterEventFilter(QObject):
     """Автоматично центрує діалоги та утримує випадаючі списки QComboBox у межах доступної області екрана."""
 
+    @staticmethod
+    def _deferred_center_dialog(dlg_ref: weakref.ReferenceType[QDialog]) -> None:
+        w = dlg_ref()
+        if w is None:
+            return
+        try:
+            if w.isVisible():
+                center_dialog_on_screen(w)
+        except RuntimeError:
+            pass
+
+    @staticmethod
+    def _deferred_clamp_popup(
+        cb_ref: weakref.ReferenceType[QComboBox],
+        popup_ref: weakref.ReferenceType[QWidget],
+    ) -> None:
+        cb = cb_ref()
+        p = popup_ref()
+        if cb is None or p is None:
+            return
+        try:
+            if p.isVisible():
+                clamp_combo_popup_to_screen(cb, popup=p)
+        except RuntimeError:
+            pass
+
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         et = event.type()
         if (
@@ -437,7 +463,8 @@ class _DialogCenterEventFilter(QObject):
         ):
             dlg = obj
             center_dialog_on_screen(dlg)
-            _dlg_ns().QTimer.singleShot(0, lambda w=dlg: center_dialog_on_screen(w) if w.isVisible() else None)
+            dlg_ref = weakref.ref(dlg)
+            _dlg_ns().QTimer.singleShot(0, lambda r=dlg_ref: self._deferred_center_dialog(r))
         elif (
             et == QEvent.Type.Show
             and isinstance(obj, QWidget)
@@ -446,12 +473,9 @@ class _DialogCenterEventFilter(QObject):
             parent = obj.parentWidget()
             if isinstance(parent, QComboBox):
                 clamp_combo_popup_to_screen(parent, popup=obj)
-                _dlg_ns().QTimer.singleShot(
-                    0,
-                    lambda cb=parent, p=obj: clamp_combo_popup_to_screen(cb, popup=p)
-                    if p.isVisible()
-                    else None,
-                )
+                cb_ref = weakref.ref(parent)
+                popup_ref = weakref.ref(obj)
+                _dlg_ns().QTimer.singleShot(0, lambda cr=cb_ref, pr=popup_ref: self._deferred_clamp_popup(cr, pr))
         return super().eventFilter(obj, event)
 
 

@@ -1657,7 +1657,7 @@ class KeyboardHookManager(QObject):
             return double_hit_vk is not None and spec.vk == double_hit_vk
         if spec.vk is None:
             return is_modifier_vk and not is_repeat and mods == spec.mods
-        return (not is_modifier_vk) and mods == spec.mods and vk == spec.vk
+        return (not is_modifier_vk) and (not is_repeat) and mods == spec.mods and vk == spec.vk
 
     def _low_level_keyboard_proc(self, nCode: int, wParam: int, lParam: int) -> int:
         if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):

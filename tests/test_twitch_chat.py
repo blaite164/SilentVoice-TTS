@@ -7,6 +7,11 @@ import threading
 import time
 import unittest
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.twitch_chat import (
     TwitchChatClient,
     TwitchChatMessage,

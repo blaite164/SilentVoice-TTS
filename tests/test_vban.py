@@ -11,6 +11,11 @@ from unittest.mock import patch
 
 import numpy as np
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.audio_router import DualAudioRouter
 from core.config import config
 from core.vban import (

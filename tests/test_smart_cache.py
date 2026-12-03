@@ -4,6 +4,11 @@ from pathlib import Path
 
 import numpy as np
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.tts_cache import TTSAudioCache, hash_cache_key
 from core.tts_manager import tts_manager
 

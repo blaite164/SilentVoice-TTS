@@ -8,6 +8,11 @@ import unittest
 import zipfile
 from pathlib import Path
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.app_logger import (
     MAX_LOG_FILES,
     TimestampedLogStream,

@@ -4,6 +4,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 import core.updater as updater
 
 

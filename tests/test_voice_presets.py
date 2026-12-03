@@ -6,6 +6,11 @@ from unittest.mock import patch
 import numpy as np
 from PySide6.QtWidgets import QApplication
 
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
 from core.config import config
 from core.tts_manager import split_into_sentences_punct, tts_manager
 from core.voice_presets import (
