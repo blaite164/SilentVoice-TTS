@@ -617,6 +617,25 @@ def _read_tail_text(path: Path, max_bytes: int = 512 * 1024) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def _build_system_info_lines(
+    app_version: str = "",
+    *,
+    incident_kind: str = "diagnostic",
+    timestamp: str = "",
+    summary: str = "",
+) -> list[str]:
+    lines = [
+        f"App: SilentVoice TTS {app_version or 'unknown'}",
+        f"OS: {platform.system()} {platform.release()} ({platform.version()})",
+        f"Python: {sys.version.splitlines()[0]}",
+        f"Incident kind: {incident_kind}",
+        f"Timestamp: {timestamp or datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+    ]
+    if summary:
+        lines.append(f"Summary: {sanitize_log_text(summary)}")
+    return lines
+
+
 def build_crash_report_zip(
     data_dir: Path,
     crash_log_path: Path,
@@ -635,14 +654,12 @@ def build_crash_report_zip(
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     zip_path = reports_dir / f"SilentVoice_crash_{stamp}.zip"
 
-    sys_lines = [
-        f"App: SilentVoice TTS {app_version or 'unknown'}",
-        f"OS: {platform.system()} {platform.release()} ({platform.version()})",
-        f"Python: {sys.version.splitlines()[0]}",
-        f"Incident kind: {report_info.get('kind', 'crash')}",
-        f"Timestamp: {report_info.get('timestamp', '')}",
-        f"Summary: {sanitize_log_text(str(report_info.get('summary', '') or ''))}",
-    ]
+    sys_lines = _build_system_info_lines(
+        app_version=app_version,
+        incident_kind=str(report_info.get("kind", "crash") or "crash"),
+        timestamp=str(report_info.get("timestamp", "") or ""),
+        summary=str(report_info.get("summary", "") or ""),
+    )
 
     session_log_name = str(report_info.get("session_log", "") or "").strip()
     session_log_path: Path | None = None
@@ -657,6 +674,54 @@ def build_crash_report_zip(
             zf.writestr("crash.log", sanitize_log_text(_read_tail_text(crash_log_path)))
         if session_log_path is not None and session_log_path.stat().st_size > 0:
             zf.writestr(session_log_path.name, sanitize_log_text(_read_tail_text(session_log_path)))
+
+    return zip_path
+
+
+def build_diagnostics_zip(
+    data_dir: Path,
+    crash_log_path: Path,
+    logs_dir: Path,
+    app_version: str = "",
+    output_path: Path | None = None,
+    max_logs: int = MAX_LOG_FILES,
+) -> Path:
+    """
+    Створює безпечний діагностичний ZIP-архів (логи останніх сесій, crash.log та інформація про ОС)
+    без config.json, API-ключів та із замаскованим ім'ям користувача Windows.
+    """
+    if output_path is not None:
+        zip_path = Path(output_path)
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        reports_dir = data_dir / "crash_reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        zip_path = reports_dir / f"SilentVoice_diagnostics_{stamp}.zip"
+
+    sys_lines = _build_system_info_lines(
+        app_version=app_version,
+        incident_kind="manual_diagnostics",
+        summary="Manual diagnostics export (config.json and credentials excluded)",
+    )
+
+    log_files: list[Path] = []
+    if logs_dir.is_dir():
+        candidates = [
+            p
+            for p in logs_dir.iterdir()
+            if p.is_file() and p.name.startswith(LOG_FILE_PREFIX) and p.name.endswith(LOG_FILE_SUFFIX)
+        ]
+        candidates.sort(key=lambda p: (p.stat().st_mtime if p.exists() else 0.0, p.name), reverse=True)
+        log_files = candidates[: max(1, int(max_logs))]
+
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("system_info.txt", "\n".join(sys_lines) + "\n")
+        if crash_log_path.is_file() and crash_log_path.stat().st_size > 0:
+            zf.writestr("crash.log", sanitize_log_text(_read_tail_text(crash_log_path)))
+        for lp in log_files:
+            if lp.is_file() and lp.stat().st_size > 0:
+                zf.writestr(f"logs/{lp.name}", sanitize_log_text(_read_tail_text(lp)))
 
     return zip_path
 

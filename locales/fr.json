@@ -1493,8 +1493,7 @@
   "rc.row.hotkey_change_tip": "Modifier le raccourci ({hk})",
   "rc.row.hotkey_add_tip": "Attribuer un raccourci d’insertion rapide",
   "rc.dlg.whisper_info": "🤫 Mode chuchotement intégré d’OmniVoice. Insérez-le une fois pour chuchoter la suite ; une seconde fois pour revenir à la voix normale.",
-  "dlg.qp.remove_audio_tip": "Supprimer le fichier audio joint"
-,
+  "dlg.qp.remove_audio_tip": "Supprimer le fichier audio joint",
   "proxy.settings.title": "Paramètres du proxy",
   "proxy.settings.optional": "(facultatif)",
   "proxy.settings.host": "Hôte",
@@ -1512,8 +1511,15 @@
   "proxy.settings.mtproxy_required": "Saisissez l’hôte, le port et la clé MTProxy.",
   "proxy.settings.test_failed": "Échec de la connexion.",
   "proxy.settings.test_success": "Connexion réussie.",
-  "tg.card.proxy_mtproxy": "MTProxy (paramètres)"
-,
+  "tg.card.proxy_mtproxy": "MTProxy (paramètres)",
   "proxy.settings.show_secret": "Afficher le mot de passe",
-  "proxy.settings.hide_secret": "Masquer le mot de passe"
+  "proxy.settings.hide_secret": "Masquer le mot de passe",
+  "diag.export.btn": "🩺 Exporter le diagnostic (.zip)",
+  "diag.export.tooltip": "Regroupe les journaux récents dans un .zip sécurisé pour les rapports de bogues (sans config.json ni clés API).",
+  "diag.open_logs_btn": "📂 Dossier des journaux",
+  "diag.export.dialog_title": "Enregistrer l’archive de diagnostic",
+  "diag.export.file_filter": "Archive ZIP (*.zip)",
+  "diag.export.error_title": "Échec de l’enregistrement du diagnostic",
+  "diag.export.success_title": "Diagnostic enregistré",
+  "diag.export.success_message": "Archive de journaux sécurisée enregistrée (sans config.json ni clés API) :\n{path}"
 }

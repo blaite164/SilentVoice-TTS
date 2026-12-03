@@ -1493,8 +1493,7 @@
   "rc.row.hotkey_change_tip": "Cambiar atajo ({hk})",
   "rc.row.hotkey_add_tip": "Asignar atajo para insertar rápido en el texto",
   "rc.dlg.whisper_info": "🤫 Modo susurro integrado de OmniVoice. Insértalo una vez para susurrar el texto siguiente; insértalo otra vez para volver a la voz normal.",
-  "dlg.qp.remove_audio_tip": "Eliminar archivo de audio adjunto"
-,
+  "dlg.qp.remove_audio_tip": "Eliminar archivo de audio adjunto",
   "proxy.settings.title": "Ajustes del proxy",
   "proxy.settings.optional": "(opcional)",
   "proxy.settings.host": "Host",
@@ -1512,8 +1511,15 @@
   "proxy.settings.mtproxy_required": "Introduce el host, puerto y clave de MTProxy.",
   "proxy.settings.test_failed": "No se pudo conectar.",
   "proxy.settings.test_success": "Conexión correcta.",
-  "tg.card.proxy_mtproxy": "MTProxy (de ajustes)"
-,
+  "tg.card.proxy_mtproxy": "MTProxy (de ajustes)",
   "proxy.settings.show_secret": "Mostrar contraseña",
-  "proxy.settings.hide_secret": "Ocultar contraseña"
+  "proxy.settings.hide_secret": "Ocultar contraseña",
+  "diag.export.btn": "🩺 Exportar diagnóstico (.zip)",
+  "diag.export.tooltip": "Empaqueta los registros recientes en un .zip seguro para reportes de errores (sin config.json ni claves API).",
+  "diag.open_logs_btn": "📂 Carpeta de registros",
+  "diag.export.dialog_title": "Guardar archivo de diagnóstico",
+  "diag.export.file_filter": "Archivo ZIP (*.zip)",
+  "diag.export.error_title": "No se pudo guardar el diagnóstico",
+  "diag.export.success_title": "Diagnóstico guardado",
+  "diag.export.success_message": "Archivo de registros seguro guardado (sin config.json ni claves API):\n{path}"
 }

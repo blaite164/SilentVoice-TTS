@@ -1493,8 +1493,7 @@
   "rc.row.hotkey_change_tip": "Tastenkürzel ändern ({hk})",
   "rc.row.hotkey_add_tip": "Tastenkürzel zum schnellen Einfügen zuweisen",
   "rc.dlg.whisper_info": "🤫 Integrierter OmniVoice-Flüstermodus. Einmal einfügen, um ab dort zu flüstern; erneut einfügen für normale Stimme.",
-  "dlg.qp.remove_audio_tip": "Angehängte Audiodatei entfernen"
-,
+  "dlg.qp.remove_audio_tip": "Angehängte Audiodatei entfernen",
   "proxy.settings.title": "Proxy-Einstellungen",
   "proxy.settings.optional": "(optional)",
   "proxy.settings.host": "Host",
@@ -1512,8 +1511,15 @@
   "proxy.settings.mtproxy_required": "MTProxy-Host, Port und Schlüssel eingeben.",
   "proxy.settings.test_failed": "Verbindung fehlgeschlagen.",
   "proxy.settings.test_success": "Verbindung erfolgreich.",
-  "tg.card.proxy_mtproxy": "MTProxy (aus Einstellungen)"
-,
+  "tg.card.proxy_mtproxy": "MTProxy (aus Einstellungen)",
   "proxy.settings.show_secret": "Passwort anzeigen",
-  "proxy.settings.hide_secret": "Passwort verbergen"
+  "proxy.settings.hide_secret": "Passwort verbergen",
+  "diag.export.btn": "🩺 Diagnose exportieren (.zip)",
+  "diag.export.tooltip": "Packt aktuelle Protokolle in ein bereinigtes .zip für Fehlerberichte (ohne config.json und API-Schlüssel).",
+  "diag.open_logs_btn": "📂 Protokollordner",
+  "diag.export.dialog_title": "Diagnosearchiv speichern",
+  "diag.export.file_filter": "ZIP-Archiv (*.zip)",
+  "diag.export.error_title": "Diagnose konnte nicht gespeichert werden",
+  "diag.export.success_title": "Diagnose gespeichert",
+  "diag.export.success_message": "Bereinigtes Protokollarchiv gespeichert (ohne config.json und API-Schlüssel):\n{path}"
 }

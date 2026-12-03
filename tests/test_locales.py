@@ -40,7 +40,7 @@ class LocaleCompletenessTests(unittest.TestCase):
 
     def test_all_static_tr_keys_exist_in_all_locales(self) -> None:
         used_keys = set()
-        py_files = [ROOT / "main.py"] + sorted((ROOT / "ui").glob("*.py")) + sorted((ROOT / "core").glob("*.py"))
+        py_files = [ROOT / "main.py"] + sorted((ROOT / "ui").rglob("*.py")) + sorted((ROOT / "core").rglob("*.py"))
         for path in py_files:
             for match in TR_RE.finditer(path.read_text(encoding="utf-8")):
                 used_keys.add(match.group(1))

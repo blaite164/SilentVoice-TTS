@@ -1,0 +1,1408 @@
+"""core/tts/specs.py — Опис рушіїв, онлайн-провайдерів, квот, семплів та форматування помилок."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from collections import deque
+import concurrent.futures
+import gc
+import gzip
+import importlib
+import io
+import json
+import os
+import queue
+import random
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import types
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
+import numpy as np
+import requests
+import soundfile as sf
+
+from core.config import BASE_DIR, BUNDLE_DIR, DATA_DIR, ENGINES_DIR, SAMPLES_DIR, TTS_CACHE_DIR, config
+from core.i18n import get_ui_language, tr
+from core.proxy_helper import (
+    get_active_api_proxies,
+    get_active_socks5_url,
+    get_edge_tts_connector,
+    get_edge_tts_proxy_config,
+)
+from core.text_normalizer import (
+    adapt_text_for_local_tts,
+    apply_default_stress_fixes,
+    apply_piper_uk_stress_phonemes,
+    format_stress_marks,
+    normalize_tts_text,
+    strip_plus_stress_marks,
+)
+from core.tts._compat import tm_ns
+
+
+FFMPEG_ENGINE_ID = "__ffmpeg__"
+
+
+FFMPEG_DIR = ENGINES_DIR / "ffmpeg"
+
+
+FFMPEG_EXE = FFMPEG_DIR / "ffmpeg.exe"
+
+
+FFMPEG_DOWNLOAD_URLS = (
+    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+)
+
+
+def _find_ffmpeg_exe() -> Optional[str]:
+    from core.config import BASE_DIR, BUNDLE_DIR
+
+    for local_cand in ((tm_ns() or sys.modules[__name__]).FFMPEG_EXE, (tm_ns() or sys.modules[__name__]).BASE_DIR / "ffmpeg.exe", BUNDLE_DIR / "ffmpeg.exe"):
+        if local_cand.exists():
+            return str(local_cand)
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    for cand in (r"C:\ffmpeg\ffmpeg.exe", r"C:\ffmpeg\bin\ffmpeg.exe"):
+        if Path(cand).exists():
+            return cand
+    try:
+        imageio_ffmpeg = importlib.import_module("imageio_ffmpeg")
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def is_ffmpeg_installed() -> bool:
+    """Повертає True, якщо у програмі або системі доступний ffmpeg."""
+    return (tm_ns() or sys.modules[__name__])._find_ffmpeg_exe() is not None
+
+
+ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
+    "piper": {
+        "id": "piper",
+        "title": "Piper TTS",
+        "size_label": "~125 МБ",
+        "voices": [
+            # Українська (uk)
+            {"id": "piper_ua_tetiana", "name": "Tetiana (High)", "gender": "female", "lang": "uk", "onnx": "uk_UA-tetiana-high.onnx", "speaker": None},
+            {"id": "piper_ua_lada", "name": "Lada (Medium)", "gender": "female", "lang": "uk", "onnx": "uk_UA-ukrainian_tts-medium.onnx", "speaker": 0},
+            {"id": "piper_ua_mykyta", "name": "Mykyta (Medium)", "gender": "male", "lang": "uk", "onnx": "uk_UA-ukrainian_tts-medium.onnx", "speaker": 1},
+            {"id": "piper_ua_tetiana_m", "name": "Tetiana (Medium)", "gender": "female", "lang": "uk", "onnx": "uk_UA-ukrainian_tts-medium.onnx", "speaker": 2},
+            # English (en)
+            {"id": "piper_en_amy", "name": "Amy (Medium)", "gender": "female", "lang": "en", "onnx": "en_US-amy-medium.onnx", "speaker": None},
+            {"id": "piper_en_ryan", "name": "Ryan (Medium)", "gender": "male", "lang": "en", "onnx": "en_US-ryan-medium.onnx", "speaker": None},
+            # Polski (pl)
+            {"id": "piper_pl_gosia", "name": "Gosia (Medium)", "gender": "female", "lang": "pl", "onnx": "pl_PL-gosia-medium.onnx", "speaker": None},
+            {"id": "piper_pl_darkman", "name": "Darkman (Medium)", "gender": "male", "lang": "pl", "onnx": "pl_PL-darkman-medium.onnx", "speaker": None},
+            # Deutsch (de)
+            {"id": "piper_de_eva", "name": "Eva (Low)", "gender": "female", "lang": "de", "onnx": "de_DE-eva_k-x_low.onnx", "speaker": None},
+            {"id": "piper_de_thorsten", "name": "Thorsten (Medium)", "gender": "male", "lang": "de", "onnx": "de_DE-thorsten-medium.onnx", "speaker": None},
+            # Français (fr)
+            {"id": "piper_fr_siwis", "name": "Siwis (Medium)", "gender": "female", "lang": "fr", "onnx": "fr_FR-siwis-medium.onnx", "speaker": None},
+            {"id": "piper_fr_upmc", "name": "Pierre (Medium)", "gender": "male", "lang": "fr", "onnx": "fr_FR-upmc-medium.onnx", "speaker": 1},
+            # Español (es)
+            {"id": "piper_es_sharvard_f", "name": "Sharvard (Medium)", "gender": "female", "lang": "es", "onnx": "es_ES-sharvard-medium.onnx", "speaker": 1},
+            {"id": "piper_es_davefx", "name": "Davefx (Medium)", "gender": "male", "lang": "es", "onnx": "es_ES-davefx-medium.onnx", "speaker": None},
+            # Русский (ru)
+            {"id": "piper_ru_irina", "name": "Irina (Medium)", "gender": "female", "lang": "ru", "onnx": "ru_RU-irina-medium.onnx", "speaker": None},
+            {"id": "piper_ru_dmitri", "name": "Dmitri (Medium)", "gender": "male", "lang": "ru", "onnx": "ru_RU-dmitri-medium.onnx", "speaker": None},
+        ],
+        "files": [
+            # uk
+            ("uk_UA-tetiana-high.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/tetiana/high/uk_UA-tetiana-high.onnx", "uk"),
+            ("uk_UA-tetiana-high.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/tetiana/high/uk_UA-tetiana-high.onnx.json", "uk"),
+            ("uk_UA-ukrainian_tts-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx", "uk"),
+            ("uk_UA-ukrainian_tts-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/uk/uk_UA/ukrainian_tts/medium/uk_UA-ukrainian_tts-medium.onnx.json", "uk"),
+            # en
+            ("en_US-amy-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx", "en"),
+            ("en_US-amy-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json", "en"),
+            ("en_US-ryan-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/en_US-ryan-medium.onnx", "en"),
+            ("en_US-ryan-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium/en_US-ryan-medium.onnx.json", "en"),
+            # pl
+            ("pl_PL-gosia-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx", "pl"),
+            ("pl_PL-gosia-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/pl/pl_PL/gosia/medium/pl_PL-gosia-medium.onnx.json", "pl"),
+            ("pl_PL-darkman-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx", "pl"),
+            ("pl_PL-darkman-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/pl/pl_PL/darkman/medium/pl_PL-darkman-medium.onnx.json", "pl"),
+            # de
+            ("de_DE-eva_k-x_low.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx", "de"),
+            ("de_DE-eva_k-x_low.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/eva_k/x_low/de_DE-eva_k-x_low.onnx.json", "de"),
+            ("de_DE-thorsten-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx", "de"),
+            ("de_DE-thorsten-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json", "de"),
+            # fr
+            ("fr_FR-siwis-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx", "fr"),
+            ("fr_FR-siwis-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json", "fr"),
+            ("fr_FR-upmc-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/upmc/medium/fr_FR-upmc-medium.onnx", "fr"),
+            ("fr_FR-upmc-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/upmc/medium/fr_FR-upmc-medium.onnx.json", "fr"),
+            # es
+            ("es_ES-sharvard-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx", "es"),
+            ("es_ES-sharvard-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx.json", "es"),
+            ("es_ES-davefx-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx", "es"),
+            ("es_ES-davefx-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json", "es"),
+            # ru
+            ("ru_RU-irina-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx", "ru"),
+            ("ru_RU-irina-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json", "ru"),
+            ("ru_RU-dmitri-medium.onnx", "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx", "ru"),
+            ("ru_RU-dmitri-medium.onnx.json", "https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json", "ru"),
+        ],
+    },
+    "silero": {
+        "id": "silero",
+        "title": "Silero TTS v5",
+        "size_label": "~140 МБ",
+        "voices": [
+            # Українська (uk)
+            {"id": "silero_ua_tetiana", "name": "Tetiana (v5)", "gender": "female", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_tetiana"},
+            {"id": "silero_ua_kateryna", "name": "Kateryna (v5)", "gender": "female", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_kateryna"},
+            {"id": "silero_ua_lada", "name": "Lada (v5)", "gender": "female", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_lada"},
+            {"id": "silero_ua_mykyta", "name": "Mykyta (v5)", "gender": "male", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_mykyta"},
+            {"id": "silero_ua_oleksa", "name": "Oleksa (v5)", "gender": "male", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_oleksa"},
+            # English (en)
+            {"id": "silero_en_0", "name": "Clara (v3)", "gender": "female", "lang": "en", "model": "v3_en.pt", "speaker": "en_0"},
+            {"id": "silero_en_1", "name": "Roger (v3)", "gender": "male", "lang": "en", "model": "v3_en.pt", "speaker": "en_1"},
+            {"id": "silero_en_2", "name": "Oliver (v3)", "gender": "male", "lang": "en", "model": "v3_en.pt", "speaker": "en_2"},
+            # Deutsch (de)
+            {"id": "silero_de_eva", "name": "Eva (v3)", "gender": "female", "lang": "de", "model": "v3_de.pt", "speaker": "eva_k"},
+            {"id": "silero_de_bernd", "name": "Bernd (v3)", "gender": "male", "lang": "de", "model": "v3_de.pt", "speaker": "bernd_ungerer"},
+            # Français (fr)
+            {"id": "silero_fr_gilles", "name": "Gilles (v3)", "gender": "male", "lang": "fr", "model": "v3_fr.pt", "speaker": "fr_0"},
+            # Español (es)
+            {"id": "silero_es_tux", "name": "Carlos (v3)", "gender": "male", "lang": "es", "model": "v3_es.pt", "speaker": "es_0"},
+            # Русский (ru)
+            {"id": "silero_ru_xenia", "name": "Xenia (v5.6)", "gender": "female", "lang": "ru", "model": "v5_6_ru.pt", "speaker": "xenia"},
+            {"id": "silero_ru_kseniya", "name": "Kseniya (v5.6)", "gender": "female", "lang": "ru", "model": "v5_6_ru.pt", "speaker": "kseniya"},
+            {"id": "silero_ru_baya", "name": "Baya (v5.6)", "gender": "female", "lang": "ru", "model": "v5_6_ru.pt", "speaker": "baya"},
+            {"id": "silero_ru_aidar", "name": "Aidar (v5.6)", "gender": "male", "lang": "ru", "model": "v5_6_ru.pt", "speaker": "aidar"},
+            {"id": "silero_ru_eugene", "name": "Eugene (v5.6)", "gender": "male", "lang": "ru", "model": "v5_6_ru.pt", "speaker": "eugene"},
+        ],
+        "files": [
+            ("v5_cis_ext.pt", "https://models.silero.ai/models/tts/ru/v5_cis_ext.pt", "uk"),
+            ("v3_en.pt", "https://models.silero.ai/models/tts/en/v3_en.pt", "en"),
+            ("v3_de.pt", "https://models.silero.ai/models/tts/de/v3_de.pt", "de"),
+            ("v3_fr.pt", "https://models.silero.ai/models/tts/fr/v3_fr.pt", "fr"),
+            ("v3_es.pt", "https://models.silero.ai/models/tts/es/v3_es.pt", "es"),
+            ("v5_6_ru.pt", "https://models.silero.ai/models/tts/ru/v5_6_ru.pt", "ru"),
+        ],
+    },
+    "holos": {
+        "id": "holos",
+        "title": "HolosTTS (StyleTTS2)",
+        "size_label": "~540 МБ",
+        "voices": [
+            {"id": "holos_ua_haska", "name": "Haska Shyyan", "gender": "female", "lang": "uk", "speaker": "Гаська Шиян"},
+            {"id": "holos_ua_spk0", "name": "Speaker 0", "gender": "male", "lang": "uk", "speaker": "Speaker_0"},
+            {"id": "holos_ua_spk1", "name": "Speaker 1", "gender": "male", "lang": "uk", "speaker": "Speaker_1"},
+            {"id": "holos_ua_spk3", "name": "Speaker 3", "gender": "female", "lang": "uk", "speaker": "Speaker_3"},
+            {"id": "holos_ua_spk11", "name": "Speaker 11", "gender": "male", "lang": "uk", "speaker": "Speaker_11"},
+            {"id": "holos_ua_spk12", "name": "Speaker 12", "gender": "female", "lang": "uk", "speaker": "Speaker_12"},
+            {"id": "holos_ua_spk16", "name": "Speaker 16", "gender": "male", "lang": "uk", "speaker": "Speaker_16"},
+            {"id": "holos_ua_spk17", "name": "Speaker 17", "gender": "female", "lang": "uk", "speaker": "Speaker_17"},
+            {"id": "holos_ua_spk18", "name": "Speaker 18", "gender": "male", "lang": "uk", "speaker": "Speaker_18"},
+            {"id": "holos_ua_spk21", "name": "Speaker 21", "gender": "male", "lang": "uk", "speaker": "Speaker_21"},
+            {"id": "holos_ua_spk24", "name": "Speaker 24", "gender": "male", "lang": "uk", "speaker": "Speaker_24"},
+            {"id": "holos_ua_spk26", "name": "Speaker 26", "gender": "female", "lang": "uk", "speaker": "Speaker_26"},
+            {"id": "holos_ua_spk29", "name": "Speaker 29", "gender": "male", "lang": "uk", "speaker": "Speaker_29"},
+            {"id": "holos_ua_spk30", "name": "Speaker 30", "gender": "female", "lang": "uk", "speaker": "Speaker_30"},
+            {"id": "holos_ua_spk34", "name": "Speaker 34", "gender": "male", "lang": "uk", "speaker": "Speaker_34"},
+            {"id": "holos_ua_spk35", "name": "Speaker 35", "gender": "male", "lang": "uk", "speaker": "Speaker_35"},
+            {"id": "holos_ua_spk36", "name": "Speaker 36", "gender": "male", "lang": "uk", "speaker": "Speaker_36"},
+            {"id": "holos_ua_spk37", "name": "Speaker 37", "gender": "female", "lang": "uk", "speaker": "Speaker_37"},
+            {"id": "holos_ua_spk42", "name": "Speaker 42", "gender": "male", "lang": "uk", "speaker": "Speaker_42"},
+            {"id": "holos_ua_spk43", "name": "Speaker 43", "gender": "female", "lang": "uk", "speaker": "Speaker_43"},
+            {"id": "holos_ua_spk53", "name": "Speaker 53", "gender": "male", "lang": "uk", "speaker": "Speaker_53"},
+            {"id": "holos_ua_spk56", "name": "Speaker 56", "gender": "male", "lang": "uk", "speaker": "Speaker_56"},
+            {"id": "holos_ua_spk59", "name": "Speaker 59", "gender": "female", "lang": "uk", "speaker": "Speaker_59"},
+            {"id": "holos_ua_spk67", "name": "Speaker 67", "gender": "female", "lang": "uk", "speaker": "Speaker_67"},
+            {"id": "holos_ua_spk69", "name": "Speaker 69", "gender": "male", "lang": "uk", "speaker": "Speaker_69"},
+            {"id": "holos_ua_spk78", "name": "Speaker 78", "gender": "female", "lang": "uk", "speaker": "Speaker_78"},
+            {"id": "holos_ua_spk84", "name": "Speaker 84", "gender": "male", "lang": "uk", "speaker": "Speaker_84"},
+        ],
+        "files": [
+            ("onnx/encoder.onnx", "https://huggingface.co/patriotyk/HolosTTS/resolve/main/onnx/encoder.onnx", "uk"),
+            ("onnx/prosody.onnx", "https://huggingface.co/patriotyk/HolosTTS/resolve/main/onnx/prosody.onnx", "uk"),
+            ("onnx/decoder.onnx", "https://huggingface.co/patriotyk/HolosTTS/resolve/main/onnx/decoder.onnx", "uk"),
+            ("onnx/holos_onnx.json", "https://huggingface.co/patriotyk/HolosTTS/resolve/main/onnx/holos_onnx.json", "uk"),
+            ("onnx/voices.npz", "https://huggingface.co/patriotyk/HolosTTS/resolve/main/onnx/voices.npz", "uk"),
+        ],
+    },
+    "teratts": {
+        "id": "teratts",
+        "title": "TeraTTS (VITS)",
+        "size_label": "~950 МБ",
+        "voices": [
+            {"id": "teratts_ru_natasha", "name": "Natasha (VITS)", "gender": "female", "lang": "ru", "repo": "TeraTTS/natasha-g2p-vits"},
+        ],
+        "hf_repo": "TeraTTS/natasha-g2p-vits",
+    },
+    "kokoro_82m": {
+        "id": "kokoro_82m",
+        "title": "Kokoro-82M",
+        "size_label": "~340 МБ",
+        "voices": [
+            {"id": "kokoro_af_heart", "name": "Heart (US)", "gender": "female", "lang": "en", "speaker": "af_heart"},
+            {"id": "kokoro_af_bella", "name": "Bella (US)", "gender": "female", "lang": "en", "speaker": "af_bella"},
+            {"id": "kokoro_af_sarah", "name": "Sarah (US)", "gender": "female", "lang": "en", "speaker": "af_sarah"},
+            {"id": "kokoro_af_nova", "name": "Nova (US)", "gender": "female", "lang": "en", "speaker": "af_nova"},
+            {"id": "kokoro_af_sky", "name": "Sky (US)", "gender": "female", "lang": "en", "speaker": "af_sky"},
+            {"id": "kokoro_af_jessica", "name": "Jessica (US)", "gender": "female", "lang": "en", "speaker": "af_jessica"},
+            {"id": "kokoro_af_nicole", "name": "Nicole (US)", "gender": "female", "lang": "en", "speaker": "af_nicole"},
+            {"id": "kokoro_af_aoede", "name": "Aoede (US)", "gender": "female", "lang": "en", "speaker": "af_aoede"},
+            {"id": "kokoro_am_michael", "name": "Michael (US)", "gender": "male", "lang": "en", "speaker": "am_michael"},
+            {"id": "kokoro_am_adam", "name": "Adam (US)", "gender": "male", "lang": "en", "speaker": "am_adam"},
+            {"id": "kokoro_am_fenrir", "name": "Fenrir (US)", "gender": "male", "lang": "en", "speaker": "am_fenrir"},
+            {"id": "kokoro_am_liam", "name": "Liam (US)", "gender": "male", "lang": "en", "speaker": "am_liam"},
+            {"id": "kokoro_bf_emma", "name": "Emma (UK)", "gender": "female", "lang": "en", "speaker": "bf_emma"},
+            {"id": "kokoro_bf_isabella", "name": "Isabella (UK)", "gender": "female", "lang": "en", "speaker": "bf_isabella"},
+            {"id": "kokoro_bm_george", "name": "George (UK)", "gender": "male", "lang": "en", "speaker": "bm_george"},
+            {"id": "kokoro_bm_lewis", "name": "Lewis (UK)", "gender": "male", "lang": "en", "speaker": "bm_lewis"},
+        ],
+    },
+    "soprano_1_1": {
+        "id": "soprano_1_1",
+        "title": "Soprano-1.1-80M",
+        "size_label": "~140 МБ",
+        "voices": [
+            {"id": "soprano_en_default", "name": "Soprano (EN, 32kHz)", "gender": "female", "lang": "en"},
+        ],
+    },
+    "omnivoice": {
+        "id": "omnivoice",
+        "title": "OmniVoice",
+        "size_label": "~1.2 ГБ",
+        "voices": [
+            {"id": "omnivoice_uk", "name": "OmniVoice (UK)", "gender": None, "lang": "uk"},
+            {"id": "omnivoice_en", "name": "OmniVoice (EN)", "gender": None, "lang": "en"},
+            {"id": "omnivoice_ru", "name": "OmniVoice (RU)", "gender": None, "lang": "ru"},
+            {"id": "omnivoice_pl", "name": "OmniVoice (PL)", "gender": None, "lang": "pl"},
+            {"id": "omnivoice_de", "name": "OmniVoice (DE)", "gender": None, "lang": "de"},
+            {"id": "omnivoice_fr", "name": "OmniVoice (FR)", "gender": None, "lang": "fr"},
+            {"id": "omnivoice_es", "name": "OmniVoice (ES)", "gender": None, "lang": "es"},
+        ],
+    },
+    "zonos3_mini": {
+        "id": "zonos3_mini",
+        "title": "ZONOS3-Mini",
+        "size_label": "~1.9 ГБ",
+        "voices": [
+            # English built-in voices
+            {"id": "zonos3_en_savannah", "name": "Savannah (US)", "gender": "female", "lang": "en", "speaker": "Savannah_en-American_F_1"},
+            {"id": "zonos3_en_imogen", "name": "Imogen (UK)", "gender": "female", "lang": "en", "speaker": "Imogen_en-British_F_1"},
+            {"id": "zonos3_en_sakura", "name": "Sakura (Anime)", "gender": "female", "lang": "en", "speaker": "Sakura_en-anime_F_1"},
+            {"id": "zonos3_en_willow", "name": "Willow (Soft)", "gender": "female", "lang": "en", "speaker": "Willow_en-asrm_F_1"},
+            {"id": "zonos3_en_morgana", "name": "Morgana", "gender": "female", "lang": "en", "speaker": "Morgana_en-witch_F_1"},
+            {"id": "zonos3_en_wyatt", "name": "Wyatt (US)", "gender": "male", "lang": "en", "speaker": "Wyatt_en-American_M_1"},
+            {"id": "zonos3_en_rupert", "name": "Rupert (UK)", "gender": "male", "lang": "en", "speaker": "Rupert_en-British_M_1"},
+            {"id": "zonos3_en_cillian", "name": "Cillian (Irish)", "gender": "male", "lang": "en", "speaker": "Cillian_en-Irish_M_1"},
+            {"id": "zonos3_en_jett", "name": "Jett (Energetic)", "gender": "male", "lang": "en", "speaker": "Jett_en-energetic_M_1"},
+            {"id": "zonos3_en_thaddeus", "name": "Thaddeus (Announcer)", "gender": "male", "lang": "en", "speaker": "Thaddeus_en-announcervoice_M_1"},
+            # German / French / Spanish built-in voices
+            {"id": "zonos3_de_liesel", "name": "Liesel (DE)", "gender": "female", "lang": "de", "speaker": "Liesel_de_F_1"},
+            {"id": "zonos3_de_wolfgang", "name": "Wolfgang (DE)", "gender": "male", "lang": "de", "speaker": "Wolfgang_de_M_1"},
+            {"id": "zonos3_fr_gaspard", "name": "Gaspard (FR)", "gender": "male", "lang": "fr", "speaker": "Gaspard_fr_M_1"},
+            {"id": "zonos3_es_ximena", "name": "Ximena (ES)", "gender": "female", "lang": "es", "speaker": "Ximena_es_F_1"},
+            {"id": "zonos3_es_rodrigo", "name": "Rodrigo (ES)", "gender": "male", "lang": "es", "speaker": "Rodrigo_es_M_1"},
+            # Ukrainian / Russian / Polish (built-in or cloned via ref audio)
+            {"id": "zonos3_uk_default", "name": "ZONOS3 (UK / Clone)", "gender": None, "lang": "uk", "speaker": "Savannah_en-American_F_1"},
+            {"id": "zonos3_ru_default", "name": "ZONOS3 (RU / Clone)", "gender": None, "lang": "ru", "speaker": "Savannah_en-American_F_1"},
+            {"id": "zonos3_pl_default", "name": "ZONOS3 (PL / Clone)", "gender": None, "lang": "pl", "speaker": "Savannah_en-American_F_1"},
+        ],
+    },
+    "qwen3_tts": {
+        "id": "qwen3_tts",
+        "title": "Qwen3-TTS 1.7B",
+        "size_label": "~2.1 ГБ",
+        "voices": [
+            {"id": "qwen3_en", "name": "Qwen3-TTS (EN / Clone)", "gender": "female", "lang": "en"},
+            {"id": "qwen3_ru", "name": "Qwen3-TTS (RU / Clone)", "gender": "female", "lang": "ru"},
+            {"id": "qwen3_de", "name": "Qwen3-TTS (DE / Clone)", "gender": "female", "lang": "de"},
+            {"id": "qwen3_fr", "name": "Qwen3-TTS (FR / Clone)", "gender": "female", "lang": "fr"},
+            {"id": "qwen3_es", "name": "Qwen3-TTS (ES / Clone)", "gender": "female", "lang": "es"},
+        ],
+    },
+}
+
+
+ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
+    "edge": {
+        "provider": "edge",
+        "title": "Microsoft Edge-TTS",
+        "subtitle": "Безкоштовно",
+        "voices": [
+            # uk
+            {"id": "uk-UA-PolinaNeural", "name": "Polina (Neural)", "gender": "female", "lang": "uk"},
+            {"id": "uk-UA-PolinaNeural::custom", "name": "Polina DSP Custom (Neural)", "gender": "female", "lang": "uk"},
+            {"id": "uk-UA-OstapNeural", "name": "Ostap (Neural)", "gender": "male", "lang": "uk"},
+            # en
+            {"id": "en-US-AriaNeural", "name": "Aria (Neural)", "gender": "female", "lang": "en"},
+            {"id": "en-US-GuyNeural", "name": "Guy (Neural)", "gender": "male", "lang": "en"},
+            {"id": "en-US-JennyNeural", "name": "Jenny (Neural)", "gender": "female", "lang": "en"},
+            # pl
+            {"id": "pl-PL-ZofiaNeural", "name": "Zofia (Neural)", "gender": "female", "lang": "pl"},
+            {"id": "pl-PL-MarekNeural", "name": "Marek (Neural)", "gender": "male", "lang": "pl"},
+            # de
+            {"id": "de-DE-KatjaNeural", "name": "Katja (Neural)", "gender": "female", "lang": "de"},
+            {"id": "de-DE-ConradNeural", "name": "Conrad (Neural)", "gender": "male", "lang": "de"},
+            # fr
+            {"id": "fr-FR-DeniseNeural", "name": "Denise (Neural)", "gender": "female", "lang": "fr"},
+            {"id": "fr-FR-HenriNeural", "name": "Henri (Neural)", "gender": "male", "lang": "fr"},
+            # es
+            {"id": "es-ES-ElviraNeural", "name": "Elvira (Neural)", "gender": "female", "lang": "es"},
+            {"id": "es-ES-AlvaroNeural", "name": "Alvaro (Neural)", "gender": "male", "lang": "es"},
+            # ru
+            {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Neural)", "gender": "female", "lang": "ru"},
+            {"id": "ru-RU-DariyaNeural", "name": "Dariya (Neural)", "gender": "female", "lang": "ru"},
+            {"id": "ru-RU-DmitryNeural", "name": "Dmitry (Neural)", "gender": "male", "lang": "ru"},
+        ],
+    },
+    "google": {
+        "provider": "google",
+        "title": "Google Cloud TTS API",
+        "subtitle": "WaveNet / Neural2",
+        "voices": [
+            {"id": "uk-UA-Wavenet-A", "name": "Wavenet-A", "gender": "female", "lang": "uk"},
+            {"id": "uk-UA-Standard-A", "name": "Standard-A", "gender": "female", "lang": "uk"},
+            {"id": "en-US-Wavenet-F", "name": "Wavenet-F", "gender": "female", "lang": "en"},
+            {"id": "en-US-Wavenet-D", "name": "Wavenet-D", "gender": "male", "lang": "en"},
+            {"id": "pl-PL-Wavenet-A", "name": "Wavenet-A", "gender": "female", "lang": "pl"},
+            {"id": "pl-PL-Wavenet-B", "name": "Wavenet-B", "gender": "male", "lang": "pl"},
+            {"id": "de-DE-Wavenet-F", "name": "Wavenet-F", "gender": "female", "lang": "de"},
+            {"id": "de-DE-Wavenet-B", "name": "Wavenet-B", "gender": "male", "lang": "de"},
+            {"id": "fr-FR-Wavenet-A", "name": "Wavenet-A", "gender": "female", "lang": "fr"},
+            {"id": "fr-FR-Wavenet-B", "name": "Wavenet-B", "gender": "male", "lang": "fr"},
+            {"id": "es-ES-Wavenet-C", "name": "Wavenet-C", "gender": "female", "lang": "es"},
+            {"id": "es-ES-Wavenet-B", "name": "Wavenet-B", "gender": "male", "lang": "es"},
+            {"id": "ru-RU-Wavenet-A", "name": "Wavenet-A", "gender": "female", "lang": "ru"},
+            {"id": "ru-RU-Wavenet-B", "name": "Wavenet-B", "gender": "male", "lang": "ru"},
+        ],
+    },
+    "elevenlabs": {
+        "provider": "elevenlabs",
+        "title": "ElevenLabs API",
+        "subtitle": "Multilingual v2",
+        "voices": [
+            {"id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel", "gender": "female", "lang": "multi"},
+            {"id": "EXAVITQu4vr4xnSDxMaL", "name": "Bella", "gender": "female", "lang": "multi"},
+            {"id": "XB0fDUnXU5powFXDhCwa", "name": "Charlotte", "gender": "female", "lang": "multi"},
+            {"id": "pNInz6obpgDQGcFmaJgB", "name": "Adam", "gender": "male", "lang": "multi"},
+            {"id": "ErXwobaYiN019PkySvjV", "name": "Antoni", "gender": "male", "lang": "multi"},
+        ],
+    },
+    "openai": {
+        "provider": "openai",
+        "title": "OpenAI TTS API",
+        "subtitle": "TTS-1",
+        "voices": [
+            {"id": "nova", "name": "Nova", "gender": "female", "lang": "multi"},
+            {"id": "shimmer", "name": "Shimmer", "gender": "female", "lang": "multi"},
+            {"id": "coral", "name": "Coral", "gender": "female", "lang": "multi"},
+            {"id": "alloy", "name": "Alloy", "gender": "male", "lang": "multi"},
+            {"id": "onyx", "name": "Onyx", "gender": "male", "lang": "multi"},
+        ],
+    },
+    "fish_audio": {
+        "provider": "fish_audio",
+        "title": "Fish Audio API",
+        "subtitle": "Speech S1 (Multilingual)",
+        "voices": [
+            {"id": "default", "name": "Стандартний голос (M)", "gender": "male", "lang": "multi"},
+        ],
+    },
+    "gemini_tts": {
+        "provider": "gemini_tts",
+        "title": "Gemini TTS",
+        "subtitle": "Gemini Flash TTS",
+        "voices": [
+            {"id": "Kore", "name": "Kore (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Aoede", "name": "Aoede (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Zephyr", "name": "Zephyr (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Leda", "name": "Leda (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Erinome", "name": "Erinome (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Callirrhoe", "name": "Callirrhoe (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Autonoe", "name": "Autonoe (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Despina", "name": "Despina (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Laomedeia", "name": "Laomedeia (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Pulcherrima", "name": "Pulcherrima (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Sulafat", "name": "Sulafat (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Vindemiatrix", "name": "Vindemiatrix (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Achernar", "name": "Achernar (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Gacrux", "name": "Gacrux (Gemini)", "gender": "female", "lang": "multi"},
+            {"id": "Puck", "name": "Puck (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Charon", "name": "Charon (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Fenrir", "name": "Fenrir (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Orus", "name": "Orus (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Achird", "name": "Achird (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Algenib", "name": "Algenib (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Algieba", "name": "Algieba (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Alnilam", "name": "Alnilam (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Enceladus", "name": "Enceladus (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Iapetus", "name": "Iapetus (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Rasalgethi", "name": "Rasalgethi (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Sadachbia", "name": "Sadachbia (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Sadaltager", "name": "Sadaltager (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Schedar", "name": "Schedar (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Umbriel", "name": "Umbriel (Gemini)", "gender": "male", "lang": "multi"},
+            {"id": "Zubenelgenubi", "name": "Zubenelgenubi (Gemini)", "gender": "male", "lang": "multi"},
+        ],
+    },
+    "silero_bot": {
+        "provider": "silero_bot",
+        "title": "Silero Bot (Telegram)",
+        "subtitle": "@silero_voice_bot",
+        "voices": [
+            {"id": "__bot_current__", "name": "Поточний голос бота (/speaker)", "gender": None, "lang": "multi"},
+        ],
+    },
+}
+
+
+FISH_AUDIO_API_MODELS = ["s2.1-pro-free", "drama-3", "s2.1-pro", "s2-pro", "s1"]
+
+
+GOOGLE_USAGE_FILE = DATA_DIR / "google_tts_usage.json"
+
+
+_google_usage_lock = threading.Lock()
+
+
+GOOGLE_FREE_SAFE_LIMITS: Dict[str, int] = {
+    "Standard": 3_950_000,    # 4M - 50k запас
+    "WaveNet": 3_950_000,     # 4M - 50k запас
+    "Neural2": 950_000,       # 1M - 50k запас
+    "Polyglot": 950_000,      # 1M - 50k запас
+    "Chirp 3: HD": 950_000,   # 1M - 50k запас
+    "Studio": 950_000,        # 1M - 50k запас
+}
+
+
+def classify_google_voice_model(voice_id: str) -> Tuple[str, bool]:
+    """Повертає (сімейство_моделі, чи_має_безкоштовний_ліміт)."""
+    low = str(voice_id or "").lower()
+    if "chirp3-hd" in low:
+        return "Chirp 3: HD", True
+    if "wavenet" in low:
+        return "WaveNet", True
+    if "standard" in low:
+        return "Standard", True
+    if "neural2" in low:
+        return "Neural2", True
+    if "polyglot" in low:
+        return "Polyglot", True
+    if "studio" in low:
+        return "Studio", True
+    if "chirp-hd" in low or "-chirp-" in low:
+        return "Chirp HD", False
+    if "journey" in low:
+        return "Journey", False
+    if "news" in low:
+        return "News", False
+    if "casual" in low:
+        return "Casual", False
+    return "Other", False
+
+
+def _current_google_month_key() -> str:
+    from datetime import datetime
+    return datetime.now().strftime("%Y-%m")
+
+
+def load_google_month_usage_map() -> Dict[str, int]:
+    """Повертає статистику використаних символів Google Cloud за поточний місяць (скидається 1-го числа)."""
+    month_key = _current_google_month_key()
+    with _google_usage_lock:
+        if not GOOGLE_USAGE_FILE.exists():
+            return {}
+        try:
+            data = json.loads(GOOGLE_USAGE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get(month_key), dict):
+                return {str(k): int(v) for k, v in data[month_key].items()}
+        except Exception:
+            pass
+    return {}
+
+
+def check_google_quota(family: str, incoming_chars: int) -> Tuple[bool, int, int]:
+    """Перевіряє, чи не перевищено безпечний безкоштовний місячний ліміт для сімейства Google Cloud TTS."""
+    limit = int(GOOGLE_FREE_SAFE_LIMITS.get(family, 0))
+    if limit <= 0:
+        return False, 0, 0
+    used = int(load_google_month_usage_map().get(family, 0))
+    if used + max(0, int(incoming_chars)) > limit:
+        return False, used, limit
+    return True, used, limit
+
+
+def record_google_usage(family: str, char_count: int) -> None:
+    """Записує витрачені символи Google Cloud TTS за поточний місяць у google_tts_usage.json."""
+    if char_count <= 0:
+        return
+    month_key = _current_google_month_key()
+    with _google_usage_lock:
+        data: Dict[str, Any] = {}
+        if GOOGLE_USAGE_FILE.exists():
+            try:
+                loaded = json.loads(GOOGLE_USAGE_FILE.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+        month_map = data.setdefault(month_key, {})
+        if not isinstance(month_map, dict):
+            month_map = {}
+            data[month_key] = month_map
+        month_map[family] = int(month_map.get(family, 0)) + int(char_count)
+        try:
+            GOOGLE_USAGE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+
+def translate_error_message(raw_error: str, target_lang: Optional[str] = None) -> str:
+    """
+    Перекладає текст технічної помилки на обрану мову інтерфейсу:
+    1) Google Translate (gtx)
+    2) Резерв: MyMemory API (якщо Google дав 429/блокування)
+    3) Локальний офлайн-словник для uk/ru на випадок відсутності інтернету
+    """
+    text = str(raw_error).strip()
+    if not text:
+        return ""
+
+    lang = (target_lang or str(get_ui_language() or "uk")).strip().lower() or "uk"
+    tl = "uk" if lang in ("uk", "ua") else lang
+
+    if text.startswith("<urlopen error ") and text.endswith(">"):
+        text = text[len("<urlopen error ") : -1].strip()
+
+    # Якщо текст уже містить кирилицю і ми перекладаємо на uk/ru без латиниці — не чіпаємо
+    if tl in ("uk", "ru") and not re.search(r"[A-Za-z]{4,}", text):
+        return text
+    # Якщо мова інтерфейсу англійська і в тексті немає кирилиці — він уже англійською
+    if tl == "en" and not re.search(r"[А-Яа-яІіЇїЄєҐґ]", text):
+        return text
+
+    proxies = (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    # 1. Google Translate (gtx)
+    try:
+        resp = (tm_ns() or sys.modules[__name__]).requests.get(
+            "https://translate.googleapis.com/translate_a/single",
+            params={"client": "gtx", "sl": "auto", "tl": tl, "dt": "t", "q": text},
+            headers=headers,
+            proxies=proxies,
+            timeout=3.5,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, list) and data and isinstance(data[0], list):
+                translated_parts = [seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]]
+                translated = "".join(translated_parts).strip()
+                if translated:
+                    return translated
+    except Exception:
+        pass
+
+    # 2. Резерв: MyMemory (працює навіть коли Google дає 429)
+    try:
+        resp = (tm_ns() or sys.modules[__name__]).requests.get(
+            "https://api.mymemory.translated.net/get",
+            params={"q": text[:450], "langpair": f"en|{tl}"},
+            headers=headers,
+            proxies=proxies,
+            timeout=4.0,
+        )
+        if resp.status_code == 200:
+            tr = str((resp.json().get("responseData") or {}).get("translatedText") or "").strip()
+            if tr and tr.lower() != text.lower():
+                return tr
+    except Exception:
+        pass
+
+    # 3. Локальний офлайн-переклад найчастіших помилок
+    offline_maps: Dict[str, Dict[str, str]] = {
+        "uk": {
+            "timed out": "Час очікування з'єднання вичерпано (сервер не відповідає або заблокований)",
+            "connection refused": "У з'єднанні відмовлено сервером",
+            "forcibly closed": "Віддалений сервер примусово розірвав з'єднання",
+            "connectionreseterror": "З'єднання було скинуто сервером",
+            "getaddrinfo failed": "Не вдалося знайти адресу сервера (перевірте інтернет або увімкніть SOCKS5)",
+            "ssl": "Помилка захищеного з'єднання SSL",
+            "winerror 1314": "Недостатньо прав Windows (запустіть програму від імені Адміністратора)",
+            "no space left on device": "Недостатньо вільного місця на диску",
+            "out of memory": "Недостатньо оперативної пам'яті (OOM)",
+            "401": "Помилка авторизації (перевірте API ключ)",
+            "403": "Доступ заборонено сервером (403 — можливо, потрібне проксі/SOCKS5)",
+            "404": "Ресурс або модель не знайдено на сервері (404)",
+            "429": "Перевищено ліміт запитів або балансу API (429)",
+            "socks": "Помилка підключення через SOCKS5-проксі",
+        },
+        "en": {
+            "timed out": "Connection timed out (server did not respond or is blocked)",
+            "connection refused": "Connection refused by server",
+            "forcibly closed": "Remote server forcibly closed the connection",
+            "connectionreseterror": "Connection was reset by server",
+            "getaddrinfo failed": "Could not resolve server address (check internet or enable SOCKS5)",
+            "ssl": "SSL secure connection error",
+            "winerror 1314": "Insufficient Windows permissions (run as Administrator)",
+            "no space left on device": "Not enough free disk space",
+            "out of memory": "Out of RAM (OOM)",
+            "401": "Authorization failed (check API key)",
+            "403": "Access forbidden by server (403 — proxy/SOCKS5 may be needed)",
+            "404": "Resource or model not found on server (404)",
+            "429": "API rate limit or quota exceeded (429)",
+            "socks": "SOCKS5 proxy connection error",
+        },
+        "ru": {
+            "timed out": "Время ожидания соединения истекло (сервер не отвечает или заблокирован)",
+            "connection refused": "В соединении отказано сервером",
+            "forcibly closed": "Удалённый сервер принудительно разорвал соединение",
+            "connectionreseterror": "Соединение было сброшено сервером",
+            "getaddrinfo failed": "Не удалось найти адрес сервера (проверьте интернет или включите SOCKS5)",
+            "ssl": "Ошибка защищённого соединения SSL",
+            "winerror 1314": "Недостаточно прав Windows (запустите программу от имени Администратора)",
+            "no space left on device": "Недостаточно свободного места на диске",
+            "out of memory": "Недостаточно оперативной памяти (OOM)",
+            "401": "Ошибка авторизации (проверьте API ключ)",
+            "403": "Доступ запрещён сервером (403 — возможно, нужен прокси/SOCKS5)",
+            "404": "Ресурс или модель не найдены на сервере (404)",
+            "429": "Превышен лимит запросов или баланса API (429)",
+            "socks": "Ошибка подключения через SOCKS5-прокси",
+        },
+        "pl": {
+            "timed out": "Upłynął limit czasu połączenia (serwer nie odpowiada lub jest zablokowany)",
+            "connection refused": "Połączenie odrzucone przez serwer",
+            "forcibly closed": "Zdalny serwer wymusił zamknięcie połączenia",
+            "connectionreseterror": "Połączenie zostało zresetowane przez serwer",
+            "getaddrinfo failed": "Nie udało się znaleźć adresu serwera (sprawdź internet lub włącz SOCKS5)",
+            "ssl": "Błąd bezpiecznego połączenia SSL",
+            "winerror 1314": "Brak uprawnień Windows (uruchom program jako Administrator)",
+            "no space left on device": "Brak wolnego miejsca na dysku",
+            "out of memory": "Brak pamięci RAM (OOM)",
+            "401": "Błąd autoryzacji (sprawdź klucz API)",
+            "403": "Dostęp zabroniony przez serwer (403 — może być wymagane proxy/SOCKS5)",
+            "404": "Nie znaleziono zasobu lub modelu na serwerze (404)",
+            "429": "Przekroczono limit zapytań lub środków API (429)",
+            "socks": "Błąd połączenia przez proxy SOCKS5",
+        },
+        "de": {
+            "timed out": "Zeitüberschreitung der Verbindung (Server antwortet nicht oder ist blockiert)",
+            "connection refused": "Verbindung vom Server abgelehnt",
+            "forcibly closed": "Verbindung wurde vom Remoteserver zwangsweise getrennt",
+            "connectionreseterror": "Verbindung wurde vom Server zurückgesetzt",
+            "getaddrinfo failed": "Serveradresse konnte nicht aufgelöst werden (Internet prüfen oder SOCKS5 aktivieren)",
+            "ssl": "Fehler bei sicherer SSL-Verbindung",
+            "winerror 1314": "Unzureichende Windows-Rechte (Programm als Administrator ausführen)",
+            "no space left on device": "Nicht genügend freier Speicherplatz auf dem Datenträger",
+            "out of memory": "Nicht genügend Arbeitsspeicher (OOM)",
+            "401": "Autorisierungsfehler (API-Schlüssel prüfen)",
+            "403": "Zugriff vom Server verweigert (403 — ggf. Proxy/SOCKS5 erforderlich)",
+            "404": "Ressource oder Modell auf dem Server nicht gefunden (404)",
+            "429": "API-Anfragelimit oder Guthaben überschritten (429)",
+            "socks": "SOCKS5-Proxy-Verbindungsfehler",
+        },
+        "fr": {
+            "timed out": "Délai de connexion dépassé (le serveur ne répond pas ou est bloqué)",
+            "connection refused": "Connexion refusée par le serveur",
+            "forcibly closed": "Le serveur distant a fermé la connexion de force",
+            "connectionreseterror": "La connexion a été réinitialisée par le serveur",
+            "getaddrinfo failed": "Impossible de résoudre l'adresse du serveur (vérifiez Internet ou activez SOCKS5)",
+            "ssl": "Erreur de connexion sécurisée SSL",
+            "winerror 1314": "Droits Windows insuffisants (exécutez l'application en tant qu'Administrateur)",
+            "no space left on device": "Espace disque insuffisant",
+            "out of memory": "Mémoire RAM insuffisante (OOM)",
+            "401": "Échec d'autorisation (vérifiez la clé API)",
+            "403": "Accès refusé par le serveur (403 — un proxy/SOCKS5 peut être nécessaire)",
+            "404": "Ressource ou modèle introuvable sur le serveur (404)",
+            "429": "Limite de requêtes ou crédit API dépassé (429)",
+            "socks": "Erreur de connexion au proxy SOCKS5",
+        },
+        "es": {
+            "timed out": "Tiempo de espera de conexión agotado (el servidor no responde o está bloqueado)",
+            "connection refused": "Conexión rechazada por el servidor",
+            "forcibly closed": "El servidor remoto cerró la conexión forzosamente",
+            "connectionreseterror": "La conexión fue restablecida por el servidor",
+            "getaddrinfo failed": "No se pudo resolver la dirección del servidor (revisa internet o activa SOCKS5)",
+            "ssl": "Error de conexión segura SSL",
+            "winerror 1314": "Permisos de Windows insuficientes (ejecuta el programa como Administrador)",
+            "no space left on device": "No hay suficiente espacio libre en el disco",
+            "out of memory": "Sin memoria RAM suficiente (OOM)",
+            "401": "Error de autorización (revisa la clave API)",
+            "403": "Acceso denegado por el servidor (403 — puede requerir proxy/SOCKS5)",
+            "404": "Recurso o modelo no encontrado en el servidor (404)",
+            "429": "Límite de solicitudes o saldo API superado (429)",
+            "socks": "Error de conexión del proxy SOCKS5",
+        },
+    }
+    omap = offline_maps.get(tl)
+    if omap:
+        low = text.lower()
+        for k, v in omap.items():
+            if k in low:
+                return f"{v} ({text})"
+
+    return text
+
+
+def format_exception_message(exc: BaseException, context: str = "") -> str:
+    """
+    Гарантовано формує непорожнє повідомлення про помилку з винятку:
+    якщо str(exc) порожній (як буває у ValueError(), AssertionError(), тощо),
+    витягує причину з __cause__/__context__, args, repr(exc) та позицію у traceback.
+    """
+    seen: set = set()
+    cur: Optional[BaseException] = exc
+    msg = ""
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        cand = str(cur).strip()
+        if cand:
+            msg = cand
+            break
+        if getattr(cur, "args", None):
+            non_empty_args = [str(a).strip() for a in cur.args if str(a).strip()]
+            if non_empty_args:
+                msg = "; ".join(non_empty_args)
+                break
+        cur = cur.__cause__ or cur.__context__
+
+    if not msg:
+        exc_name = type(exc).__name__
+        loc = ""
+        tb = exc.__traceback__
+        if tb is not None:
+            frames = traceback.extract_tb(tb)
+            if frames:
+                last = frames[-1]
+                fname = Path(last.filename).name if last.filename else "<module>"
+                loc = f" ({fname}:{last.lineno} in {last.name})"
+        msg = f"{exc_name} (empty error message){loc}"
+
+    if context and context.strip() and context.strip() not in msg:
+        return f"{context.strip()}: {msg}"
+    return msg
+
+
+def compute_speech_char_delays(
+    text: str,
+    samples: np.ndarray,
+    sr: int,
+    start_offset_ms: float = 85.0,
+) -> List[int]:
+    """
+    Обчислює точні таймінги (у мс від початку відтворення) для кожного символу
+    на основі реальної енергії голосу в аудіомасиві, щоб друкарська машинка
+    йшла в унісон із мовленням (чекала на тишу, гальмувала на паузах і закінчувала з останнім словом).
+    """
+    n_chars = len(text)
+    if n_chars == 0 or samples is None or len(samples) == 0 or sr <= 0:
+        return []
+
+    mono = np.asarray(samples, dtype=np.float32)
+    if mono.ndim > 1:
+        mono = np.mean(mono, axis=1, dtype=np.float32)
+
+    total_ms = (len(mono) / float(sr)) * 1000.0
+    win_size = max(1, min(len(mono), int(sr * 0.025)))
+    n_frames = max(1, len(mono) // win_size)
+    trimmed = np.abs(mono[: n_frames * win_size]).reshape(n_frames, win_size)
+    rms = np.sqrt(np.mean(trimmed * trimmed, axis=1))
+
+    peak = float(np.max(rms)) if len(rms) > 0 else 0.0
+    base_offset_ms = max(0.0, float(start_offset_ms))
+
+    if peak < 1e-5:
+        step = total_ms / max(1, n_chars)
+        return [int(base_offset_ms + i * step) for i in range(n_chars)]
+
+    thresh = peak * 0.08
+    active_idx = np.where(rms >= thresh)[0]
+    if len(active_idx) > 0:
+        first_f = int(active_idx[0])
+        last_f = int(active_idx[-1]) + 1
+    else:
+        first_f, last_f = 0, n_frames
+
+    active_rms = rms[first_f:last_f]
+    if len(active_rms) == 0:
+        active_rms = rms
+        first_f = 0
+
+    mean_act = float(np.mean(active_rms))
+    weights_audio = np.maximum(active_rms, mean_act * 0.08)
+    cdf_audio = np.cumsum(weights_audio)
+    cdf_audio = np.insert(cdf_audio, 0, 0.0)
+    cdf_audio /= cdf_audio[-1]
+
+    act_start_ms = (first_f * win_size / float(sr)) * 1000.0 + base_offset_ms
+    act_end_ms = (last_f * win_size / float(sr)) * 1000.0 + base_offset_ms
+    act_span_ms = max(120.0, act_end_ms - act_start_ms)
+
+    char_w = []
+    for ch in text:
+        if ch.isspace():
+            char_w.append(0.45)
+        elif ch in ",;:—–-":
+            char_w.append(2.2)
+        elif ch in ".!?…":
+            char_w.append(3.0)
+        else:
+            char_w.append(1.0)
+    cdf_text = np.cumsum(char_w) / float(sum(char_w))
+
+    frame_times = np.linspace(act_start_ms, act_start_ms + act_span_ms, len(cdf_audio))
+    delays = np.interp(cdf_text, cdf_audio, frame_times)
+    return [int(round(d)) for d in delays]
+
+
+def is_network_or_download_error(err_text: str) -> bool:
+    """Перевіряє, чи пов'язана помилка із завантаженням, інтернетом або блокуванням сервера провайдером."""
+    low = str(err_text).lower()
+    keywords = (
+        "timed out",
+        "timeout",
+        "час очікування",
+        "з'єднання",
+        "connection",
+        "connecttimeout",
+        "readtimeout",
+        "urlerror",
+        "urlopen",
+        "getaddrinfo",
+        "name or service not known",
+        "nameresolutionerror",
+        "max retries exceeded",
+        "встановлення",
+        "завантаження",
+        "download",
+        "network",
+        "інтернет",
+        "proxy",
+        "проксі",
+        "403",
+        "404",
+        "502",
+        "503",
+        "504",
+        "silero.ai",
+        "huggingface.co",
+        "github.com",
+    )
+    return any(k in low for k in keywords)
+
+
+_SAMPLE_FEMALE_DIR_NAMES = {"female", "females", "жіночі", "жіночий", "женские", "женский"}
+
+
+_SAMPLE_MALE_DIR_NAMES = {"male", "males", "чоловічі", "чоловічий", "мужские", "мужской"}
+
+
+_SAMPLE_FEMALE_TOKEN_RE = re.compile(
+    r"(?:^|[\s_\-\(\)\[\]])(?:ж|жін\w*|жен\w*|female|fem|woman|girl|f)(?=$|[\s_\-\(\)\[\]])",
+    re.IGNORECASE,
+)
+
+
+_SAMPLE_MALE_TOKEN_RE = re.compile(
+    r"(?:^|[\s_\-\(\)\[\]])(?:ч|чол\w*|муж\w*|м|male|man|boy|m)(?=$|[\s_\-\(\)\[\]])",
+    re.IGNORECASE,
+)
+
+
+def _infer_sample_gender(wav_path: Path, raw_stem: str) -> str:
+    """Визначає стать диктора з підпапки або маркера в назві файлу (напр. `Ім'я Ж`, `Ім'я Ч`)."""
+    for parent in wav_path.parents:
+        low_p = parent.name.strip().lower()
+        if low_p in _SAMPLE_FEMALE_DIR_NAMES:
+            return "female"
+        if low_p in _SAMPLE_MALE_DIR_NAMES:
+            return "male"
+        if low_p in ("samples", "omnivoice", "qwen3_tts", "zonos3_mini"):
+            break
+    for text_cand in (wav_path.stem, raw_stem):
+        if _SAMPLE_FEMALE_TOKEN_RE.search(text_cand):
+            return "female"
+        if _SAMPLE_MALE_TOKEN_RE.search(text_cand):
+            return "male"
+    return ""
+
+
+def _normalize_sample_lang(lang: Optional[str]) -> str:
+    code = str(lang or (tm_ns() or sys.modules[__name__]).config.get("app_language", "uk") or "uk").strip().lower()
+    if code == "ua":
+        code = "uk"
+    return code if code in ("uk", "en", "ru", "pl", "de", "fr", "es") else "uk"
+
+
+CLONE_ENGINE_IDS = ("omnivoice", "qwen3_tts", "zonos3_mini")
+
+
+SHARED_CLONE_SAMPLES_SUBDIR = "clone_voices"
+
+
+def _sample_storage_key(engine_id: str) -> str:
+    return SHARED_CLONE_SAMPLES_SUBDIR if engine_id in CLONE_ENGINE_IDS else engine_id
+
+
+def _sample_scan_keys(engine_id: str) -> Tuple[str, ...]:
+    if engine_id in CLONE_ENGINE_IDS:
+        # Для ZONOS3-Mini папка data/samples/zonos3_mini/ зарезервована під власні голоси моделі,
+        # щоб не змішувати їх зі спільним каталогом голосів для клонування (clone_voices).
+        return (SHARED_CLONE_SAMPLES_SUBDIR, "qwen3_tts")
+    return (engine_id,)
+
+
+def _is_path_under_dir(path_obj: Path, base_dir: Path) -> bool:
+    try:
+        return path_obj.is_relative_to(base_dir)
+    except AttributeError:
+        return str(path_obj).lower().startswith(str(base_dir).lower() + os.sep)
+
+
+def register_custom_clone_sample(engine_id: str, src_path: str, lang: Optional[str] = None) -> str:
+    """Реєструє вибраний користувачем файл голосу у спільній папці для всіх рушіїв клонування."""
+    clean = str(src_path or "").strip()
+    if not clean:
+        return ""
+    src_p = Path(clean)
+    if not src_p.is_file():
+        return ""
+    try:
+        src_resolved = src_p.resolve()
+    except OSError:
+        src_resolved = src_p
+
+    storage_key = _sample_storage_key(engine_id)
+    scan_keys = _sample_scan_keys(engine_id)
+    custom_map = dict((tm_ns() or sys.modules[__name__]).config.get("custom_clone_samples", {}) or {})
+    eng_entries = [
+        dict(e) for e in (custom_map.get(storage_key) or [])
+        if isinstance(e, dict) and str(e.get("path", "")).strip()
+    ]
+
+    in_engine_samples = any(
+        _is_path_under_dir(src_resolved, ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR / key).resolve())
+        for key in scan_keys
+    )
+
+    # Якщо файл вже лежить у спільній папці data/samples/clone_voices/ (або спадковій папці рушія),
+    # не копіюємо і не позначаємо його як зовнішній.
+    if in_engine_samples:
+        return str(src_resolved)
+
+    target_lang = _normalize_sample_lang(lang)
+    saved_path = str(src_resolved)
+    try:
+        dest_dir = (tm_ns() or sys.modules[__name__]).SAMPLES_DIR / storage_key / target_lang
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / src_p.name
+        if dest.exists():
+            src_size = src_p.stat().st_size
+            if dest.stat().st_size == src_size:
+                saved_path = str(dest.resolve())
+            else:
+                stem, suffix = src_p.stem, src_p.suffix
+                idx = 2
+                while dest.exists():
+                    dest = dest_dir / f"{stem} ({idx}){suffix}"
+                    idx += 1
+                shutil.copy2(src_p, dest)
+                saved_path = str(dest.resolve())
+        else:
+            shutil.copy2(src_p, dest)
+            saved_path = str(dest.resolve())
+    except Exception:
+        saved_path = str(src_resolved)
+
+    saved_norm = str(Path(saved_path).resolve()).lower()
+    if not any(str(Path(str(e.get("path", ""))).resolve()).lower() == saved_norm for e in eng_entries if Path(str(e.get("path", ""))).exists()):
+        eng_entries.append({"path": saved_path, "lang": target_lang})
+        custom_map[storage_key] = eng_entries
+        (tm_ns() or sys.modules[__name__]).config.set("custom_clone_samples", custom_map)
+    return saved_path
+
+
+def remove_custom_clone_sample(engine_id: str, sample_path: str) -> None:
+    """Видаляє доданий користувачем зразок голосу зі списку (та його копію у data/samples/)."""
+    clean = str(sample_path or "").strip()
+    if not clean:
+        return
+    try:
+        target_norm = str(Path(clean).resolve()).lower()
+    except OSError:
+        target_norm = clean.lower()
+
+    scan_keys = _sample_scan_keys(engine_id)
+    custom_map = dict((tm_ns() or sys.modules[__name__]).config.get("custom_clone_samples", {}) or {})
+    for key in scan_keys:
+        eng_entries = custom_map.get(key) or []
+        if not eng_entries:
+            continue
+        kept = []
+        for entry in eng_entries:
+            if not isinstance(entry, dict):
+                continue
+            p_str = str(entry.get("path", "")).strip()
+            if not p_str:
+                continue
+            try:
+                p_norm = str(Path(p_str).resolve()).lower()
+            except OSError:
+                p_norm = p_str.lower()
+            if p_norm != target_norm:
+                kept.append(entry)
+        custom_map[key] = kept
+    (tm_ns() or sys.modules[__name__]).config.set("custom_clone_samples", custom_map)
+
+    try:
+        p_obj = Path(clean).resolve()
+        is_managed = any(
+            _is_path_under_dir(p_obj, ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR / key).resolve())
+            for key in scan_keys
+        )
+        if is_managed and p_obj.is_file():
+            p_obj.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+    ref_engines = CLONE_ENGINE_IDS if engine_id in CLONE_ENGINE_IDS else (engine_id,)
+    for ref_eng in ref_engines:
+        ref_key = f"{ref_eng}_ref_path"
+        cur_ref = str((tm_ns() or sys.modules[__name__]).config.get(ref_key, "") or "").strip()
+        if cur_ref:
+            try:
+                cur_norm = str(Path(cur_ref).resolve()).lower()
+            except OSError:
+                cur_norm = cur_ref.lower()
+            if cur_norm == target_norm:
+                (tm_ns() or sys.modules[__name__]).config.set(ref_key, "")
+
+
+def get_samples_for_engine(
+    engine_id: str,
+    lang: Optional[str] = None,
+    gender: Optional[str] = None,
+    own_only: bool = False,
+) -> List[Dict[str, str]]:
+    """
+    Повертає список доступних прикладів для конкретного локального движка,
+    відфільтрований за обраною мовою (app_language) та статтю (voice_gender_filter).
+    Шукає файли у:
+    - data/samples/<engine_id>/*.{wav,ogg,flac,mp3}
+    - data/samples/<engine_id>_*.{wav,ogg,flac,mp3}
+    - samples/<engine_id>_*.{wav,ogg,flac,mp3}
+    Якщо own_only=True — шукає лише власні голоси моделі (без clone_voices і користувацьких зразків).
+    """
+    use_clone_catalog = (engine_id in CLONE_ENGINE_IDS) and not own_only
+    target_lang = str(lang if lang is not None else ((tm_ns() or sys.modules[__name__]).config.get("app_language", "uk") or "uk")).strip().lower()
+    if target_lang == "ua":
+        target_lang = "uk"
+    gender_filter = str(
+        gender if gender is not None else ((tm_ns() or sys.modules[__name__]).config.get("voice_gender_filter", "both") or "both")
+    ).strip().lower()
+    known_prefixes = {
+        "ua": "uk",
+        "uk": "uk",
+        "ru": "ru",
+        "en": "en",
+        "pl": "pl",
+        "de": "de",
+        "fr": "fr",
+        "es": "es",
+    }
+
+    voice_meta_map: Dict[str, Dict[str, Any]] = {}
+    for v in ENGINE_SPECS.get(engine_id, {}).get("voices", []):
+        vid = str(v.get("id", "")).strip()
+        if not vid:
+            continue
+        v_stem = vid[len(engine_id) + 1 :] if vid.startswith(f"{engine_id}_") else vid
+        voice_meta_map[v_stem.lower()] = v
+
+    result: List[Dict[str, str]] = []
+    seen_paths = set()
+    seen_clone_keys = set()
+
+    candidates: List[Tuple[Path, str]] = []
+    exts = ("*.wav", "*.ogg", "*.flac", "*.mp3")
+    scan_keys: Tuple[str, ...] = (engine_id,) if own_only else _sample_scan_keys(engine_id)
+    for key in scan_keys:
+        sub_dir = (tm_ns() or sys.modules[__name__]).SAMPLES_DIR / key
+        if sub_dir.exists():
+            # 1. Явні підпапки за мовами (наприклад: data/samples/clone_voices/uk/*.wav)
+            for child_dir in sorted((p for p in sub_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+                dir_lang = known_prefixes.get(child_dir.name.strip().lower(), "")
+                for ext in exts:
+                    for p in sorted(child_dir.rglob(ext)):
+                        candidates.append((p, dir_lang))
+            # 2. Файли безпосередньо в data/samples/<key>/
+            for ext in exts:
+                for p in sorted(sub_dir.glob(ext)):
+                    candidates.append((p, ""))
+        if (tm_ns() or sys.modules[__name__]).SAMPLES_DIR.exists():
+            for ext in exts:
+                for p in sorted((tm_ns() or sys.modules[__name__]).SAMPLES_DIR.glob(f"{key}_{ext[1:]}")):
+                    candidates.append((p, ""))
+        alt_dir = (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"
+        if alt_dir.exists():
+            for ext in exts:
+                for p in sorted(alt_dir.glob(f"{key}_{ext[1:]}")):
+                    candidates.append((p, ""))
+
+    custom_paths_norm = set()
+    custom_map = (tm_ns() or sys.modules[__name__]).config.get("custom_clone_samples", {}) or {}
+    if isinstance(custom_map, dict) and not own_only:
+        custom_keys = (SHARED_CLONE_SAMPLES_SUBDIR, *CLONE_ENGINE_IDS) if engine_id in CLONE_ENGINE_IDS else scan_keys
+        for key in custom_keys:
+            for entry in (custom_map.get(key) or []):
+                if not isinstance(entry, dict):
+                    continue
+                p_str = str(entry.get("path", "")).strip()
+                if not p_str:
+                    continue
+                p_obj = Path(p_str)
+                if p_obj.is_file():
+                    try:
+                        p_norm = str(p_obj.resolve()).lower()
+                    except OSError:
+                        p_norm = str(p_obj).lower()
+                    custom_paths_norm.add(p_norm)
+                    c_lang = known_prefixes.get(str(entry.get("lang", "")).strip().lower(), "")
+                    candidates.append((p_obj, c_lang))
+
+    for wav_path, folder_lang in candidates:
+        norm = str(wav_path.resolve()).lower()
+        if norm in seen_paths or not wav_path.exists():
+            continue
+        seen_paths.add(norm)
+        raw_stem = wav_path.stem
+        if raw_stem.lower().startswith(f"{engine_id}_"):
+            raw_stem = raw_stem[len(engine_id) + 1 :]
+        sample_lang = folder_lang
+        if not sample_lang and "_" in raw_stem:
+            prefix = raw_stem.split("_", 1)[0].lower()
+            if prefix in known_prefixes:
+                sample_lang = known_prefixes[prefix]
+        if sample_lang and target_lang not in ("", "all", "multi") and sample_lang != target_lang:
+            continue
+        if use_clone_catalog:
+            clone_dedup_key = (sample_lang, wav_path.name.lower())
+            if clone_dedup_key in seen_clone_keys:
+                continue
+            seen_clone_keys.add(clone_dedup_key)
+
+        meta = voice_meta_map.get(raw_stem.lower(), {})
+        v_gender = str(meta.get("gender") or "").strip().lower()
+        if not v_gender:
+            v_gender = _infer_sample_gender(wav_path, raw_stem)
+        if gender_filter in ("female", "male") and v_gender in ("female", "male") and v_gender != gender_filter:
+            continue
+
+        display_name = str(meta.get("name") or "").strip()
+        if not display_name:
+            clean_stem = raw_stem
+            if not folder_lang and "_" in raw_stem and raw_stem.split("_", 1)[0].lower() in known_prefixes:
+                clean_stem = raw_stem.split("_", 1)[1]
+            display_name = (clean_stem or raw_stem).replace("_", " ").strip().title() or wav_path.name
+        result.append({
+            "name": display_name,
+            "file_name": wav_path.name,
+            "path": str(wav_path),
+            "gender": v_gender,
+            "lang": sample_lang,
+            "is_custom": "1" if norm in custom_paths_norm else "",
+        })
+
+    if use_clone_catalog:
+        result.sort(
+            key=lambda item: (
+                0 if item.get("gender") == "female" else (1 if item.get("gender") == "male" else 2),
+                str(item.get("name", "")).lower(),
+            )
+        )
+    return result
+
+
+CLONE_DEMO_SAMPLES_SUBDIR = "clone_demos"
+
+
+def get_clone_demo_samples(
+    engine_id: str,
+    lang: Optional[str] = None,
+    gender: Optional[str] = None,
+) -> List[Dict[str, str]]:
+    """
+    Повертає список демонстраційних прикладів клонування для конкретного рушія
+    з data/samples/clone_demos/<engine_id>/<lang>/*.{wav,ogg,flac,mp3}
+    (а також безпосередньо з data/samples/clone_demos/<engine_id>/).
+    """
+    target_lang = str(lang if lang is not None else ((tm_ns() or sys.modules[__name__]).config.get("app_language", "uk") or "uk")).strip().lower()
+    if target_lang == "ua":
+        target_lang = "uk"
+    gender_filter = str(
+        gender if gender is not None else ((tm_ns() or sys.modules[__name__]).config.get("voice_gender_filter", "both") or "both")
+    ).strip().lower()
+    known_prefixes = {
+        "ua": "uk",
+        "uk": "uk",
+        "ru": "ru",
+        "en": "en",
+        "pl": "pl",
+        "de": "de",
+        "fr": "fr",
+        "es": "es",
+    }
+
+    exts = ("*.wav", "*.ogg", "*.flac", "*.mp3")
+    candidates: List[Tuple[Path, str]] = []
+    for base_root in ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR, (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"):
+        sub_dir = base_root / CLONE_DEMO_SAMPLES_SUBDIR / engine_id
+        if not sub_dir.exists():
+            continue
+        for child_dir in sorted((p for p in sub_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+            dir_lang = known_prefixes.get(child_dir.name.strip().lower(), "")
+            for ext in exts:
+                for p in sorted(child_dir.rglob(ext)):
+                    candidates.append((p, dir_lang))
+        for ext in exts:
+            for p in sorted(sub_dir.glob(ext)):
+                candidates.append((p, ""))
+
+    # Build lookup map of reference clips in clone_voices/<lang>/<stem>.* for automatic pairing
+    ref_lookup: Dict[Tuple[str, str], Path] = {}
+    ref_lookup_any: Dict[str, Path] = {}
+    for base_root in ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR, (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"):
+        cv_dir = base_root / SHARED_CLONE_SAMPLES_SUBDIR
+        if not cv_dir.exists():
+            continue
+        for child_dir in sorted((p for p in cv_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+            rlang = known_prefixes.get(child_dir.name.strip().lower(), "")
+            for ext in exts:
+                for rp in sorted(child_dir.rglob(ext)):
+                    key_stem = rp.stem.strip().lower()
+                    if rlang:
+                        ref_lookup.setdefault((rlang, key_stem), rp)
+                    ref_lookup_any.setdefault(key_stem, rp)
+        for ext in exts:
+            for rp in sorted(cv_dir.glob(ext)):
+                ref_lookup_any.setdefault(rp.stem.strip().lower(), rp)
+
+    result: List[Dict[str, str]] = []
+    seen_paths = set()
+    for wav_path, folder_lang in candidates:
+        # Skip explicit companion *_ref.* files (they are paired with the main result clip)
+        if wav_path.stem.lower().endswith("_ref"):
+            continue
+        try:
+            norm = str(wav_path.resolve()).lower()
+        except OSError:
+            norm = str(wav_path).lower()
+        if norm in seen_paths or not wav_path.exists():
+            continue
+        seen_paths.add(norm)
+        raw_stem = wav_path.stem
+        if raw_stem.lower().startswith(f"{engine_id}_"):
+            raw_stem = raw_stem[len(engine_id) + 1 :]
+        sample_lang = folder_lang
+        if not sample_lang and "_" in raw_stem:
+            prefix = raw_stem.split("_", 1)[0].lower()
+            if prefix in known_prefixes:
+                sample_lang = known_prefixes[prefix]
+        if sample_lang and target_lang not in ("", "all", "multi") and sample_lang != target_lang:
+            continue
+
+        v_gender = _infer_sample_gender(wav_path, raw_stem)
+        if gender_filter in ("female", "male") and v_gender in ("female", "male") and v_gender != gender_filter:
+            continue
+
+        # Pair with companion <stem>_ref.* in the same folder first, then matching clone_voices/<lang>/<stem>.*
+        ref_path_str = ""
+        for ext in (".ogg", ".mp3", ".wav", ".flac"):
+            local_ref = wav_path.with_name(f"{wav_path.stem}_ref{ext}")
+            if local_ref.is_file():
+                ref_path_str = str(local_ref)
+                break
+        if not ref_path_str:
+            stem_key = wav_path.stem.strip().lower()
+            matched_ref = ref_lookup.get((sample_lang, stem_key)) if sample_lang else None
+            if matched_ref is None:
+                matched_ref = ref_lookup_any.get(stem_key)
+            if matched_ref is not None and matched_ref.is_file():
+                ref_path_str = str(matched_ref)
+
+        clean_stem = raw_stem
+        if not folder_lang and "_" in raw_stem and raw_stem.split("_", 1)[0].lower() in known_prefixes:
+            clean_stem = raw_stem.split("_", 1)[1]
+        display_name = (clean_stem or raw_stem).replace("_", " ").strip().title() or wav_path.name
+        result.append({
+            "name": display_name,
+            "file_name": wav_path.name,
+            "path": str(wav_path),
+            "ref_path": ref_path_str,
+            "gender": v_gender,
+            "lang": sample_lang,
+            "is_custom": "",
+        })
+
+    result.sort(
+        key=lambda item: (
+            0 if item.get("gender") == "female" else (1 if item.get("gender") == "male" else 2),
+            str(item.get("name", "")).lower(),
+        )
+    )
+    return result
+
+
+def _has_whisper_marker(text: str) -> bool:
+    low = str(text or "").lower()
+    return "[whisper]" in low or "🤫" in low
+
+
+def split_into_sentences_punct(text: str, min_len: int = 25) -> List[str]:
+    """
+    Розумно розбиває текст на речення лише за кінцевими знаками пунктуації (., !, ?),
+    без розривів по комах, об'єднуючи занадто короткі (< min_len) перші або останні речення.
+    Якщо речення містить маркер шепоту (`[whisper]` / `🤫`), воно завжди відокремлюється від сусідніх,
+    навіть якщо після крапки/питання дуже короткий фрагмент.
+    """
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return []
+    raw = [p.strip() for p in re.split(r"(?<=[.!?])\s+", clean) if p and p.strip()]
+    if not raw:
+        return [clean]
+
+    merged: List[str] = []
+    buf = ""
+    for s in raw:
+        s_whisp = _has_whisper_marker(s)
+        if s_whisp or _has_whisper_marker(buf):
+            if buf:
+                merged.append(buf)
+                buf = ""
+            if s_whisp:
+                merged.append(s)
+                continue
+        buf = f"{buf} {s}" if buf else s
+        if len(buf) >= min_len:
+            merged.append(buf)
+            buf = ""
+    if buf:
+        if merged and not _has_whisper_marker(merged[-1]) and not _has_whisper_marker(buf):
+            merged[-1] += " " + buf
+        else:
+            merged.append(buf)
+    return merged

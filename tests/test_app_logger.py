@@ -13,6 +13,7 @@ from core.app_logger import (
     TimestampedLogStream,
     UIWatchdog,
     build_crash_report_zip,
+    build_diagnostics_zip,
     build_github_issue_url,
     clear_pending_freeze,
     consume_pending_crash_report,
@@ -373,6 +374,38 @@ class AppLoggerTests(unittest.TestCase):
             mock_record.assert_not_called()
             mock_clean.assert_called_once()
             mock_orig.assert_called_once()
+
+    def test_build_diagnostics_zip_collects_logs_and_masks_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            logs_dir = data_dir / "logs"
+            logs_dir.mkdir()
+            crash_log = data_dir / "crash.log"
+            (data_dir / "config.json").write_text('{"api_key": "SECRET"}', encoding="utf-8")
+            crash_log.write_text(r"Freeze at C:\Users\Tester\app", encoding="utf-8")
+            (logs_dir / "app_2026-12-03_01-00-00.log").write_text(
+                r"[2026-12-03 01:00:00] Bearer secret-token-123456 C:\Users\Tester\log",
+                encoding="utf-8",
+            )
+            out_zip = data_dir / "custom_diag.zip"
+            res = build_diagnostics_zip(
+                data_dir,
+                crash_log,
+                logs_dir,
+                app_version="1.1.1",
+                output_path=out_zip,
+            )
+            self.assertEqual(res, out_zip)
+            self.assertTrue(out_zip.is_file())
+            with zipfile.ZipFile(out_zip, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("system_info.txt", names)
+                self.assertIn("crash.log", names)
+                self.assertIn("logs/app_2026-12-03_01-00-00.log", names)
+                self.assertNotIn("config.json", names)
+                log_body = zf.read("logs/app_2026-12-03_01-00-00.log").decode("utf-8")
+                self.assertNotIn("Tester", log_body)
+                self.assertNotIn("secret-token-123456", log_body)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Повна збірка оптимізованого дистрибутиву та інсталятора SilentVoice TTS.
 .DESCRIPTION
@@ -58,6 +58,31 @@ if (-not $SkipPyInstaller) {
     $DistDir = "$Root\dist\SilentVoice"
     $DistSizeMB = [math]::Round(((Get-ChildItem $DistDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 2)
     Write-Host "      Розмір розпакованого бандлу: $DistSizeMB МБ" -ForegroundColor Green
+
+    $FrozenExe = Join-Path $DistDir "SilentVoice.exe"
+    if (-not (Test-Path $FrozenExe)) {
+        throw "Не знайдено зібраний виконуваний файл: $FrozenExe"
+    }
+    Write-Host "      Smoke-перевірка імпортів зібраного бандлу (--verify-imports)..." -ForegroundColor Cyan
+    $VerifyTmp = Join-Path $env:TEMP ("sv_verify_" + [guid]::NewGuid().ToString("N"))
+    $PrevAppData = $env:APPDATA
+    try {
+        New-Item -ItemType Directory -Path $VerifyTmp -Force | Out-Null
+        $env:APPDATA = $VerifyTmp
+        $VerifyProc = Start-Process -FilePath $FrozenExe -ArgumentList "--verify-imports" -Wait -PassThru -NoNewWindow
+        $VerifyLog = Join-Path $VerifyTmp "SilentVoice\verify_imports.log"
+        if (Test-Path $VerifyLog) {
+            Get-Content $VerifyLog -Encoding UTF8 | ForEach-Object { Write-Host "        $_" }
+        }
+        if ($VerifyProc.ExitCode -ne 0 -or -not (Test-Path $VerifyLog)) {
+            throw "Smoke-перевірка --verify-imports на зібраному SilentVoice.exe завершилася помилкою (код $($VerifyProc.ExitCode))"
+        }
+    } finally {
+        $env:APPDATA = $PrevAppData
+        if (Test-Path $VerifyTmp) {
+            Remove-Item $VerifyTmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 if (-not $SkipInstaller) {

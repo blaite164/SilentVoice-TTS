@@ -98,6 +98,7 @@ hidden_imports = [
     "piper.voice",
     "piper.phonemize_espeak",
     "onnxruntime",
+    "core.checksums",
     "core.llama_tts",
     "core.omnivoice_tts",
     "core.omnivoice_tags",
@@ -149,6 +150,8 @@ hidden_imports = [
 hidden_imports += collect_submodules("ruaccent")
 hidden_imports += collect_submodules("holos_onnx")
 hidden_imports += collect_submodules("transliterate.contrib.languages.ru")
+hidden_imports += collect_submodules("core.tts")
+hidden_imports += collect_submodules("ui.dialogs")
 
 excludes = [
     # Інші GUI-фреймворки та системні інструменти

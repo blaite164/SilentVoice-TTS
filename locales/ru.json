@@ -1493,8 +1493,7 @@
   "rc.row.hotkey_change_tip": "Изменить бинд ({hk})",
   "rc.row.hotkey_add_tip": "Назначить бинд для быстрой вставки в текст",
   "rc.dlg.whisper_info": "🤫 Встроенный режим шёпота OmniVoice. Вставьте в текст 1 раз — фраза дальше будет звучать шёпотом; вставьте второй раз — вернётся обычный голос.",
-  "dlg.qp.remove_audio_tip": "Удалить прикреплённый аудиофайл"
-,
+  "dlg.qp.remove_audio_tip": "Удалить прикреплённый аудиофайл",
   "proxy.settings.title": "Настройки прокси",
   "proxy.settings.optional": "(необязательно)",
   "proxy.settings.host": "Хост",
@@ -1512,8 +1511,15 @@
   "proxy.settings.mtproxy_required": "Укажите хост, порт и ключ MTProxy.",
   "proxy.settings.test_failed": "Не удалось подключиться.",
   "proxy.settings.test_success": "Соединение успешно.",
-  "tg.card.proxy_mtproxy": "MTProxy (из настроек)"
-,
+  "tg.card.proxy_mtproxy": "MTProxy (из настроек)",
   "proxy.settings.show_secret": "Показать пароль",
-  "proxy.settings.hide_secret": "Скрыть пароль"
+  "proxy.settings.hide_secret": "Скрыть пароль",
+  "diag.export.btn": "🩺 Сохранить диагностику (.zip)",
+  "diag.export.tooltip": "Собирает последние логи в безопасный .zip для баг-репорта (без config.json и API-ключей).",
+  "diag.open_logs_btn": "📂 Папка логов",
+  "diag.export.dialog_title": "Сохранить архив диагностики",
+  "diag.export.file_filter": "ZIP-архив (*.zip)",
+  "diag.export.error_title": "Не удалось сохранить диагностику",
+  "diag.export.success_title": "Диагностика сохранена",
+  "diag.export.success_message": "Безопасный архив логов сохранён (без config.json и API-ключей):\n{path}"
 }

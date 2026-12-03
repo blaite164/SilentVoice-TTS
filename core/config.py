@@ -12,7 +12,7 @@ import threading
 import time
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.secret_store import protect_config_dict, unprotect_config_dict
 
@@ -411,29 +411,104 @@ class ConfigManager:
         self._data: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
         self.load()
 
+    @staticmethod
+    def _backup_path_for(cfg_path: Path) -> Path:
+        return cfg_path.with_name(cfg_path.name + ".bak")
+
+    @staticmethod
+    def _corrupted_path_for(cfg_path: Path) -> Path:
+        return cfg_path.with_name(f"{cfg_path.stem}.corrupted{cfg_path.suffix}")
+
+    @staticmethod
+    def _atomic_write_text(target: Path, payload: str) -> None:
+        tmp_file = target.with_name(f"{target.name}.{os.getpid()}_{threading.get_ident()}.tmp")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp_file.write_text(payload, encoding="utf-8")
+            replaced = False
+            for _ in range(3):
+                try:
+                    os.replace(tmp_file, target)
+                    replaced = True
+                    break
+                except PermissionError:
+                    time.sleep(0.02)
+            if not replaced:
+                target.write_text(payload, encoding="utf-8")
+        finally:
+            if tmp_file.exists():
+                try:
+                    tmp_file.unlink()
+                except Exception:
+                    pass
+
+    @staticmethod
+    def _merge_loaded_dict(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+        raw_plain, needs_dpapi_migration = unprotect_config_dict(raw)
+        merged = copy.deepcopy(DEFAULT_CONFIG)
+        for k, v in raw_plain.items():
+            merged[k] = v
+        if "first_run_lang_checked" not in raw_plain and (
+            bool(raw_plain.get("language_confirmed", False))
+            or bool(str(raw_plain.get("ui_language", "")).strip())
+            or bool(str(raw_plain.get("app_language", "")).strip())
+        ):
+            merged["first_run_lang_checked"] = True
+        return merged, needs_dpapi_migration
+
     def load(self) -> None:
         with self._lock:
-            if not CONFIG_FILE.exists():
+            cfg_path = CONFIG_FILE
+            bak_path = self._backup_path_for(cfg_path)
+            if not cfg_path.exists():
+                if bak_path.is_file():
+                    try:
+                        bak_raw = json.loads(bak_path.read_text(encoding="utf-8"))
+                        if isinstance(bak_raw, dict):
+                            merged, _ = self._merge_loaded_dict(bak_raw)
+                            self._data = merged
+                            print(f"[Config] Відновлено налаштування з резервної копії {bak_path.name}")
+                            self.save()
+                            return
+                    except Exception:
+                        pass
                 self.save()
                 return
             try:
-                raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    raw_plain, needs_dpapi_migration = unprotect_config_dict(raw)
-                    merged = copy.deepcopy(DEFAULT_CONFIG)
-                    for k, v in raw_plain.items():
-                        merged[k] = v
-                    if "first_run_lang_checked" not in raw_plain and (
-                        bool(raw_plain.get("language_confirmed", False))
-                        or bool(str(raw_plain.get("ui_language", "")).strip())
-                        or bool(str(raw_plain.get("app_language", "")).strip())
-                    ):
-                        merged["first_run_lang_checked"] = True
-                    self._data = merged
-                    if needs_dpapi_migration:
-                        self.save()
+                raw_text = cfg_path.read_text(encoding="utf-8")
+                raw = json.loads(raw_text)
+                if not isinstance(raw, dict):
+                    raise ValueError(f"Очікувався JSON-об'єкт dict, отримано {type(raw).__name__}")
+                merged, needs_dpapi_migration = self._merge_loaded_dict(raw)
+                self._data = merged
+                if not bak_path.exists():
+                    try:
+                        self._atomic_write_text(bak_path, raw_text)
+                    except Exception:
+                        pass
+                if needs_dpapi_migration:
+                    self.save()
             except Exception as exc:
-                print(f"[Config] Помилка читання config.json: {exc}")
+                print(f"[Config] Помилка читання {cfg_path.name}: {exc}")
+                corrupt_path = self._corrupted_path_for(cfg_path)
+                try:
+                    if cfg_path.is_file():
+                        broken_text = cfg_path.read_text(encoding="utf-8", errors="replace")
+                        if broken_text.strip():
+                            self._atomic_write_text(corrupt_path, broken_text)
+                except Exception:
+                    pass
+                if bak_path.is_file():
+                    try:
+                        bak_text = bak_path.read_text(encoding="utf-8")
+                        bak_raw = json.loads(bak_text)
+                        if isinstance(bak_raw, dict):
+                            merged, _ = self._merge_loaded_dict(bak_raw)
+                            self._data = merged
+                            self._atomic_write_text(cfg_path, bak_text)
+                            print(f"[Config] Пошкоджений {cfg_path.name} відновлено з {bak_path.name}")
+                    except Exception as bak_exc:
+                        print(f"[Config] Не вдалося відновити з {bak_path.name}: {bak_exc}")
 
     def save(self) -> None:
         with self._lock:
@@ -443,31 +518,29 @@ class ConfigManager:
             disk_data = protect_config_dict(self._data)
             payload = json.dumps(disk_data, ensure_ascii=False, indent=2)
         with self._io_lock:
-            tmp_file = CONFIG_FILE.with_name(f"config_{os.getpid()}_{threading.get_ident()}.tmp")
+            cfg_path = CONFIG_FILE
+            bak_path = self._backup_path_for(cfg_path)
             try:
-                DATA_DIR.mkdir(parents=True, exist_ok=True)
-                tmp_file.write_text(payload, encoding="utf-8")
-                replaced = False
-                for _ in range(3):
+                if cfg_path.is_file():
                     try:
-                        os.replace(tmp_file, CONFIG_FILE)
-                        replaced = True
-                        break
-                    except PermissionError:
-                        time.sleep(0.02)
-                if not replaced:
-                    CONFIG_FILE.write_text(payload, encoding="utf-8")
-            except Exception as exc:
-                try:
-                    CONFIG_FILE.write_text(payload, encoding="utf-8")
-                except Exception:
-                    print(f"[Config] Помилка збереження config.json: {exc}")
-            finally:
-                if tmp_file.exists():
-                    try:
-                        tmp_file.unlink()
+                        prev_text = cfg_path.read_text(encoding="utf-8")
+                        prev_obj = json.loads(prev_text)
+                        if isinstance(prev_obj, dict):
+                            self._atomic_write_text(bak_path, prev_text)
                     except Exception:
                         pass
+                self._atomic_write_text(cfg_path, payload)
+                if not bak_path.exists():
+                    try:
+                        self._atomic_write_text(bak_path, payload)
+                    except Exception:
+                        pass
+            except Exception as exc:
+                try:
+                    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+                    cfg_path.write_text(payload, encoding="utf-8")
+                except Exception:
+                    print(f"[Config] Помилка збереження {cfg_path.name}: {exc}")
 
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:

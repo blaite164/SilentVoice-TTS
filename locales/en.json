@@ -1493,8 +1493,7 @@
   "rc.row.hotkey_change_tip": "Change keybind ({hk})",
   "rc.row.hotkey_add_tip": "Assign keybind for quick text insertion",
   "rc.dlg.whisper_info": "🤫 Built-in OmniVoice whisper mode. Insert once to whisper the following text; insert again to return to normal voice.",
-  "dlg.qp.remove_audio_tip": "Remove attached audio file"
-,
+  "dlg.qp.remove_audio_tip": "Remove attached audio file",
   "proxy.settings.title": "Proxy settings",
   "proxy.settings.optional": "(optional)",
   "proxy.settings.host": "Host",
@@ -1512,8 +1511,15 @@
   "proxy.settings.mtproxy_required": "Enter the MTProxy host, port, and key.",
   "proxy.settings.test_failed": "Connection failed.",
   "proxy.settings.test_success": "Connection successful.",
-  "tg.card.proxy_mtproxy": "MTProxy (from settings)"
-,
+  "tg.card.proxy_mtproxy": "MTProxy (from settings)",
   "proxy.settings.show_secret": "Show password",
-  "proxy.settings.hide_secret": "Hide password"
+  "proxy.settings.hide_secret": "Hide password",
+  "diag.export.btn": "🩺 Export diagnostics (.zip)",
+  "diag.export.tooltip": "Packages recent logs into a sanitized .zip for bug reports (excludes config.json and API keys).",
+  "diag.open_logs_btn": "📂 Open logs folder",
+  "diag.export.dialog_title": "Save diagnostics archive",
+  "diag.export.file_filter": "ZIP archive (*.zip)",
+  "diag.export.error_title": "Failed to save diagnostics",
+  "diag.export.success_title": "Diagnostics saved",
+  "diag.export.success_message": "Sanitized log archive saved (config.json and API keys excluded):\n{path}"
 }

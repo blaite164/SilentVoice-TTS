@@ -30,6 +30,11 @@ from requests.adapters import HTTPAdapter
 import soundfile as sf
 from urllib3.connection import HTTPConnection
 
+from core.checksums import (
+    get_registered_url_sha256,
+    register_release_asset_hashes,
+    verify_file_sha256,
+)
 from core.config import DATA_DIR, ENGINES_DIR, SAMPLES_DIR, config
 from core.i18n import tr
 from core.text_normalizer import adapt_text_for_local_tts
@@ -286,6 +291,7 @@ def resolve_llama_cpp_cuda_asset_urls(
                         elif name.startswith("llama-"):
                             cuda_url = url
                     if cuda_url:
+                        register_release_asset_hashes(rel, proxies=proxies)
                         return cuda_url, (cudart_url or FALLBACK_CUDART_ZIP_URL)
     except Exception:
         pass
@@ -316,6 +322,7 @@ def resolve_llama_cpp_win_asset_url(
                         name = str(asset.get("name", "") or "").lower()
                         url = str(asset.get("browser_download_url", "") or "").strip()
                         if token in name and url:
+                            register_release_asset_hashes(rel, proxies=proxies)
                             return url
     except Exception:
         pass
@@ -376,6 +383,9 @@ def install_llama_tts_runtime(
             tr("tts.dl.llama_runtime_cuda", "Завантаження рушія llama.cpp (NVIDIA CUDA)..."),
         )
         cancel_check()
+        expected_cuda_sha = get_registered_url_sha256(cuda_url)
+        if expected_cuda_sha:
+            verify_file_sha256(zip_path, expected_cuda_sha, label=zip_path.name, unlink_on_error=True)
         progress_cb(12, tr("tts.dl.extract_runtime", "Розпакування бінарників llama.cpp..."))
         _extract_binaries_from_zip(zip_path, LLAMA_TTS_DIR)
         zip_path.unlink(missing_ok=True)
@@ -396,6 +406,9 @@ def install_llama_tts_runtime(
                 tr("tts.dl.llama_cudart", "Завантаження бібліотек NVIDIA CUDA Runtime..."),
             )
             cancel_check()
+            expected_cudart_sha = get_registered_url_sha256(cudart_url)
+            if expected_cudart_sha:
+                verify_file_sha256(cudart_zip, expected_cudart_sha, label=cudart_zip.name, unlink_on_error=True)
             progress_cb(21, tr("tts.dl.extract_runtime", "Розпакування бінарників llama.cpp..."))
             _extract_binaries_from_zip(cudart_zip, LLAMA_TTS_DIR)
             cudart_zip.unlink(missing_ok=True)
@@ -413,6 +426,9 @@ def install_llama_tts_runtime(
             tr("tts.dl.llama_runtime", "Завантаження рушія llama.cpp (Vulkan GPU) (~37 МБ)..."),
         )
         cancel_check()
+        expected_vulkan_sha = get_registered_url_sha256(url)
+        if expected_vulkan_sha:
+            verify_file_sha256(zip_path, expected_vulkan_sha, label=zip_path.name, unlink_on_error=True)
         progress_cb(21, tr("tts.dl.extract_runtime", "Розпакування бінарників llama.cpp..."))
         _extract_binaries_from_zip(zip_path, LLAMA_TTS_DIR)
         zip_path.unlink(missing_ok=True)

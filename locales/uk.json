@@ -1493,8 +1493,7 @@
   "rc.row.hotkey_change_tip": "Змінити бінд ({hk})",
   "rc.row.hotkey_add_tip": "Призначити бінд для швидкої вставки в текст",
   "rc.dlg.whisper_info": "🤫 Вбудований режим шепоту OmniVoice. Вставте в текст 1 раз — фраза далі звучатиме пошепки; вставте вдруге — повернеться звичайний голос.",
-  "dlg.qp.remove_audio_tip": "Видалити прикріплений аудіофайл"
-,
+  "dlg.qp.remove_audio_tip": "Видалити прикріплений аудіофайл",
   "proxy.settings.title": "Налаштування проксі",
   "proxy.settings.optional": "(необов’язково)",
   "proxy.settings.host": "Хост",
@@ -1512,8 +1511,15 @@
   "proxy.settings.mtproxy_required": "Вкажіть хост, порт і ключ MTProxy.",
   "proxy.settings.test_failed": "З’єднання не вдалося.",
   "proxy.settings.test_success": "З’єднання успішне.",
-  "tg.card.proxy_mtproxy": "MTProxy (з налаштувань)"
-,
+  "tg.card.proxy_mtproxy": "MTProxy (з налаштувань)",
   "proxy.settings.show_secret": "Показати пароль",
-  "proxy.settings.hide_secret": "Приховати пароль"
+  "proxy.settings.hide_secret": "Приховати пароль",
+  "diag.export.btn": "🩺 Зберегти діагностику (.zip)",
+  "diag.export.tooltip": "Збирає останні логи в безпечний .zip для баг-репорту (без config.json і API-ключів).",
+  "diag.open_logs_btn": "📂 Папка логів",
+  "diag.export.dialog_title": "Зберегти діагностичний архів",
+  "diag.export.file_filter": "ZIP-архів (*.zip)",
+  "diag.export.error_title": "Не вдалося зберегти діагностику",
+  "diag.export.success_title": "Діагностику збережено",
+  "diag.export.success_message": "Безпечний архів логів збережено (без config.json і API-ключів):\n{path}"
 }

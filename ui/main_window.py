@@ -9474,6 +9474,24 @@ class MainWindow(QMainWindow):
             admin_row.addWidget(admin_btn)
         sys_lay.addLayout(admin_row)
 
+        diag_row = QHBoxLayout()
+        export_diag_btn = QPushButton(tr("diag.export.btn", "🩺 Зберегти діагностику (.zip)"))
+        export_diag_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        export_diag_btn.setToolTip(
+            tr(
+                "diag.export.tooltip",
+                "Збирає останні логи в безпечний .zip для баг-репорту (без config.json і API-ключів).",
+            )
+        )
+        export_diag_btn.clicked.connect(self._export_diagnostics_zip)
+        open_logs_btn = QPushButton(tr("diag.open_logs_btn", "📂 Папка логів"))
+        open_logs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        open_logs_btn.clicked.connect(self._open_logs_folder)
+        diag_row.addWidget(export_diag_btn)
+        diag_row.addWidget(open_logs_btn)
+        diag_row.addStretch(1)
+        sys_lay.addLayout(diag_row)
+
         lay.addWidget(sys_card)
 
         transfer_card = QFrame()
@@ -9988,6 +10006,55 @@ class MainWindow(QMainWindow):
             os.startfile(str(loc_dir))
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error", "Помилка"), str(exc))
+
+    def _open_logs_folder(self) -> None:
+        logs_dir = DATA_DIR / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(logs_dir))
+        except Exception as exc:
+            QMessageBox.warning(self, tr("common.error", "Помилка"), str(exc))
+
+    def _export_diagnostics_zip(self) -> None:
+        from datetime import datetime
+        from pathlib import Path
+        from core.app_logger import build_diagnostics_zip
+        from core.updater import APP_VERSION
+
+        stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        default_name = str(DATA_DIR / f"SilentVoice_diagnostics_{stamp}.zip")
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            tr("diag.export.dialog_title", "Зберегти діагностичний архів"),
+            default_name,
+            tr("diag.export.file_filter", "ZIP archive (*.zip)"),
+        )
+        if not path:
+            return
+        try:
+            saved = build_diagnostics_zip(
+                data_dir=DATA_DIR,
+                crash_log_path=DATA_DIR / "crash.log",
+                logs_dir=DATA_DIR / "logs",
+                app_version=APP_VERSION,
+                output_path=Path(path),
+            )
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                tr("diag.export.error_title", "Не вдалося зберегти діагностику"),
+                str(exc),
+            )
+            return
+        QMessageBox.information(
+            self,
+            tr("diag.export.success_title", "Діагностику збережено"),
+            tr(
+                "diag.export.success_message",
+                "Безпечний архів логів збережено (без config.json і API-ключів):\n{path}",
+                path=str(saved),
+            ),
+        )
 
     def _schedule_live_ui_language(self, new_lang: str) -> bool:
         """Зберігає поточний стан інтерфейсу і планує живу перебудову UI на новій мові."""

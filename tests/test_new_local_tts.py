@@ -395,10 +395,12 @@ class NewLocalTtsModelsTests(unittest.TestCase):
         import ast
 
         root = Path(__file__).resolve().parent.parent
-        py_files = [root / "main.py"] + sorted((root / "core").glob("*.py")) + sorted((root / "ui").glob("*.py"))
+        py_files = [root / "main.py"] + sorted((root / "core").rglob("*.py")) + sorted((root / "ui").rglob("*.py"))
         exports: dict[str, set[str]] = {}
         for f in py_files:
             mod_name = ".".join(f.relative_to(root).with_suffix("").parts)
+            if mod_name.endswith(".__init__"):
+                mod_name = mod_name[: -len(".__init__")]
             tree = ast.parse(f.read_text(encoding="utf-8"), filename=str(f))
             names: set[str] = set()
             for node in tree.body:

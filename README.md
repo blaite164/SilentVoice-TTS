@@ -11,9 +11,11 @@
 
 🌐 **Language:** **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
+📚 **Docs:** [FAQ & Troubleshooting](docs/FAQ.md) · [Privacy & Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
 <p align="center">
   <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
-    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2ea4f&logo=windows&logoColor=white">
+    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2EA44F&logo=windows&logoColor=white">
   </a>
 </p>
 
@@ -25,7 +27,7 @@
 
 **Can't or don't want to speak into a microphone? Just type, and SilentVoice will speak for you — in voice calls, multiplayer games, or live streams.**
 
-Built specifically for **non-verbal individuals**, people with speech difficulties, VTubers, and gamers who prefer text communication, **SilentVoice** turns your keyboard into a real-time expressive voice without ever minimizing or breaking your game.
+Built specifically for **non-verbal individuals**, people with speech difficulties, VTubers, and gamers who prefer text communication, **SilentVoice** turns your keyboard into a real-time expressive voice without ever minimizing or breaking your game. Unlike generic TTS tools, it combines zero-focus game-safe typing with combat panic-cancel, one-click local neural/cloning engines (**OmniVoice**, **Qwen3-TTS**, **ZONOS3-Mini**, **HolosTTS**, **Piper**), 7 UI languages, and lip-synced OBS subtitles.
 
 ## 🎬 Video Overview
 
@@ -35,7 +37,7 @@ Watch the overview covering installation, local & cloud TTS models, AI typo corr
 
 <div align="center">
 
-[![SilentVoice — Video Overview]
+[![SilentVoice — Video Overview](https://img.youtube.com/vi/qGdbhC7rr3I/maxresdefault.jpg)](https://youtu.be/qGdbhC7rr3I)
 
 *Click the preview above to watch the overview on YouTube*
 
@@ -141,6 +143,6 @@ If SilentVoice helps you communicate, stream, or game more comfortably, consider
 This project is licensed under the [GNU General Public License v3.0](LICENSE) — see the `LICENSE` file for details.
 <p align="center">
   <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
-    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2ea4f&logo=windows&logoColor=white">
+    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2EA44F&logo=windows&logoColor=white">
   </a>
 </p>

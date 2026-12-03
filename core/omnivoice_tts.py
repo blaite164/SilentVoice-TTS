@@ -42,6 +42,13 @@ from requests.adapters import HTTPAdapter
 import soundfile as sf
 from urllib3.connection import HTTPConnection
 
+from core.checksums import (
+    get_registered_url_sha256,
+    parse_sha256sums_text,
+    register_release_asset_hashes,
+    register_url_sha256,
+    verify_file_sha256,
+)
 from core.config import DATA_DIR, ENGINES_DIR, config
 from core.i18n import tr
 from core.win_api import assign_process_to_kill_on_close_job, has_nvidia_gpu
@@ -572,6 +579,7 @@ def resolve_omnivoice_runtime_urls(
                             if u and u not in urls:
                                 urls.append(u)
                     if urls:
+                        register_release_asset_hashes(rel, proxies=proxies)
                         break
     except Exception:
         pass
@@ -582,6 +590,17 @@ def resolve_omnivoice_runtime_urls(
         f"https://gitlab.com/api/v4/projects/{OMNIVOICE_GITLAB_PROJECT}"
         f"/packages/generic/omnivoice-runtime/1/{asset_name}"
     )
+    if not get_registered_url_sha256(gh_static) or not get_registered_url_sha256(gl_static):
+        sums_url = f"https://github.com/{OMNIVOICE_GITHUB_REPO}/releases/download/{OMNIVOICE_RUNTIME_TAG}/SHA256SUMS.txt"
+        try:
+            s_resp = requests.get(sums_url, proxies=proxies, timeout=8.0)
+            if s_resp.status_code == 200 and s_resp.text:
+                parsed = parse_sha256sums_text(s_resp.text)
+                if asset_name in parsed:
+                    register_url_sha256(gh_static, parsed[asset_name])
+                    register_url_sha256(gl_static, parsed[asset_name])
+        except Exception:
+            pass
     for cand in (gh_static, gl_static):
         if cand not in urls:
             urls.append(cand)
@@ -605,6 +624,7 @@ def resolve_whisper_cpp_win_asset_url(proxies: Optional[Dict[str, str]] = None) 
                         name = str(asset.get("name", "") or "")
                         url = str(asset.get("browser_download_url", "") or "").strip()
                         if name.lower() == "whisper-bin-x64.zip" and url:
+                            register_release_asset_hashes(rel, proxies=proxies)
                             return url
     except Exception:
         pass
@@ -660,6 +680,9 @@ def install_omnivoice_runtime(
                 zip_path.unlink(missing_ok=True)
                 download_fn(url, zip_path, engine_id, 2, 16, dl_label)
                 cancel_check()
+                expected_sha = get_registered_url_sha256(url)
+                if expected_sha:
+                    verify_file_sha256(zip_path, expected_sha, label=zip_path.name, unlink_on_error=True)
                 progress_cb(19, tr("tts.dl.omnivoice_extract", "Розпакування рушія OmniVoice..."))
                 # Clean stale backend DLLs so CUDA/Vulkan modules don't conflict
                 for old_dll in OMNIVOICE_RUNTIME_DIR.glob("ggml-*.dll"):
@@ -723,6 +746,9 @@ def install_omnivoice_whisper(
                 tr("tts.dl.omnivoice_whisper_bin", "Завантаження whisper.cpp для авторозпізнавання голосу..."),
             )
             cancel_check()
+            expected_sha = get_registered_url_sha256(w_url)
+            if expected_sha:
+                verify_file_sha256(zip_path, expected_sha, label=zip_path.name, unlink_on_error=True)
             progress_cb(24, tr("tts.dl.omnivoice_whisper_extract", "Розпакування whisper.cpp..."))
             _extract_binaries_from_zip(zip_path, OMNIVOICE_WHISPER_DIR)
         finally:
