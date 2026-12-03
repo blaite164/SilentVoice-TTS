@@ -1013,11 +1013,11 @@ class OnlineTTSEnginesMixin:
 
         for self_only in (True, False):
             params: Dict[str, Any] = {
-                "page_size": 15 if self_only else 30,
-                "sort_by": "task_count",
+                "page_size": 20,
+                "sort_by": "created_at" if self_only else "score",
             }
             if self_only:
-                params["self_only"] = "true"
+                params["self"] = "true"
             else:
                 params["language"] = target_lang
             resp = (tm_ns() or sys.modules[__name__]).requests.get("https://api.fish.audio/model", headers=headers, params=params, proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(), timeout=15)
@@ -1042,20 +1042,26 @@ class OnlineTTSEnginesMixin:
                 elif "male" in tags_low or "man" in tags_low or "boy" in tags_low:
                     gender = "male"
                 m_langs = [str(l).lower() for l in (m.get("languages") or []) if l]
+                is_marked = bool(m.get("marked", False))
                 v_lang = "multi" if (self_only or not m_langs) else (target_lang if target_lang in m_langs else m_langs[0])
-                prefix = "★ " if self_only else ""
+                prefix = "★ " if (self_only or is_marked) else ""
                 lang_badge = f" [{','.join(m_langs[:2])}]" if m_langs else ""
                 is_primary_lang = (not self_only and len(m_langs) > 0 and m_langs[0] == target_lang)
                 is_pure_lang = (not self_only and m_langs == [target_lang])
+                rank = (
+                    0
+                    if self_only
+                    else (1 if is_marked else (2 if is_pure_lang else (3 if is_primary_lang else 4)))
+                )
                 voices.append({
                     "id": mid,
                     "name": f"{prefix}{title}{lang_badge}",
                     "gender": gender,
                     "lang": v_lang,
                     "languages": m_langs,
-                    "_sort_rank": 0 if self_only else (1 if is_pure_lang else (2 if is_primary_lang else 3)),
+                    "_sort_rank": rank,
                 })
-        voices.sort(key=lambda x: x.get("_sort_rank", 3))
+        voices.sort(key=lambda x: x.get("_sort_rank", 4))
         for v in voices:
             v.pop("_sort_rank", None)
         return voices

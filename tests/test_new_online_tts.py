@@ -128,6 +128,37 @@ class NewOnlineTtsTests(unittest.TestCase):
         self.assertEqual(mock_post.call_args[1]["headers"]["Authorization"], "Token my-dg-key")
         self.assertEqual(mock_post.call_args[1]["params"]["model"], "aura-2-thalia-en")
 
+    # ── Fish Audio ───────────────────────────────────────────────────────
+
+    def test_fish_audio_fetch_voices_uses_self_and_score_limit_20(self) -> None:
+        self_resp = MagicMock(status_code=200)
+        self_resp.json.return_value = {
+            "items": [
+                {"_id": "own1", "title": "My Clone", "languages": ["uk"], "tags": ["male"]},
+            ]
+        }
+        pub_resp = MagicMock(status_code=200)
+        pub_resp.json.return_value = {
+            "items": [
+                {"_id": "pub_multi", "title": "Multi Voice", "languages": ["en", "de"], "tags": ["female"], "marked": False},
+                {"_id": "pub_pure", "title": "Pure EN", "languages": ["en"], "tags": ["male"], "marked": False},
+                {"_id": "pub_marked", "title": "Bookmarked Top", "languages": ["en"], "tags": ["female"], "marked": True},
+            ]
+        }
+        config._data["app_language"] = "en"
+        with patch("core.tts_manager.requests.get", side_effect=[self_resp, pub_resp]) as mock_get:
+            voices = tts_manager.fetch_fish_audio_voices("fish-test-key", lang="en")
+        self.assertEqual(mock_get.call_count, 2)
+        p_self = mock_get.call_args_list[0][1]["params"]
+        p_pub = mock_get.call_args_list[1][1]["params"]
+        self.assertEqual(p_self, {"page_size": 20, "sort_by": "created_at", "self": "true"})
+        self.assertNotIn("self_only", p_self)
+        self.assertEqual(p_pub, {"page_size": 20, "sort_by": "score", "language": "en"})
+        self.assertEqual([v["id"] for v in voices], ["own1", "pub_marked", "pub_pure", "pub_multi"])
+        self.assertTrue(voices[0]["name"].startswith("★ "))
+        self.assertTrue(voices[1]["name"].startswith("★ "))
+        self.assertFalse(voices[2]["name"].startswith("★ "))
+
     # ── Secret key protection ────────────────────────────────────────────
 
     def test_secret_key_protection(self) -> None:
