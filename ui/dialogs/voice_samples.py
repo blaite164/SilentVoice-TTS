@@ -1447,23 +1447,12 @@ class OnlineVoiceSamplesDialog(QDialog):
     _MORE_VOICES_URLS: Dict[str, str] = {
         "edge": "https://speech.microsoft.com/portal/voicegallery",
         "google": "https://cloud.google.com/text-to-speech#demo",
-        "elevenlabs": "https://elevenlabs.io/text-to-speech",
-        "openai": "https://www.openai.fm/",
-        "gemini_tts": "https://aistudio.google.com/generate-speech",
+        "elevenlabs": "https://elevenlabs.io/voice-library",
+        "gemini_tts": "https://cloud.google.com/text-to-speech#demo",
         "fish_audio": "https://fish.audio/discovery/",
         "azure": "https://speech.microsoft.com/portal/voicegallery",
-        "deepgram": "https://developers.deepgram.com/docs/tts-models",
+        "deepgram": "https://playground.deepgram.com/text-to-speech",
         "silero_bot": "https://t.me/silero_voice_bot",
-    }
-
-    _ELEVENLABS_LANG_SLUGS: Dict[str, str] = {
-        "uk": "ukrainian",
-        "en": "english",
-        "ru": "russian",
-        "de": "german",
-        "es": "spanish",
-        "fr": "french",
-        "pl": "polish",
     }
 
     _FISH_LOCALIZED_PREFIXES = ("ru", "de", "es", "fr")
@@ -1596,9 +1585,6 @@ class OnlineVoiceSamplesDialog(QDialog):
 
     def _get_more_voices_url(self, provider: str) -> str:
         prov = str(provider or "").strip().lower()
-        if prov == "elevenlabs":
-            slug = self._ELEVENLABS_LANG_SLUGS.get(self._target_lang, "")
-            return f"https://elevenlabs.io/text-to-speech/{slug}" if slug else "https://elevenlabs.io/text-to-speech"
         if prov == "fish_audio":
             if self._target_lang in self._FISH_LOCALIZED_PREFIXES:
                 return f"https://fish.audio/{self._target_lang}/discovery/"

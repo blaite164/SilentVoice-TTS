@@ -425,7 +425,19 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
                     self.assertIsNotNone(dlg_uk._more_voices_btn)
                     dlg_uk._more_voices_btn.click()
-                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/text-to-speech/ukrainian")
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/voice-library")
+
+                    # OpenAI has no external link button
+                    dlg_uk._provider_tabs.setCurrentIndex(3)
+                    self.assertEqual(dlg_uk.current_provider(), "openai")
+                    self.assertIsNone(dlg_uk._more_voices_btn)
+
+                    # Gemini TTS uses interactive Cloud TTS #demo
+                    dlg_uk._provider_tabs.setCurrentIndex(4)
+                    self.assertEqual(dlg_uk.current_provider(), "gemini_tts")
+                    self.assertIsNotNone(dlg_uk._more_voices_btn)
+                    dlg_uk._more_voices_btn.click()
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://cloud.google.com/text-to-speech#demo")
 
                     # Switching tab to google updates external URL to interactive demo
                     dlg_uk._provider_tabs.setCurrentIndex(1)
@@ -475,6 +487,11 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(dlg_en._provider_tabs._grid.rowCount(), 2)
                     dlg_en._more_voices_btn.click()
                     self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://fish.audio/discovery/")
+                    dg_idx = en_tabs.index("deepgram")
+                    dlg_en._provider_tabs.setCurrentIndex(dg_idx)
+                    self.assertIsNotNone(dlg_en._more_voices_btn)
+                    dlg_en._more_voices_btn.click()
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://playground.deepgram.com/text-to-speech")
                 finally:
                     dlg_en.close()
                     dlg_en.deleteLater()
