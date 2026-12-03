@@ -1451,7 +1451,7 @@ class OnlineVoiceSamplesDialog(QDialog):
         "fish_audio": "https://fish.audio/discovery/",
         "azure": "https://speech.microsoft.com/portal/voicegallery",
         "deepgram": "https://playground.deepgram.com/text-to-speech",
-        "silero_bot": "https://t.me/silero_voice_bot",
+        "silero_bot": "https://t.me/silero_voice_bot?startapp",
     }
 
     _FISH_LOCALIZED_PREFIXES = ("ru", "de", "es", "fr")

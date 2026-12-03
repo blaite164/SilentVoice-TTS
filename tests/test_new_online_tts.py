@@ -467,6 +467,11 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertNotIn("deepgram", ru_tabs)
                     dlg_ru._more_voices_btn.click()
                     self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://fish.audio/ru/discovery/")
+                    sil_idx = ru_tabs.index("silero_bot")
+                    dlg_ru._provider_tabs.setCurrentIndex(sil_idx)
+                    self.assertIsNotNone(dlg_ru._more_voices_btn)
+                    dlg_ru._more_voices_btn.click()
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://t.me/silero_voice_bot?startapp")
                 finally:
                     dlg_ru.close()
                     dlg_ru.deleteLater()
