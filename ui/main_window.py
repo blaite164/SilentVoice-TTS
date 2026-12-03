@@ -3698,6 +3698,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._refresh_silero_ui_deferred)
 
     def _on_silero_add_voice(self, item_id: str) -> None:
+        QDesktopServices.openUrl(QUrl("https://t.me/silero_voice_bot?startapp"))
         item = next((x for x in config.get("online_items", []) if str(x.get("id")) == item_id), {})
         existing = [str(v.get("id", "")) for v in (item.get("saved_voices") or [])]
         dlg = AddSileroVoiceDialog(existing, self)
