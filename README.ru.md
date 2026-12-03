@@ -33,7 +33,7 @@
 
 <div align="center">
 
-[![SilentVoice — Видеообзор](https://img.youtube.com/vi/mXmoLLr2lJI/maxresdefault.jpg)](https://youtu.be/mXmoLLr2lJI)
+[![SilentVoice — Видеообзор](https://img.youtube.com/vi/CJCMCn2vhEQ/maxresdefault.jpg)](https://youtu.be/CJCMCn2vhEQ)
 
 *Нажмите на превью, чтобы посмотреть видеообзор на YouTube*
 
