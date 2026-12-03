@@ -1650,5 +1650,6 @@
   "online.samples.title": "Écouter les voix en ligne",
   "online.samples.header": "🎧 Extraits de voix en ligne ({lang})",
   "online.samples.count": "Extraits : {count}",
-  "online.samples.empty_for_provider": "Il n'y a pas encore d'extraits vocaux pour {provider} ({lang}).\nIls apparaîtront après l'ajout de fichiers audio dans data/samples/online/{provider_id}/{lang}/."
+  "online.samples.empty_for_provider": "Il n'y a pas encore d'extraits vocaux pour {provider} ({lang}).\nIls apparaîtront après l'ajout de fichiers audio dans data/samples/online/{provider_id}/{lang}/.",
+  "online.samples.more_voices_btn": "🌐 Et d'autres voix sur le site ↗"
 }

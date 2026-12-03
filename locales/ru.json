@@ -1650,5 +1650,6 @@
   "online.samples.title": "Прослушать онлайн-голоса",
   "online.samples.header": "🎧 Примеры онлайн-голосов ({lang})",
   "online.samples.count": "Примеров: {count}",
-  "online.samples.empty_for_provider": "Примеров озвучки для {provider} ({lang}) пока нет.\nОни появятся после добавления аудиофайлов в data/samples/online/{provider_id}/{lang}/."
+  "online.samples.empty_for_provider": "Примеров озвучки для {provider} ({lang}) пока нет.\nОни появятся после добавления аудиофайлов в data/samples/online/{provider_id}/{lang}/.",
+  "online.samples.more_voices_btn": "🌐 И другие голоса на сайте ↗"
 }

@@ -1650,5 +1650,6 @@
   "online.samples.title": "Escuchar voces online",
   "online.samples.header": "🎧 Ejemplos de voces online ({lang})",
   "online.samples.count": "Ejemplos: {count}",
-  "online.samples.empty_for_provider": "Aún no hay ejemplos de voz para {provider} ({lang}).\nAparecerán cuando se añadan archivos de audio en data/samples/online/{provider_id}/{lang}/."
+  "online.samples.empty_for_provider": "Aún no hay ejemplos de voz para {provider} ({lang}).\nAparecerán cuando se añadan archivos de audio en data/samples/online/{provider_id}/{lang}/.",
+  "online.samples.more_voices_btn": "🌐 Y más voces en el sitio web ↗"
 }

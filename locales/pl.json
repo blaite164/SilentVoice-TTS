@@ -1650,5 +1650,6 @@
   "online.samples.title": "Odsłuchaj głosy online",
   "online.samples.header": "🎧 Próbki głosów online ({lang})",
   "online.samples.count": "Próbki: {count}",
-  "online.samples.empty_for_provider": "Brak jeszcze próbek głosu dla {provider} ({lang}).\nPojawią się po dodaniu plików audio do data/samples/online/{provider_id}/{lang}/."
+  "online.samples.empty_for_provider": "Brak jeszcze próbek głosu dla {provider} ({lang}).\nPojawią się po dodaniu plików audio do data/samples/online/{provider_id}/{lang}/.",
+  "online.samples.more_voices_btn": "🌐 I inne głosy na stronie ↗"
 }

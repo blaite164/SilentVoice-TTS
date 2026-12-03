@@ -415,6 +415,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                 patch.object(specs_mod, "SAMPLES_DIR", samples_root),
                 patch.object(tm_mod, "SAMPLES_DIR", samples_root),
                 patch.object(tts_manager, "stop_current") as mock_stop,
+                patch("ui.dialogs.QDesktopServices.openUrl") as mock_open_url,
             ):
                 dlg_uk = OnlineVoiceSamplesDialog(initial_provider="elevenlabs", lang="uk")
                 try:
@@ -422,12 +423,31 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(tab_keys, ["edge", "google", "elevenlabs", "openai", "gemini_tts"])
                     self.assertEqual(dlg_uk.current_provider(), "elevenlabs")
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
+                    self.assertIsNotNone(dlg_uk._more_voices_btn)
+                    dlg_uk._more_voices_btn.click()
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/app/voice-library")
 
-                    # Switching tab stops active preview playback and updates count
+                    # Switching tab to google updates external URL to Chirp 3: HD showcase
+                    dlg_uk._provider_tabs.setCurrentIndex(1)
+                    self.assertEqual(dlg_uk.current_provider(), "google")
+                    self.assertIsNotNone(dlg_uk._more_voices_btn)
+                    dlg_uk._more_voices_btn.click()
+                    self.assertEqual(
+                        mock_open_url.call_args[0][0].toString(),
+                        "https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd",
+                    )
+
+                    # Switching tab stops active preview playback and updates count even when 0 local samples exist
                     dlg_uk._provider_tabs.setCurrentIndex(0)
                     self.assertEqual(dlg_uk.current_provider(), "edge")
                     self.assertGreaterEqual(mock_stop.call_count, 1)
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=0))
+                    self.assertIsNotNone(dlg_uk._more_voices_btn)
+                    dlg_uk._more_voices_btn.click()
+                    self.assertEqual(
+                        mock_open_url.call_args[0][0].toString(),
+                        "https://speech.microsoft.com/portal/voicegallery",
+                    )
                 finally:
                     dlg_uk.close()
                     dlg_uk.deleteLater()

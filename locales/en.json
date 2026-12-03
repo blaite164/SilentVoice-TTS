@@ -1650,5 +1650,6 @@
   "online.samples.title": "Listen to online voices",
   "online.samples.header": "🎧 Online voice samples ({lang})",
   "online.samples.count": "Samples: {count}",
-  "online.samples.empty_for_provider": "There are no voice samples for {provider} ({lang}) yet.\nThey will appear once audio files are added to data/samples/online/{provider_id}/{lang}/."
+  "online.samples.empty_for_provider": "There are no voice samples for {provider} ({lang}) yet.\nThey will appear once audio files are added to data/samples/online/{provider_id}/{lang}/.",
+  "online.samples.more_voices_btn": "🌐 And more voices on the website ↗"
 }

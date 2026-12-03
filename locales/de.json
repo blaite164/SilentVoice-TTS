@@ -1650,5 +1650,6 @@
   "online.samples.title": "Online-Stimmen anhören",
   "online.samples.header": "🎧 Online-Stimmproben ({lang})",
   "online.samples.count": "Beispiele: {count}",
-  "online.samples.empty_for_provider": "Für {provider} ({lang}) sind noch keine Stimmproben vorhanden.\nSie erscheinen, sobald Audiodateien unter data/samples/online/{provider_id}/{lang}/ hinzugefügt werden."
+  "online.samples.empty_for_provider": "Für {provider} ({lang}) sind noch keine Stimmproben vorhanden.\nSie erscheinen, sobald Audiodateien unter data/samples/online/{provider_id}/{lang}/ hinzugefügt werden.",
+  "online.samples.more_voices_btn": "🌐 Und weitere Stimmen auf der Website ↗"
 }

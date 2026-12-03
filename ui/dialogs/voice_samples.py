@@ -1444,6 +1444,18 @@ class OnlineVoiceSamplesDialog(QDialog):
         "silero_bot": "Silero Bot",
     }
 
+    _MORE_VOICES_URLS: Dict[str, str] = {
+        "edge": "https://speech.microsoft.com/portal/voicegallery",
+        "google": "https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd",
+        "elevenlabs": "https://elevenlabs.io/app/voice-library",
+        "openai": "https://www.openai.fm/",
+        "gemini_tts": "https://aistudio.google.com/generate-speech",
+        "fish_audio": "https://fish.audio/discovery/",
+        "azure": "https://speech.microsoft.com/portal/voicegallery",
+        "deepgram": "https://developers.deepgram.com/docs/tts-models",
+        "silero_bot": "https://t.me/silero_voice_bot",
+    }
+
     def __init__(
         self,
         parent: Optional[QWidget] = None,
@@ -1451,6 +1463,7 @@ class OnlineVoiceSamplesDialog(QDialog):
         lang: Optional[str] = None,
     ) -> None:
         super().__init__(parent)
+        self._more_voices_btn: Optional[QPushButton] = None
         raw_lang = str(lang if lang is not None else (config.get("app_language", "uk") or "uk")).strip().lower()
         self._target_lang = "uk" if raw_lang == "ua" else (raw_lang or "uk")
         self._providers: List[str] = list(
@@ -1569,6 +1582,23 @@ class OnlineVoiceSamplesDialog(QDialog):
         self._stop_preview_playback()
         super().done(result)
 
+    def _add_more_voices_button(self, provider: str) -> None:
+        url = self._MORE_VOICES_URLS.get(str(provider or "").strip().lower(), "")
+        if not url:
+            self._more_voices_btn = None
+            return
+        btn = QPushButton(tr("online.samples.more_voices_btn", "🌐 Та інші голоси на сайті ↗"))
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setToolTip(url)
+        btn.setStyleSheet(
+            "QPushButton { background-color: #262E44; color: #CBD5E1; border: 1px dashed #4B587C; "
+            "border-radius: 8px; padding: 8px 12px; font-size: 12.5px; font-weight: 600; }"
+            "QPushButton:hover { background-color: #303A56; color: #FFFFFF; border-color: #635BFF; }"
+        )
+        btn.clicked.connect(lambda checked=False, u=url: _dlg_ns().QDesktopServices.openUrl(QUrl(u)))
+        self._more_voices_btn = btn
+        self._c_lay.addWidget(btn)
+
     def _populate_samples_list(self) -> None:
         while self._c_lay.count():
             item = self._c_lay.takeAt(0)
@@ -1577,6 +1607,7 @@ class OnlineVoiceSamplesDialog(QDialog):
                 w.hide()
                 w.setParent(None)
                 w.deleteLater()
+        self._more_voices_btn = None
 
         cur_prov = self.current_provider()
         if not cur_prov:
@@ -1610,12 +1641,15 @@ class OnlineVoiceSamplesDialog(QDialog):
             empty_lbl = QLabel(empty_text)
             empty_lbl.setWordWrap(True)
             empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            empty_lbl.setStyleSheet("color: #94A3B8; font-size: 13px; padding: 40px 12px;")
-            self._c_lay.addWidget(empty_lbl, 1)
+            empty_lbl.setStyleSheet("color: #94A3B8; font-size: 13px; padding: 32px 12px 12px 12px;")
+            self._c_lay.addWidget(empty_lbl)
+            self._add_more_voices_button(cur_prov)
+            self._c_lay.addStretch(1)
             return
 
         for item in samples:
             self._add_sample_row(item)
+        self._add_more_voices_button(cur_prov)
         self._c_lay.addStretch(1)
 
     def _add_sample_row(self, item: Dict[str, str]) -> None:
