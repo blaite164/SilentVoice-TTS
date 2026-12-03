@@ -18,7 +18,7 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Optional, Tuple, Union
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
 import sounddevice as sd

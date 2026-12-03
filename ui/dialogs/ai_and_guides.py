@@ -156,6 +156,7 @@ from .common import (
     _render_qr_pixmap,
     _dlg_ns,
 )
+from .language_and_errors import LanguageConfirmDialog
 
 
 class AICorrectorTestDialog(QDialog):

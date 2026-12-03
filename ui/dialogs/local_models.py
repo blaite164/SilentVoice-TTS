@@ -156,6 +156,7 @@ from .common import (
     _render_qr_pixmap,
     _dlg_ns,
 )
+from .ai_and_guides import AICorrectorTestDialog
 
 
 class LocalModelsDialog(QDialog):

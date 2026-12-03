@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -99,7 +100,7 @@ from core.audio_router import (
     get_input_devices,
     get_output_devices,
 )
-from core.config import BASE_DIR, BUNDLE_DIR, config
+from core.config import BASE_DIR, BUNDLE_DIR, DATA_DIR, config
 from core.settings_transfer import (
     CATEGORY_KEYS as TRANSFER_CATEGORIES,
     apply_import as apply_settings_import,
@@ -10475,7 +10476,6 @@ class MainWindow(QMainWindow):
 
     def _export_diagnostics_zip(self) -> None:
         from datetime import datetime
-        from pathlib import Path
         from core.app_logger import build_diagnostics_zip
         from core.updater import APP_VERSION
 
