@@ -1446,7 +1446,7 @@ class OnlineVoiceSamplesDialog(QDialog):
 
     _MORE_VOICES_URLS: Dict[str, str] = {
         "edge": "https://speech.microsoft.com/portal/voicegallery",
-        "google": "https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd",
+        "google": "https://cloud.google.com/text-to-speech/docs/list-voices-and-types#supported_voices",
         "elevenlabs": "https://elevenlabs.io/app/voice-library",
         "openai": "https://www.openai.fm/",
         "gemini_tts": "https://aistudio.google.com/generate-speech",

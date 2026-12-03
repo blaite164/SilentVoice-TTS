@@ -427,14 +427,14 @@ class NewOnlineTtsTests(unittest.TestCase):
                     dlg_uk._more_voices_btn.click()
                     self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/app/voice-library")
 
-                    # Switching tab to google updates external URL to Chirp 3: HD showcase
+                    # Switching tab to google updates external URL to multilingual voices table with audio players
                     dlg_uk._provider_tabs.setCurrentIndex(1)
                     self.assertEqual(dlg_uk.current_provider(), "google")
                     self.assertIsNotNone(dlg_uk._more_voices_btn)
                     dlg_uk._more_voices_btn.click()
                     self.assertEqual(
                         mock_open_url.call_args[0][0].toString(),
-                        "https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd",
+                        "https://cloud.google.com/text-to-speech/docs/list-voices-and-types#supported_voices",
                     )
 
                     # Switching tab stops active preview playback and updates count even when 0 local samples exist
