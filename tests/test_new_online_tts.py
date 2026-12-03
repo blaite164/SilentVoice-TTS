@@ -420,24 +420,18 @@ class NewOnlineTtsTests(unittest.TestCase):
                 dlg_uk = OnlineVoiceSamplesDialog(initial_provider="elevenlabs", lang="uk")
                 try:
                     tab_keys = [dlg_uk._provider_tabs.tabData(i) for i in range(dlg_uk._provider_tabs.count())]
-                    self.assertEqual(tab_keys, ["edge", "google", "elevenlabs", "openai", "gemini_tts"])
+                    self.assertEqual(tab_keys, ["edge", "google", "elevenlabs", "gemini_tts"])
+                    self.assertNotIn("openai", tab_keys)
                     self.assertEqual(dlg_uk.current_provider(), "elevenlabs")
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
                     self.assertIsNotNone(dlg_uk._more_voices_btn)
                     dlg_uk._more_voices_btn.click()
-                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/voice-library")
+                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/text-to-speech")
 
-                    # OpenAI has no external link button
+                    # Gemini TTS has no external link button
                     dlg_uk._provider_tabs.setCurrentIndex(3)
-                    self.assertEqual(dlg_uk.current_provider(), "openai")
-                    self.assertIsNone(dlg_uk._more_voices_btn)
-
-                    # Gemini TTS uses interactive Cloud TTS #demo
-                    dlg_uk._provider_tabs.setCurrentIndex(4)
                     self.assertEqual(dlg_uk.current_provider(), "gemini_tts")
-                    self.assertIsNotNone(dlg_uk._more_voices_btn)
-                    dlg_uk._more_voices_btn.click()
-                    self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://cloud.google.com/text-to-speech#demo")
+                    self.assertIsNone(dlg_uk._more_voices_btn)
 
                     # Switching tab to google updates external URL to interactive demo
                     dlg_uk._provider_tabs.setCurrentIndex(1)

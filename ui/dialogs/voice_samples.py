@@ -1447,8 +1447,7 @@ class OnlineVoiceSamplesDialog(QDialog):
     _MORE_VOICES_URLS: Dict[str, str] = {
         "edge": "https://speech.microsoft.com/portal/voicegallery",
         "google": "https://cloud.google.com/text-to-speech#demo",
-        "elevenlabs": "https://elevenlabs.io/voice-library",
-        "gemini_tts": "https://cloud.google.com/text-to-speech#demo",
+        "elevenlabs": "https://elevenlabs.io/text-to-speech",
         "fish_audio": "https://fish.audio/discovery/",
         "azure": "https://speech.microsoft.com/portal/voicegallery",
         "deepgram": "https://playground.deepgram.com/text-to-speech",
@@ -1467,9 +1466,13 @@ class OnlineVoiceSamplesDialog(QDialog):
         self._more_voices_btn: Optional[QPushButton] = None
         raw_lang = str(lang if lang is not None else (config.get("app_language", "uk") or "uk")).strip().lower()
         self._target_lang = "uk" if raw_lang == "ua" else (raw_lang or "uk")
-        self._providers: List[str] = list(
-            _dlg_ns().get_supported_online_providers_for_lang(self._target_lang, include_local_server=False)
-        )
+        self._providers: List[str] = [
+            p
+            for p in _dlg_ns().get_supported_online_providers_for_lang(
+                self._target_lang, include_local_server=False
+            )
+            if p != "openai"
+        ]
 
         self.setWindowTitle(tr("online.samples.title", "Прослухати онлайн-голоси"))
         self.setMinimumSize(580, 420)
