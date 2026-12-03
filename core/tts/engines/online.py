@@ -1002,32 +1002,49 @@ class OnlineTTSEnginesMixin:
 
     @staticmethod
     def fetch_fish_audio_voices(api_key: str, lang: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Завантажує власні та популярні голоси з Fish Audio API для обраної мови."""
+        """Завантажує власні голоси та курований/рейтинговий пул Fish Audio API для обраної мови."""
         key = re.sub(r"^bearer\s+", "", str(api_key or "").strip().strip("\"'"), flags=re.IGNORECASE).strip()
         if not key:
             raise RuntimeError(tr("tts.err.enter_key_first", "Спочатку введіть API ключ {provider}.", provider="Fish Audio"))
-        target_lang = (lang or str((tm_ns() or sys.modules[__name__]).config.get("app_language", "uk"))).strip().lower() or "uk"
+        raw_lang = (lang or str((tm_ns() or sys.modules[__name__]).config.get("app_language", "uk"))).strip().lower().replace("_", "-")
+        short_lang = raw_lang.split("-", 1)[0] if "-" in raw_lang else raw_lang
+        target_lang = "uk" if short_lang == "ua" else (short_lang or "uk")
+
+        req_mod = (tm_ns() or sys.modules[__name__]).requests
+        proxies = (tm_ns() or sys.modules[__name__]).get_active_api_proxies()
         headers = {"Authorization": f"Bearer {key}"}
         voices: List[Dict[str, Any]] = []
         seen_ids: set[str] = set()
 
-        for self_only in (True, False):
-            params: Dict[str, Any] = {
-                "page_size": 20,
-                "sort_by": "created_at" if self_only else "score",
-            }
-            if self_only:
-                params["self"] = "true"
-            else:
-                params["language"] = target_lang
-            resp = (tm_ns() or sys.modules[__name__]).requests.get("https://api.fish.audio/model", headers=headers, params=params, proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(), timeout=15)
-            if resp.status_code != 200:
-                if self_only:
-                    continue
-                raise RuntimeError(tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Fish Audio API", code=resp.status_code, msg=resp.text[:140]))
-            data = resp.json()
-            items = data.get("items", []) if isinstance(data, dict) else []
-            for m in items:
+        def _detect_gender(m_obj: Dict[str, Any], default_gender: Optional[str] = None) -> Optional[str]:
+            tags_low = " ".join(str(t).lower() for t in (m_obj.get("tags") or []))
+            if "female" in tags_low or "woman" in tags_low or "girl" in tags_low:
+                return "female"
+            if "male" in tags_low or "man" in tags_low or "boy" in tags_low:
+                return "male"
+            return default_gender
+
+        # 1. Власні / клоновані голоси акаунту користувача
+        self_resp = req_mod.get(
+            "https://api.fish.audio/model",
+            headers=headers,
+            params={"self_only": "true", "sort_by": "created_at", "page_size": 20},
+            proxies=proxies,
+            timeout=15,
+        )
+        if self_resp.status_code in (401, 403):
+            raise RuntimeError(
+                tr(
+                    "tts.err.provider_api",
+                    "{provider} помилка ({code}): {msg}",
+                    provider="Fish Audio API",
+                    code=self_resp.status_code,
+                    msg=self_resp.text[:140],
+                )
+            )
+        if self_resp.status_code == 200:
+            self_data = self_resp.json()
+            for m in (self_data.get("items", []) if isinstance(self_data, dict) else []):
                 if not isinstance(m, dict):
                     continue
                 mid = str(m.get("_id") or m.get("id") or "").strip()
@@ -1035,35 +1052,81 @@ class OnlineTTSEnginesMixin:
                 if not mid or not title or mid in seen_ids:
                     continue
                 seen_ids.add(mid)
-                tags_low = " ".join(str(t).lower() for t in (m.get("tags") or []))
-                gender: Optional[str] = None
-                if "female" in tags_low or "woman" in tags_low or "girl" in tags_low:
-                    gender = "female"
-                elif "male" in tags_low or "man" in tags_low or "boy" in tags_low:
-                    gender = "male"
                 m_langs = [str(l).lower() for l in (m.get("languages") or []) if l]
-                is_marked = bool(m.get("marked", False))
-                v_lang = "multi" if (self_only or not m_langs) else (target_lang if target_lang in m_langs else m_langs[0])
-                prefix = "★ " if (self_only or is_marked) else ""
                 lang_badge = f" [{','.join(m_langs[:2])}]" if m_langs else ""
-                is_primary_lang = (not self_only and len(m_langs) > 0 and m_langs[0] == target_lang)
-                is_pure_lang = (not self_only and m_langs == [target_lang])
-                rank = (
-                    0
-                    if self_only
-                    else (1 if is_marked else (2 if is_pure_lang else (3 if is_primary_lang else 4)))
-                )
                 voices.append({
                     "id": mid,
-                    "name": f"{prefix}{title}{lang_badge}",
-                    "gender": gender,
+                    "name": f"★ {title}{lang_badge}",
+                    "gender": _detect_gender(m),
+                    "lang": "multi",
+                    "languages": m_langs,
+                })
+
+        # 2. Якщо для мови є курований пул відібраних голосів — повертаємо його (без сміття з топу)
+        curated = [
+            dict(v)
+            for v in ONLINE_PROVIDERS.get("fish_audio", {}).get("voices", [])
+            if str(v.get("lang", "")).strip().lower() == target_lang and str(v.get("id", "")).strip() not in seen_ids
+        ]
+        if curated:
+            voices.extend(curated)
+            return voices
+
+        # 3. Для інших мов Fish Audio беремо 10 чоловічих + 10 жіночих за рейтингом score
+        fetched_public: List[Dict[str, Any]] = []
+        seen_public: set[str] = set()
+        for gender_tag in ("male", "female"):
+            resp = req_mod.get(
+                "https://api.fish.audio/model",
+                headers=headers,
+                params={
+                    "language": target_lang,
+                    "tag": gender_tag,
+                    "sort_by": "score",
+                    "page_size": 10,
+                },
+                proxies=proxies,
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    tr(
+                        "tts.err.provider_api",
+                        "{provider} помилка ({code}): {msg}",
+                        provider="Fish Audio API",
+                        code=resp.status_code,
+                        msg=resp.text[:140],
+                    )
+                )
+            data = resp.json()
+            for m in (data.get("items", []) if isinstance(data, dict) else []):
+                if not isinstance(m, dict):
+                    continue
+                mid = str(m.get("_id") or m.get("id") or "").strip()
+                title = str(m.get("title") or "").strip()
+                if not mid or not title or mid in seen_ids or mid in seen_public:
+                    continue
+                seen_public.add(mid)
+                m_langs = [str(l).lower() for l in (m.get("languages") or []) if l]
+                v_lang = "multi" if not m_langs else (target_lang if target_lang in m_langs else m_langs[0])
+                lang_badge = f" [{','.join(m_langs[:2])}]" if m_langs else ""
+                is_primary_lang = len(m_langs) > 0 and m_langs[0] == target_lang
+                is_pure_lang = m_langs == [target_lang]
+                fetched_public.append({
+                    "id": mid,
+                    "name": f"{title}{lang_badge}",
+                    "gender": _detect_gender(m, gender_tag),
                     "lang": v_lang,
                     "languages": m_langs,
-                    "_sort_rank": rank,
+                    "_sort_rank": 0 if is_pure_lang else (1 if is_primary_lang else 2),
                 })
-        voices.sort(key=lambda x: x.get("_sort_rank", 4))
-        for v in voices:
+
+        non_spam = [v for v in fetched_public if len(v.get("languages") or []) <= 4]
+        public_pool = non_spam if non_spam else fetched_public
+        public_pool.sort(key=lambda x: x.get("_sort_rank", 2))
+        for v in public_pool:
             v.pop("_sort_rank", None)
+        voices.extend(public_pool)
         return voices
 
 

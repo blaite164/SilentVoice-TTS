@@ -128,37 +128,6 @@ class NewOnlineTtsTests(unittest.TestCase):
         self.assertEqual(mock_post.call_args[1]["headers"]["Authorization"], "Token my-dg-key")
         self.assertEqual(mock_post.call_args[1]["params"]["model"], "aura-2-thalia-en")
 
-    # ── Fish Audio ───────────────────────────────────────────────────────
-
-    def test_fish_audio_fetch_voices_uses_self_and_score_limit_20(self) -> None:
-        self_resp = MagicMock(status_code=200)
-        self_resp.json.return_value = {
-            "items": [
-                {"_id": "own1", "title": "My Clone", "languages": ["uk"], "tags": ["male"]},
-            ]
-        }
-        pub_resp = MagicMock(status_code=200)
-        pub_resp.json.return_value = {
-            "items": [
-                {"_id": "pub_multi", "title": "Multi Voice", "languages": ["en", "de"], "tags": ["female"], "marked": False},
-                {"_id": "pub_pure", "title": "Pure EN", "languages": ["en"], "tags": ["male"], "marked": False},
-                {"_id": "pub_marked", "title": "Bookmarked Top", "languages": ["en"], "tags": ["female"], "marked": True},
-            ]
-        }
-        config._data["app_language"] = "en"
-        with patch("core.tts_manager.requests.get", side_effect=[self_resp, pub_resp]) as mock_get:
-            voices = tts_manager.fetch_fish_audio_voices("fish-test-key", lang="en")
-        self.assertEqual(mock_get.call_count, 2)
-        p_self = mock_get.call_args_list[0][1]["params"]
-        p_pub = mock_get.call_args_list[1][1]["params"]
-        self.assertEqual(p_self, {"page_size": 20, "sort_by": "created_at", "self": "true"})
-        self.assertNotIn("self_only", p_self)
-        self.assertEqual(p_pub, {"page_size": 20, "sort_by": "score", "language": "en"})
-        self.assertEqual([v["id"] for v in voices], ["own1", "pub_marked", "pub_pure", "pub_multi"])
-        self.assertTrue(voices[0]["name"].startswith("★ "))
-        self.assertTrue(voices[1]["name"].startswith("★ "))
-        self.assertFalse(voices[2]["name"].startswith("★ "))
-
     # ── Secret key protection ────────────────────────────────────────────
 
     def test_secret_key_protection(self) -> None:
@@ -181,6 +150,73 @@ class NewOnlineTtsTests(unittest.TestCase):
         cache_key = tts_manager._build_audio_cache_key("hi", "online:c1", "Voice1")
         self.assertNotIn("SUPER_SECRET_VAL", str(cache_key))
         self.assertNotIn("KEY_PUBLIC", str(cache_key))
+
+    # ── Fish Audio Curated Pools & Fetch ─────────────────────────────────
+
+    def test_fish_audio_curated_pools_and_fetch(self) -> None:
+        fish_voices = ONLINE_PROVIDERS["fish_audio"]["voices"]
+        expected_counts = {"en": 20, "de": 20, "es": 20, "fr": 20, "pl": 13, "ru": 20}
+        for lang_code, exp_count in expected_counts.items():
+            matched = [v for v in fish_voices if v.get("lang") == lang_code]
+            self.assertEqual(len(matched), exp_count, lang_code)
+            self.assertTrue(any(v.get("gender") == "male" for v in matched), lang_code)
+            self.assertTrue(any(v.get("gender") == "female" for v in matched), lang_code)
+        self.assertFalse(any(v.get("lang") == "uk" for v in fish_voices))
+
+        config._data["online_items"] = [{"id": "fa1", "provider": "fish_audio", "api_key": "sk-fish-test"}]
+        config._data["app_language"] = "uk"
+        self.assertFalse(any(e["id"] == "online:fa1" for e in tts_manager.get_available_active_engines()))
+        config._data["app_language"] = "en"
+        en_entry = next((e for e in tts_manager.get_available_active_engines() if e["id"] == "online:fa1"), None)
+        self.assertIsNotNone(en_entry)
+        self.assertEqual(len(en_entry["voices"]), 20)
+        self.assertTrue(any(v["id"] == "933563129e564b19a115bedd57b7406a" for v in en_entry["voices"]))
+
+        # Curated language (en): pulls self_only (★) + curated pool without overwriting with public spam
+        self_ok = MagicMock(status_code=200)
+        self_ok.json.return_value = {
+            "items": [
+                {"_id": "my_custom_1", "title": "My Custom", "tags": ["male"], "languages": ["en"]},
+            ]
+        }
+        with patch("core.tts_manager.requests.get", return_value=self_ok) as mock_get:
+            en_fetched = tts_manager.fetch_fish_audio_voices("sk-fish-test", lang="en")
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(mock_get.call_args[1]["params"]["self_only"], "true")
+        self.assertEqual(mock_get.call_args[1]["params"]["sort_by"], "created_at")
+        self.assertEqual(en_fetched[0]["id"], "my_custom_1")
+        self.assertTrue(en_fetched[0]["name"].startswith("★ My Custom"))
+        self.assertEqual(len(en_fetched), 21)
+
+        # Non-curated language (ja): uses sort_by="score" + male/female tags & filters multi-lang spam
+        self_empty = MagicMock(status_code=200)
+        self_empty.json.return_value = {"items": []}
+        ja_male = MagicMock(status_code=200)
+        ja_male.json.return_value = {
+            "items": [
+                {"_id": "ja_m1", "title": "Kenji", "tags": [], "languages": ["ja"]},
+                {"_id": "spam_1", "title": "Brainrot", "tags": ["male"], "languages": ["en", "ja", "es", "fr", "ru"]},
+            ]
+        }
+        ja_female = MagicMock(status_code=200)
+        ja_female.json.return_value = {
+            "items": [
+                {"_id": "ja_f1", "title": "Yuki", "tags": [], "languages": ["ja"]},
+            ]
+        }
+        with patch("core.tts_manager.requests.get", side_effect=[self_empty, ja_male, ja_female]) as mock_get_ja:
+            ja_fetched = tts_manager.fetch_fish_audio_voices("sk-fish-test", lang="ja")
+        self.assertEqual(mock_get_ja.call_count, 3)
+        self.assertEqual(mock_get_ja.call_args_list[1][1]["params"]["sort_by"], "score")
+        self.assertEqual(mock_get_ja.call_args_list[1][1]["params"]["tag"], "male")
+        self.assertEqual(mock_get_ja.call_args_list[2][1]["params"]["tag"], "female")
+        self.assertEqual([(v["id"], v["gender"]) for v in ja_fetched], [("ja_m1", "male"), ("ja_f1", "female")])
+
+        # 401 raises immediately
+        err_401 = MagicMock(status_code=401, text="Invalid Token")
+        with patch("core.tts_manager.requests.get", return_value=err_401):
+            with self.assertRaises(RuntimeError):
+                tts_manager.fetch_fish_audio_voices("bad-fish-key", lang="en")
 
     # ── Local OpenAI-compatible TTS ──────────────────────────────────────
 

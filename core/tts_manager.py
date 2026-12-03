@@ -1130,12 +1130,15 @@ class TTSEngineManager(
                         }] + raw_voices
             else:
                 if provider == "fish_audio":
-                    raw_voices = [{
-                        "id": "default",
-                        "name": tr("tts.fish_default_voice", "Стандартний голос (M)"),
-                        "gender": "male",
-                        "lang": "multi",
-                    }]
+                    raw_voices = [dict(v) for v in prov_spec.get("voices", [])]
+                    ref_custom = str(item.get("reference_id", "")).strip()
+                    if ref_custom:
+                        raw_voices = [{
+                            "id": "default",
+                            "name": tr("tts.fish_custom_id", "Власний ID ({id}...)", id=ref_custom[:10]),
+                            "gender": None,
+                            "lang": "multi",
+                        }] + raw_voices
                 else:
                     raw_voices = list(prov_spec.get("voices", []))
                 if provider == "google":
@@ -1175,6 +1178,13 @@ class TTSEngineManager(
                     }] + raw_voices
 
             lang_voices = self._filter_voices_by_lang(raw_voices, cur_lang)
+            if provider == "fish_audio" and not lang_voices:
+                lang_voices = [{
+                    "id": "default",
+                    "name": tr("tts.fish_default_voice", "Стандартний голос (M)"),
+                    "gender": "male",
+                    "lang": "multi",
+                }]
             if provider == "edge" and not lang_voices:
                 lang_voices = self._get_dynamic_edge_voices(cur_lang)
             if not lang_voices:
