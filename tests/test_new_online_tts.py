@@ -182,7 +182,7 @@ class NewOnlineTtsTests(unittest.TestCase):
         with patch("core.tts_manager.requests.get", return_value=self_ok) as mock_get:
             en_fetched = tts_manager.fetch_fish_audio_voices("sk-fish-test", lang="en")
         self.assertEqual(mock_get.call_count, 1)
-        self.assertEqual(mock_get.call_args[1]["params"]["self_only"], "true")
+        self.assertEqual(mock_get.call_args[1]["params"]["self"], "true")
         self.assertEqual(mock_get.call_args[1]["params"]["sort_by"], "created_at")
         self.assertEqual(en_fetched[0]["id"], "my_custom_1")
         self.assertTrue(en_fetched[0]["name"].startswith("★ My Custom"))

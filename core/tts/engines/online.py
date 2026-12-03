@@ -1028,7 +1028,7 @@ class OnlineTTSEnginesMixin:
         self_resp = req_mod.get(
             "https://api.fish.audio/model",
             headers=headers,
-            params={"self_only": "true", "sort_by": "created_at", "page_size": 20},
+            params={"self": "true", "sort_by": "created_at", "page_size": 20},
             proxies=proxies,
             timeout=15,
         )
