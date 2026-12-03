@@ -2797,6 +2797,19 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         _fire_key(ord("1"), WM_KEYUP, {"alt"})
         self.assertEqual(quicks, ["Привіт!"])
 
+    def test_keyboard_hook_manager_avoids_ctypes_ref_cycle_and_frees_cleanly(self) -> None:
+        import gc
+        import weakref
+        from core.win_api import KeyboardHookManager
+
+        mgr = KeyboardHookManager()
+        self.assertIsNone(mgr._proc_ref)
+        self.assertIsNone(mgr._raw_wndproc_ref)
+        ref = weakref.ref(mgr)
+        del mgr
+        gc.collect()
+        self.assertIsNone(ref())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,7 +73,7 @@ jobs:
       - name: Run unit tests
         shell: pwsh
         run: |
-          python -m unittest discover -s tests -q
+          python -X faulthandler -m unittest discover -s tests -q
 
       - name: Run source import smoke verification (--verify-imports)
         shell: pwsh

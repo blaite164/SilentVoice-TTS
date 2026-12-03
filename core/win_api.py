@@ -19,6 +19,7 @@ import re
 import sys
 import threading
 import time
+import weakref
 import winreg
 from typing import Deque, Dict, FrozenSet, List, Optional, Set, Tuple
 
@@ -1137,8 +1138,9 @@ class KeyboardHookManager(QObject):
         self._pending_quick_lock = threading.Lock()
         self._pending_quick_singles: Dict[int, Tuple[threading.Timer, str]] = {}
 
-        # Тримаємо посилання на callback, щоб GC не видалив його
-        self._proc_ref = HOOKPROC(self._low_level_keyboard_proc)
+        # Ліниво створюємо ctypes-колбек у _hook_loop через weakref, щоб уникати
+        # циклу посилань QObject <-> ctypes WINFUNCTYPE (у Python 3.14 + PySide6 це провокує GC-краш).
+        self._proc_ref = None
 
     def update_from_config(self, cfg_data: dict) -> None:
         """Оновлює гарячі клавіші та режим вводу з конфігурації."""
@@ -2067,7 +2069,15 @@ class KeyboardHookManager(QObject):
             wndproc_type = ctypes.WINFUNCTYPE(
                 ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
             )
-            self._raw_wndproc_ref = wndproc_type(self._raw_wnd_proc)
+            self_ref = weakref.ref(self)
+
+            def _raw_wnd_trampoline(hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+                mgr = self_ref()
+                if mgr is None:
+                    return user32.DefWindowProcW(wintypes.HWND(hwnd), msg, wparam, lparam)
+                return mgr._raw_wnd_proc(hwnd, msg, wparam, lparam)
+
+            self._raw_wndproc_ref = wndproc_type(_raw_wnd_trampoline)
             wc = _WNDCLASSEXW()
             wc.cbSize = ctypes.sizeof(_WNDCLASSEXW)
             wc.lpfnWndProc = ctypes.cast(self._raw_wndproc_ref, ctypes.c_void_p)
@@ -2103,9 +2113,19 @@ class KeyboardHookManager(QObject):
             except Exception:
                 pass
             self._raw_wndclass_atom = 0
+        self._raw_wndproc_ref = None
 
     def _hook_loop(self) -> None:
         self._thread_id = kernel32.GetCurrentThreadId()
+        self_ref = weakref.ref(self)
+
+        def _kb_trampoline(nCode: int, wParam: int, lParam: int) -> int:
+            mgr = self_ref()
+            if mgr is None:
+                return user32.CallNextHookEx(None, nCode, wParam, lParam)
+            return mgr._low_level_keyboard_proc(nCode, wParam, lParam)
+
+        self._proc_ref = HOOKPROC(_kb_trampoline)
         self._hook_handle = user32.SetWindowsHookExW(
             WH_KEYBOARD_LL,
             self._proc_ref,
@@ -2114,6 +2134,7 @@ class KeyboardHookManager(QObject):
         )
         if not self._hook_handle:
             err = kernel32.GetLastError()
+            self._proc_ref = None
             print(f"[KeyboardHook] Не вдалося встановити WH_KEYBOARD_LL (код {err})")
             return
 
@@ -2133,6 +2154,7 @@ class KeyboardHookManager(QObject):
         if self._hook_handle:
             user32.UnhookWindowsHookEx(self._hook_handle)
             self._hook_handle = None
+        self._proc_ref = None
 
 
 # ──────────────────────────────────────────────────────────────────────
