@@ -1065,6 +1065,43 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             config._data = orig_data
             set_ui_language(orig_ui)
 
+    def test_custom_clone_samples_sorted_first(self) -> None:
+        from core.tts.specs import get_samples_for_engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            samples_root = Path(tmp) / "samples"
+            lang_dir = samples_root / "clone_voices" / "uk"
+            lang_dir.mkdir(parents=True)
+            (lang_dir / "anna_f.ogg").write_bytes(b"a")
+            (lang_dir / "ivan_m.ogg").write_bytes(b"i")
+            custom_file = lang_dir / "zeta_custom.wav"
+            custom_file.write_bytes(b"z")
+
+            custom_map = {"clone_voices": [{"path": str(custom_file), "lang": "uk"}]}
+
+            def _fake_get(k, d=None):
+                if k == "app_language":
+                    return "uk"
+                if k == "voice_gender_filter":
+                    return "both"
+                if k == "custom_clone_samples":
+                    return custom_map
+                return d
+
+            with (
+                patch("core.tts_manager.SAMPLES_DIR", samples_root),
+                patch("core.tts_manager.config.get", side_effect=_fake_get),
+            ):
+                both = get_samples_for_engine("omnivoice", lang="uk", gender="both")
+                self.assertEqual([s["name"] for s in both], ["Zeta Custom", "Anna F", "Ivan M"])
+                self.assertEqual(both[0]["is_custom"], "1")
+
+                fem = get_samples_for_engine("omnivoice", lang="uk", gender="female")
+                self.assertEqual([s["name"] for s in fem], ["Zeta Custom", "Anna F"])
+
+                male = get_samples_for_engine("omnivoice", lang="uk", gender="male")
+                self.assertEqual([s["name"] for s in male], ["Zeta Custom", "Ivan M"])
+
 
 if __name__ == "__main__":
     unittest.main()

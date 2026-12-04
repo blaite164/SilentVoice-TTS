@@ -1635,6 +1635,7 @@ def get_samples_for_engine(
     if use_clone_catalog:
         result.sort(
             key=lambda item: (
+                0 if item.get("is_custom") == "1" else 1,
                 0 if item.get("gender") == "female" else (1 if item.get("gender") == "male" else 2),
                 str(item.get("name", "")).lower(),
             )
