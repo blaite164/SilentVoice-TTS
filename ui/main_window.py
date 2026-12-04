@@ -127,6 +127,7 @@ from core.tts_manager import (
     ONLINE_PROVIDERS,
     _resolve_dsp_key_and_defaults,
     get_engine_dsp_settings,
+    get_supported_online_providers_for_lang,
     is_azure_supported_for_lang,
     is_deepgram_supported_for_lang,
     is_ffmpeg_installed,
@@ -1835,39 +1836,23 @@ class MainWindow(QMainWindow):
             return
         cur = str(self.online_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
-        google_label = tr("online.add.google", "Google Cloud TTS API (безкоштовно)")
-        fish_label = tr("online.add.fish_audio", "Fish Audio API (безкоштовно) (клонування)")
-        fish_ru_label = tr("online.add.fish_audio_ru", "Fish Audio API (безкоштовно) (клонування) (доступно в РФ)")
-        elevenlabs_label = tr("online.add.elevenlabs", "ElevenLabs API (клонування)")
-        openai_label = tr("online.add.openai", "OpenAI TTS API (тільки платно)")
-        azure_label = tr("online.add.azure", "Microsoft Azure TTS API (стилі голосу)")
-        deepgram_label = tr("online.add.deepgram", "Deepgram Aura-2 TTS API (швидкий, $200 старт)")
-        local_tts_label = tr("online.add.local_tts_api", "Локальний TTS-сервер (OpenAI-сумісний)")
-        items = (
-            [
-                ("Microsoft Edge-TTS", "edge"),
-                ("Silero Bot (Telegram — @silero_voice_bot)", "silero_bot"),
-                (fish_ru_label, "fish_audio"),
-                (elevenlabs_label, "elevenlabs"),
-                (openai_label, "openai"),
-                ("Google AI Studio (Gemini TTS)", "gemini_tts"),
-                (google_label, "google"),
-            ]
-            if lang == "ru"
-            else [
-                ("Microsoft Edge-TTS", "edge"),
-                (google_label, "google"),
-                (elevenlabs_label, "elevenlabs"),
-                (openai_label, "openai"),
-                ("Google AI Studio (Gemini TTS)", "gemini_tts"),
-                (fish_label, "fish_audio"),
-            ]
-        )
-        if is_azure_supported_for_lang(lang):
-            items.append((azure_label, "azure"))
-        if is_deepgram_supported_for_lang(lang):
-            items.append((deepgram_label, "deepgram"))
-        items.append((local_tts_label, "local_tts_api"))
+        labels: Dict[str, str] = {
+            "edge": tr("online.add.edge", "Microsoft Edge-TTS (безкоштовно, без ключа)"),
+            "silero_bot": tr("online.add.silero_bot", "Silero Bot — Telegram (пробний ліміт/день, доступно в РФ)"),
+            "fish_audio": (
+                tr("online.add.fish_audio_ru", "Fish Audio API (безкоштовно, клонування, доступно в РФ)")
+                if lang == "ru"
+                else tr("online.add.fish_audio", "Fish Audio API (безкоштовно, клонування)")
+            ),
+            "deepgram": tr("online.add.deepgram", "Deepgram Aura-2 TTS (бонус $200 ≈ 6.6M симв., без картки)"),
+            "google": tr("online.add.google", "Google Cloud TTS (~безкоштовно: Chirp 3 HD, 1M/міс., картка)"),
+            "azure": tr("online.add.azure", "Microsoft Azure TTS (~безкоштовно: 500k/міс., стилі голосу)"),
+            "gemini_tts": tr("online.add.gemini_tts", "Google AI Studio — Gemini TTS (пробний ліміт/день)"),
+            "elevenlabs": tr("online.add.elevenlabs", "ElevenLabs API (малий ліміт/міс., клонування платно)"),
+            "openai": tr("online.add.openai", "OpenAI TTS API (тільки платно)"),
+            "local_tts_api": tr("online.add.local_tts_api", "Локальний TTS-сервер (локально, OpenAI-сумісний)"),
+        }
+        ordered_keys = get_supported_online_providers_for_lang(lang, include_local_server=True)
         existing_providers = {
             str(item.get("provider", "")).strip()
             for item in config.get("online_items", [])
@@ -1875,9 +1860,9 @@ class MainWindow(QMainWindow):
         }
         self.online_add_combo.blockSignals(True)
         self.online_add_combo.clear()
-        for title, key in items:
-            if key not in existing_providers and is_online_provider_supported_for_lang(key, lang):
-                self.online_add_combo.addItem(title, key)
+        for key in ordered_keys:
+            if key not in existing_providers:
+                self.online_add_combo.addItem(labels.get(key, key), key)
         if cur:
             idx = self.online_add_combo.findData(cur)
             if idx >= 0:
@@ -1889,11 +1874,31 @@ class MainWindow(QMainWindow):
             return
         cur = str(self.ai_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
-        ru_order = ("deepseek", "zai", "openrouter", "ollama", "local_api", "groq", "gemini", "openai")
-        keys = [k for k in ru_order if k in AI_PROVIDERS] if lang == "ru" else list(AI_PROVIDERS.keys())
+        ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "groq", "gemini", "openai")
+        default_order = ("groq", "gemini", "zai", "openrouter", "ollama", "local_api", "deepseek", "openai")
+        order = ru_order if lang == "ru" else default_order
+        keys = [k for k in order if k in AI_PROVIDERS]
         for k in AI_PROVIDERS.keys():
             if k not in keys:
                 keys.append(k)
+        ai_add_labels: Dict[str, str] = {
+            "groq": tr("ai.add.groq", "Groq API (безкоштовно, найшвидший)"),
+            "gemini": tr("ai.add.gemini", "Google Gemini API (~безкоштовно, є ліміти)"),
+            "zai": (
+                tr("ai.add.zai_ru", "Z.ai API — GLM (безкоштовно: glm-4.5-flash, доступно в РФ)")
+                if lang == "ru"
+                else tr("ai.add.zai", "Z.ai API — GLM (безкоштовно: glm-4.5-flash)")
+            ),
+            "openrouter": tr("ai.add.openrouter", "OpenRouter API (є безкоштовні моделі)"),
+            "ollama": tr("ai.add.ollama", "Ollama (локально, безкоштовно)"),
+            "local_api": tr("ai.add.local_api", "Інший локальний сервер (LM Studio, llama.cpp)"),
+            "deepseek": (
+                tr("ai.add.deepseek_ru", "DeepSeek API (платно, дуже дешево, доступно в РФ)")
+                if lang == "ru"
+                else tr("ai.add.deepseek", "DeepSeek API (платно, дуже дешево)")
+            ),
+            "openai": tr("ai.add.openai", "OpenAI API (тільки платно)"),
+        }
         existing_providers = {
             str(item.get("provider", "")).strip()
             for item in config.get("ai_items", [])
@@ -1904,10 +1909,7 @@ class MainWindow(QMainWindow):
         for prov_key in keys:
             if prov_key in existing_providers:
                 continue
-            prov_title = (
-                tr(f"ai.prov.{prov_key}.title", str(AI_PROVIDERS[prov_key]["title"]))
-                if prov_key in ("ollama", "local_api", "openai") else str(AI_PROVIDERS[prov_key]["title"])
-            )
+            prov_title = ai_add_labels.get(prov_key, str(AI_PROVIDERS[prov_key]["title"]))
             self.ai_add_combo.addItem(prov_title, prov_key)
         if cur:
             idx = self.ai_add_combo.findData(cur)

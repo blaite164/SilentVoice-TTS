@@ -2088,45 +2088,77 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         _app = QApplication.instance() or QApplication([])
         dummy = MainWindow.__new__(MainWindow)
         dummy.online_add_combo = QComboBox()
+        dummy.ai_add_combo = QComboBox()
 
         prev_ui_lang = get_ui_language()
         try:
             set_ui_language("ru")
-            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "uk" if k == "app_language" else ([] if k == "online_items" else d)):
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "uk" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
                 dummy._populate_online_add_combo()
+                uk_keys = [dummy.online_add_combo.itemData(i) for i in range(dummy.online_add_combo.count())]
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
-                self.assertEqual(by_key["google"], "Google Cloud TTS API (бесплатно)")
+                self.assertEqual(uk_keys, ["edge", "google", "gemini_tts", "elevenlabs", "openai", "local_tts_api"])
+                self.assertEqual(by_key["google"], "Google Cloud TTS (~бесплатно: Chirp 3 HD, 1M/мес., карта)")
                 self.assertNotIn("fish_audio", by_key)
-                self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (клонирование)")
+                self.assertNotIn("бесплатно", by_key["gemini_tts"].lower())
+                self.assertNotIn("бесплатно", by_key["elevenlabs"].lower())
+                self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (малый лимит/мес., клонирование платно)")
                 self.assertEqual(by_key["openai"], "OpenAI TTS API (только платно)")
 
-            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k == "online_items" else d)):
-                dummy._populate_online_add_combo()
-                by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
-                self.assertEqual(by_key["fish_audio"], "Fish Audio API (бесплатно) (клонирование)")
+                dummy._populate_ai_add_combo()
+                ai_uk_keys = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
+                ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
+                self.assertEqual(ai_uk_keys[:3], ["groq", "gemini", "zai"])
+                self.assertEqual(ai_by_key["groq"], "Groq API (бесплатно, самый быстрый)")
+                self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно, есть лимиты)")
 
-            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "ru" if k == "app_language" else ([] if k == "online_items" else d)):
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
                 dummy._populate_online_add_combo()
+                en_keys = [dummy.online_add_combo.itemData(i) for i in range(dummy.online_add_combo.count())]
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
-                self.assertEqual(by_key["google"], "Google Cloud TTS API (бесплатно)")
-                self.assertEqual(by_key["fish_audio"], "Fish Audio API (бесплатно) (клонирование) (доступно в РФ)")
-                self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (клонирование)")
+                self.assertEqual(en_keys[:3], ["edge", "fish_audio", "deepgram"])
+                self.assertEqual(by_key["fish_audio"], "Fish Audio API (бесплатно, клонирование)")
+                self.assertEqual(by_key["deepgram"], "Deepgram Aura-2 TTS (бонус $200 ≈ 6.6M симв., без карты)")
+
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "ru" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
+                dummy._populate_online_add_combo()
+                ru_keys = [dummy.online_add_combo.itemData(i) for i in range(dummy.online_add_combo.count())]
+                by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
+                self.assertEqual(ru_keys[:3], ["edge", "fish_audio", "silero_bot"])
+                self.assertEqual(by_key["google"], "Google Cloud TTS (~бесплатно: Chirp 3 HD, 1M/мес., карта)")
+                self.assertEqual(by_key["fish_audio"], "Fish Audio API (бесплатно, клонирование, доступно в РФ)")
+                self.assertEqual(by_key["silero_bot"], "Silero Bot — Telegram (пробный лимит/день, доступно в РФ)")
+                self.assertNotIn("бесплатно", by_key["silero_bot"].lower())
                 self.assertEqual(by_key["openai"], "OpenAI TTS API (только платно)")
+
+                dummy._populate_ai_add_combo()
+                ai_ru_keys = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
+                ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
+                self.assertEqual(ai_ru_keys[:2], ["zai", "openrouter"])
+                self.assertIn("доступно в РФ", ai_by_key["zai"])
+                self.assertIn("доступно в РФ", ai_by_key["deepseek"])
 
             set_ui_language("uk")
-            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "uk" if k == "app_language" else ([] if k == "online_items" else d)):
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "uk" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
                 dummy._populate_online_add_combo()
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
                 self.assertNotIn("fish_audio", by_key)
-                self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (клонування)")
+                self.assertEqual(by_key["google"], "Google Cloud TTS (~безкоштовно: Chirp 3 HD, 1M/міс., картка)")
+                self.assertNotIn("безкоштовно", by_key["gemini_tts"].lower())
+                self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (малий ліміт/міс., клонування платно)")
 
-            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k == "online_items" else d)):
+                dummy._populate_ai_add_combo()
+                ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
+                self.assertEqual(ai_by_key["groq"], "Groq API (безкоштовно, найшвидший)")
+
+            with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
                 dummy._populate_online_add_combo()
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
-                self.assertEqual(by_key["fish_audio"], "Fish Audio API (безкоштовно) (клонування)")
+                self.assertEqual(by_key["fish_audio"], "Fish Audio API (безкоштовно, клонування)")
         finally:
             set_ui_language(prev_ui_lang)
             dummy.online_add_combo.deleteLater()
+            dummy.ai_add_combo.deleteLater()
 
     def test_probe_foreground_game_state_skips_com_on_self_and_input_sync(self) -> None:
         import os

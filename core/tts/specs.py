@@ -822,25 +822,25 @@ def get_supported_online_providers_for_lang(lang_code: str, include_local_server
     if short == "ru":
         order = [
             "edge",
-            "silero_bot",
             "fish_audio",
+            "silero_bot",
+            "google",
+            "gemini_tts",
             "elevenlabs",
             "openai",
-            "gemini_tts",
-            "google",
             "azure",
             "deepgram",
         ]
     else:
         order = [
             "edge",
+            "fish_audio",
+            "deepgram",
             "google",
+            "azure",
+            "gemini_tts",
             "elevenlabs",
             "openai",
-            "gemini_tts",
-            "fish_audio",
-            "azure",
-            "deepgram",
         ]
     if include_local_server:
         order.append("local_tts_api")
