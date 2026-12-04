@@ -307,7 +307,7 @@ def parse_speaker_selected_from_text(text: str) -> Optional[str]:
     if not s:
         return None
     m = re.search(
-        r"(?:Успешно выбран спикер|Успішно обрано спікера|Successfully selected speaker)[:\s]+([A-Za-z0-9_.-]+)",
+        r"(?:Успешно выбран (?:тот же самый )?спикер|Успішно обрано (?:того самого )?спікера|Successfully selected speaker)[:\s]+([A-Za-z0-9_.-]+)",
         s,
     )
     if m:
@@ -315,6 +315,28 @@ def parse_speaker_selected_from_text(text: str) -> Optional[str]:
     info = parse_voice_info(s)
     if info and info.get("id"):
         return str(info["id"]).strip().lower()
+    return None
+
+
+def extract_latest_voice_from_messages(messages: Any) -> Optional[Dict[str, str]]:
+    """
+    Повертає останній підтверджений ботом @silero_voice_bot голос з історії чату
+    без надсилання команди /speaker (очікує порядок від новіших повідомлень до старіших).
+    """
+    for msg in messages or ():
+        if msg is None or getattr(msg, "out", False):
+            continue
+        txt = str(getattr(msg, "raw_text", "") or getattr(msg, "message", "") or "").strip()
+        if not txt:
+            continue
+        info = parse_voice_info(txt)
+        if info and info.get("id"):
+            vid = str(info["id"]).strip().lower()
+            name = str(info.get("name") or vid).strip() or vid
+            return {"id": vid, "name": name}
+        vid = parse_speaker_selected_from_text(txt)
+        if vid:
+            return {"id": vid, "name": vid}
     return None
 
 
@@ -638,6 +660,9 @@ class TelegramSileroManager:
 
     def get_current_voice(self) -> Optional[Dict[str, str]]:
         return self._run_coro(self._async_get_current_voice(), timeout=65.0)
+
+    def get_current_voice_from_history(self, limit: int = 50) -> Optional[Dict[str, str]]:
+        return self._run_coro(self._async_get_current_voice_from_history(limit=limit), timeout=25.0)
 
     def set_speaker(self, voice_code: str, force: bool = False) -> Tuple[bool, str]:
         return self._run_coro(self._async_set_speaker(voice_code, force=force), timeout=45.0)
@@ -1170,6 +1195,32 @@ class TelegramSileroManager:
             if ev_edit is not None:
                 client.remove_event_handler(_on_event, ev_edit)
 
+    async def _detect_voice_from_history(
+        self,
+        client: Any,
+        bot_entity: Any,
+        limit: int = 50,
+    ) -> Optional[Dict[str, str]]:
+        try:
+            msgs = await asyncio.wait_for(
+                client.get_messages(bot_entity, limit=max(1, int(limit or 50))),
+                timeout=15.0,
+            )
+        except Exception:
+            return None
+        info = extract_latest_voice_from_messages(msgs)
+        if info and info.get("id"):
+            self._confirmed_speaker = str(info["id"]).strip().lower()
+            return info
+        return None
+
+    async def _async_get_current_voice_from_history(self, limit: int = 50) -> Optional[Dict[str, str]]:
+        client, bot_entity, _bot_user_id = await self._ensure_ready()
+        if self._speaker_lock is None:
+            self._speaker_lock = asyncio.Lock()
+        async with self._speaker_lock:
+            return await self._detect_voice_from_history(client, bot_entity, limit=limit)
+
     async def _async_get_current_voice(self) -> Optional[Dict[str, str]]:
         client, bot_entity, bot_user_id = await self._ensure_ready()
         assert self._speaker_lock is not None
@@ -1190,7 +1241,7 @@ class TelegramSileroManager:
                 return None
 
             if info and info.get("id"):
-                self._confirmed_speaker = info["id"]
+                self._confirmed_speaker = str(info["id"]).strip().lower()
             return info
 
     async def _async_set_speaker(self, voice_code: str, force: bool = False) -> Tuple[bool, str]:
@@ -1202,8 +1253,11 @@ class TelegramSileroManager:
             return False, tr("tg.err.invalid_voice_code", "Невірний код голосу.")
 
         client, bot_entity, bot_user_id = await self._ensure_ready()
-        assert self._speaker_lock is not None
+        if self._speaker_lock is None:
+            self._speaker_lock = asyncio.Lock()
         async with self._speaker_lock:
+            if not force and self._confirmed_speaker is None:
+                await self._detect_voice_from_history(client, bot_entity, limit=50)
             if not force and self._confirmed_speaker == clean:
                 return True, clean
 

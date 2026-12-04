@@ -3576,7 +3576,7 @@ class MainWindow(QMainWindow):
                 self._sync_tts_page_selectors()
 
         run_in_background(self, telegram_silero.get_limits, _done_limits)
-        run_in_background(self, telegram_silero.get_current_voice, _done_voice)
+        run_in_background(self, telegram_silero.get_current_voice_from_history, _done_voice)
 
     def _ensure_silero_voice_saved(self, item_id: str, voice_id: str, desc: str = "") -> None:
         vid = str(voice_id or "").strip().lower()

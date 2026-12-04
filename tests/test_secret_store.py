@@ -1,10 +1,11 @@
+import asyncio
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 try:
     import _test_env  # noqa: F401
@@ -178,6 +179,47 @@ class SecretStoreTests(unittest.TestCase):
                 self.assertEqual(len(calls_dpapi), 1)
                 self.assertEqual(calls_dpapi[0][1], ts.telegram_silero.connect_existing)
                 self.assertTrue(fake_win._silero_connecting)
+
+    def test_silero_history_voice_detection_avoids_speaker_spam(self) -> None:
+        from core import telegram_silero as ts
+        from ui import main_window as mw
+
+        # 1. extract_latest_voice_from_messages ignores outgoing commands and parses incoming bot replies
+        msgs = [
+            SimpleNamespace(out=True, raw_text="/speaker wrong_voice"),
+            SimpleNamespace(out=False, raw_text="Постороннее сообщение без голоса"),
+            SimpleNamespace(out=False, raw_text="Успешно выбран тот же самый спикер: Arthas"),
+            SimpleNamespace(out=False, raw_text="Выбранный голос: /speaker hamster_clerk\nНаходится в паке: Хомяки"),
+        ]
+        self.assertEqual(ts.extract_latest_voice_from_messages(msgs), {"id": "arthas", "name": "arthas"})
+        self.assertEqual(
+            ts.extract_latest_voice_from_messages([SimpleNamespace(out=False, raw_text="Выбранный голос: /speaker hamster_clerk\nНаходится в паке: Хомяки")]),
+            {"id": "hamster_clerk", "name": "Хомяки"},
+        )
+        self.assertIsNone(ts.extract_latest_voice_from_messages([SimpleNamespace(out=True, raw_text="Успешно выбран спикер: arthas")]))
+
+        # 2. _async_set_speaker reads history silently first and skips /speaker <voice> if already active
+        mgr = ts.TelegramSileroManager()
+        fake_client = MagicMock()
+        fake_client.get_messages = AsyncMock(return_value=[SimpleNamespace(out=False, raw_text="Успешно выбран спикер: arthas")])
+        fake_client.send_message = AsyncMock()
+        mgr._ensure_ready = AsyncMock(return_value=(fake_client, object(), 123))  # type: ignore[method-assign]
+
+        ok, voice = asyncio.run(mgr._async_set_speaker("arthas", force=False))
+        self.assertTrue(ok)
+        self.assertEqual(voice, "arthas")
+        self.assertEqual(mgr._confirmed_speaker, "arthas")
+        fake_client.get_messages.assert_awaited_once()
+        fake_client.send_message.assert_not_called()
+
+        # 3. Startup meta fetch schedules silent history read instead of /speaker command
+        fake_win = SimpleNamespace()
+        scheduled: list = []
+        with patch.object(mw, "run_in_background", side_effect=lambda _w, fn, _cb: scheduled.append(fn)):
+            mw.MainWindow._silero_fetch_initial_meta(fake_win, "silero_bot_test")  # type: ignore[arg-type]
+
+        self.assertEqual(scheduled, [ts.telegram_silero.get_limits, ts.telegram_silero.get_current_voice_from_history])
+        self.assertNotIn(ts.telegram_silero.get_current_voice, scheduled)
 
 
 if __name__ == "__main__":
