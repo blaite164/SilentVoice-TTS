@@ -4684,6 +4684,7 @@ class MainWindow(QMainWindow):
         lay.addStretch(1)
 
         scroll.setWidget(content)
+        self._active_tts_scroll = scroll
         return scroll
 
     # ──────────────────────────────────────────────────────────────────
@@ -5327,6 +5328,7 @@ class MainWindow(QMainWindow):
 
             del_btn = QPushButton()
             del_btn.setFixedSize(26, 26)
+            del_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             del_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "delete.svg")))
             del_btn.setIconSize(QSize(15, 15))
@@ -7261,6 +7263,7 @@ class MainWindow(QMainWindow):
 
             apply_btn = QPushButton("✓")
             apply_btn.setFixedSize(28, 26)
+            apply_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             apply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             apply_btn.setToolTip(
                 tr("vp.btn.active_tip", "Активний пресет")
@@ -7281,6 +7284,7 @@ class MainWindow(QMainWindow):
 
             hk_btn = QPushButton("⌨")
             hk_btn.setFixedSize(26, 26)
+            hk_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             hk_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             hk_btn.setToolTip(
                 tr("vp.row.hotkey_change_tip", "Змінити бінд ({hk})", hk=hk_str)
@@ -7298,6 +7302,7 @@ class MainWindow(QMainWindow):
 
             overwrite_btn = QPushButton("↻")
             overwrite_btn.setFixedSize(26, 26)
+            overwrite_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             overwrite_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             overwrite_btn.setToolTip(tr("vp.btn.update_tip", "Перезаписати налаштування цього пресету поточними параметрами Головного TTS"))
             overwrite_btn.setStyleSheet(
@@ -7309,6 +7314,7 @@ class MainWindow(QMainWindow):
 
             edit_btn = QPushButton()
             edit_btn.setFixedSize(26, 26)
+            edit_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             edit_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "edit.svg")))
             edit_btn.setIconSize(QSize(14, 14))
@@ -7319,6 +7325,7 @@ class MainWindow(QMainWindow):
 
             del_btn = QPushButton()
             del_btn.setFixedSize(26, 26)
+            del_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             del_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "delete.svg")))
             del_btn.setIconSize(QSize(15, 15))
@@ -7352,9 +7359,28 @@ class MainWindow(QMainWindow):
         if hasattr(self, "vp_expand_btn") and self.vp_expand_btn.isChecked():
             sync_collapsible_parent_layout(self.vp_body)
 
+    def _get_vp_scroll_area(self) -> Optional[QScrollArea]:
+        sa = getattr(self, "_active_tts_scroll", None)
+        if isinstance(sa, QScrollArea):
+            return sa
+        if hasattr(self, "vp_card"):
+            found, _ = _find_scroll_area_and_content(self.vp_card)
+            return found
+        return None
+
     def _restore_vp_scroll_pos(self, scroll_area: Optional[QScrollArea], saved_val: int) -> None:
         if scroll_area is None:
             return
+        content = scroll_area.widget()
+        if content is not None:
+            try:
+                c_lay = content.layout()
+                if c_lay is not None:
+                    c_lay.invalidate()
+                    c_lay.activate()
+                content.adjustSize()
+            except RuntimeError:
+                pass
 
         def _apply() -> None:
             try:
@@ -7365,7 +7391,8 @@ class MainWindow(QMainWindow):
 
         _apply()
         QTimer.singleShot(0, _apply)
-        QTimer.singleShot(30, _apply)
+        QTimer.singleShot(40, _apply)
+        QTimer.singleShot(100, _apply)
 
     def _on_voice_preset_hotkey_triggered(self, pid: str) -> None:
         clean_pid = str(pid or "").strip()
@@ -7375,8 +7402,16 @@ class MainWindow(QMainWindow):
     def _apply_voice_preset_by_id(self, pid: str, *, from_hotkey: bool = False) -> None:
         from core.voice_presets import apply_voice_preset
 
-        scroll_area, _ = _find_scroll_area_and_content(self.vp_card) if hasattr(self, "vp_card") else (None, None)
+        scroll_area = self._get_vp_scroll_area()
         saved_scroll = scroll_area.verticalScrollBar().value() if scroll_area is not None else 0
+        # Забираємо фокус із віджетів, які будуть перестворені (інакше Qt при deleteLater()
+        # перекидає фокус на перший контрол вгорі сторінки і QScrollArea прокручує її до 0).
+        fw = QApplication.focusWidget()
+        if fw is not None and hasattr(self, "vp_card"):
+            try:
+                fw.clearFocus()
+            except RuntimeError:
+                pass
 
         available = tts_manager.get_available_active_engines()
         ok, preset, reason = apply_voice_preset(pid, available_engines=available)
@@ -7397,13 +7432,19 @@ class MainWindow(QMainWindow):
             self._restore_vp_scroll_pos(scroll_area, saved_scroll)
             return
 
-        self._sync_tts_page_selectors()
-        self._rebuild_dsp_settings_cards()
-        self._rebuild_online_cards()
-        for clone_eid in ("omnivoice", "qwen3_tts", "zonos3_mini"):
-            self._refresh_clone_card_ui(clone_eid)
-        self._refresh_status_banners()
-        self._rebuild_voice_presets_ui()
+        if scroll_area is not None:
+            scroll_area.setUpdatesEnabled(False)
+        try:
+            self._sync_tts_page_selectors()
+            self._rebuild_dsp_settings_cards()
+            self._rebuild_online_cards()
+            for clone_eid in ("omnivoice", "qwen3_tts", "zonos3_mini"):
+                self._refresh_clone_card_ui(clone_eid)
+            self._refresh_status_banners()
+            self._rebuild_voice_presets_ui()
+        finally:
+            if scroll_area is not None:
+                scroll_area.setUpdatesEnabled(True)
         self._restore_vp_scroll_pos(scroll_area, saved_scroll)
         tts_manager.schedule_smart_warmup(0.25, "voice_preset_changed")
         if from_hotkey and preset:
@@ -7549,8 +7590,11 @@ class MainWindow(QMainWindow):
         for target_lay in (self.primary_dsp_layout, self.fallback_dsp_layout):
             while target_lay.count():
                 item = target_lay.takeAt(0)
-                if item.widget():
-                    item.widget().deleteLater()
+                w = item.widget() if item is not None else None
+                if w is not None:
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
 
         available = tts_manager.get_available_active_engines()
         title_map = {a["id"]: a["title"] for a in available}
@@ -7566,13 +7610,13 @@ class MainWindow(QMainWindow):
                 if prim_voice.endswith("::custom")
                 else tr("ui_f_017", "🎛️ Налаштування звучання (DSP) — Головний TTS: {title}", title=title_map[prim_eng])
             )
-            self.primary_dsp_layout.addWidget(
-                self._create_engine_dsp_card(
-                    prim_eng,
-                    prim_title,
-                    voice_id=prim_voice,
-                )
+            prim_card = self._create_engine_dsp_card(
+                prim_eng,
+                prim_title,
+                voice_id=prim_voice,
             )
+            self.primary_dsp_layout.addWidget(prim_card)
+            prim_card.show()
         if fb_eng and fb_eng in title_map:
             # Якщо запасний TTS збігається з головним, використовуємо окремий ключ налаштувань або той самий
             fb_settings_key = f"fallback::{fb_eng}" if fb_eng == prim_eng else fb_eng
@@ -7581,13 +7625,13 @@ class MainWindow(QMainWindow):
                 if fb_voice.endswith("::custom")
                 else tr("ui_f_018", "🛡️ Налаштування звучання (DSP) — Запасний TTS: {title}", title=title_map[fb_eng])
             )
-            self.fallback_dsp_layout.addWidget(
-                self._create_engine_dsp_card(
-                    fb_settings_key,
-                    fb_title,
-                    voice_id=fb_voice,
-                )
+            fb_card = self._create_engine_dsp_card(
+                fb_settings_key,
+                fb_title,
+                voice_id=fb_voice,
             )
+            self.fallback_dsp_layout.addWidget(fb_card)
+            fb_card.show()
 
     def _create_engine_dsp_card(self, engine_key: str, card_title: str, voice_id: str = "") -> QFrame:
         raw_eng_id = engine_key.split("::", 1)[-1]

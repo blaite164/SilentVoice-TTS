@@ -347,6 +347,75 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
         self.assertEqual(config.get("engine_dsp_settings")["piper"]["volume"], 130)
         self.assertAlmostEqual(config.get("engine_dsp_settings")["piper"]["pitch_steps"], 2.5, places=1)
 
+    def test_apply_voice_preset_preserves_scroll_position_without_jumping_to_top(self) -> None:
+        import time
+        from PySide6.QtWidgets import QPushButton
+        from ui.main_window import MainWindow
+
+        config._data["app_language"] = "en"
+        config._data["ui_language"] = "uk"
+        config._data["first_run_lang_checked"] = True
+        config._data["first_run_help_shown"] = True
+        config._data["language_confirmed"] = True
+        config._data["auto_check_updates"] = False
+        config._data["active_engine"] = "online:edge"
+        config._data["active_voice"] = "en-US-JennyNeural"
+        config._data["fallback_engine"] = "online:edge"
+        config._data["fallback_voice"] = "en-US-GuyNeural"
+        config._data["voice_presets"] = [
+            {"id": "vp1", "name": "Preset 1", "hotkey": "", "engine": "online:edge", "voice": "en-US-JennyNeural", "dsp": {"volume": 100}, "engine_opts": {}},
+            {"id": "vp2", "name": "Preset 2", "hotkey": "", "engine": "online:edge", "voice": "en-US-GuyNeural", "dsp": {"volume": 120}, "engine_opts": {}},
+        ]
+        fake_avail = [
+            {
+                "id": "online:edge",
+                "title": "Microsoft Edge-TTS",
+                "voices": [
+                    {"id": "en-US-JennyNeural", "name": "Jenny"},
+                    {"id": "en-US-GuyNeural", "name": "Guy"},
+                ],
+            }
+        ]
+        with (
+            patch.object(tts_manager, "schedule_smart_warmup"),
+            patch.object(tts_manager, "get_available_active_engines", return_value=fake_avail),
+            patch("ui.main_window.QMessageBox.warning"),
+        ):
+            win = MainWindow()
+            try:
+                win.resize(900, 520)
+                win.show()
+                if hasattr(win, "tts_tabs"):
+                    win.tts_tabs.setCurrentWidget(win._active_tts_scroll)
+                QApplication.processEvents()
+                win.vp_expand_btn.setChecked(True)
+                for _ in range(5):
+                    QApplication.processEvents()
+                    time.sleep(0.01)
+                sb = win._active_tts_scroll.verticalScrollBar()
+                self.assertGreater(sb.maximum(), 50)
+                sb.setValue(sb.maximum())
+                QApplication.processEvents()
+                before = sb.value()
+                self.assertGreater(before, 50)
+
+                row_w = win.vp_list.itemWidget(win.vp_list.item(1))
+                assert row_w is not None
+                apply_btn = [b for b in row_w.findChildren(QPushButton) if b.text() == "✓"][0]
+                apply_btn.click()
+                for _ in range(10):
+                    QApplication.processEvents()
+                    time.sleep(0.01)
+
+                after = sb.value()
+                self.assertGreater(after, 50)
+                self.assertAlmostEqual(after, before, delta=15)
+                self.assertEqual(config.get("active_voice_preset_id"), "vp2")
+            finally:
+                win.close()
+                win.deleteLater()
+                QApplication.processEvents()
+
     def test_queue_snapshot_preserves_azure_across_app_language_switch(self) -> None:
         tts_manager.clear_audio_cache()
         config._data["app_language"] = "en"
