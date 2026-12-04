@@ -1677,5 +1677,13 @@
   "vp.row.hotkey_add_tip": "Asignar atajo para cambio rápido",
   "vp.hotkey.dlg_title": "Atajo para el preajuste «{name}»",
   "vp.confirm_overwrite": "¿Sobrescribir el preajuste «{name}» con la configuración actual del TTS principal?",
-  "vp.status.switched": "Preajuste de voz: {name}"
+  "vp.status.switched": "Preajuste de voz: {name}",
+  "vp.edit_dlg.title": "Editar preajuste de voz",
+  "vp.edit_dlg.name_lbl": "Nombre:",
+  "vp.edit_dlg.hotkey_lbl": "Atajo:",
+  "vp.edit_dlg.dsp_header": "Ajustes de sonido (DSP)",
+  "vp.edit_dlg.err_empty_name": "Introduce un nombre para el preajuste.",
+  "vp.btn.apply_tip": "Aplicar preajuste",
+  "vp.btn.active_tip": "Preajuste activo",
+  "vp.btn.edit_tip": "Editar nombre y ajustes de DSP"
 }

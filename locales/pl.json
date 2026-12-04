@@ -1677,5 +1677,13 @@
   "vp.row.hotkey_add_tip": "Przypisz skrót klawiszowy do szybkiego przełączania",
   "vp.hotkey.dlg_title": "Skrót dla presetu «{name}»",
   "vp.confirm_overwrite": "Nadpisać preset «{name}» bieżącymi ustawieniami Głównego TTS?",
-  "vp.status.switched": "Preset głosu: {name}"
+  "vp.status.switched": "Preset głosu: {name}",
+  "vp.edit_dlg.title": "Edytuj preset głosu",
+  "vp.edit_dlg.name_lbl": "Nazwa:",
+  "vp.edit_dlg.hotkey_lbl": "Skrót klawiszowy:",
+  "vp.edit_dlg.dsp_header": "Ustawienia dźwięku (DSP)",
+  "vp.edit_dlg.err_empty_name": "Wpisz nazwę presetu.",
+  "vp.btn.apply_tip": "Zastosuj preset",
+  "vp.btn.active_tip": "Aktywny preset",
+  "vp.btn.edit_tip": "Zmień nazwę i ustawienia DSP"
 }

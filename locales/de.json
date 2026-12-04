@@ -1677,5 +1677,13 @@
   "vp.row.hotkey_add_tip": "Hotkey zum schnellen Wechseln zuweisen",
   "vp.hotkey.dlg_title": "Hotkey für Preset «{name}»",
   "vp.confirm_overwrite": "Preset «{name}» mit den aktuellen Haupt-TTS-Einstellungen überschreiben?",
-  "vp.status.switched": "Stimm-Preset: {name}"
+  "vp.status.switched": "Stimm-Preset: {name}",
+  "vp.edit_dlg.title": "Stimm-Preset bearbeiten",
+  "vp.edit_dlg.name_lbl": "Name:",
+  "vp.edit_dlg.hotkey_lbl": "Hotkey:",
+  "vp.edit_dlg.dsp_header": "Klangeinstellungen (DSP)",
+  "vp.edit_dlg.err_empty_name": "Bitte geben Sie einen Preset-Namen ein.",
+  "vp.btn.apply_tip": "Preset anwenden",
+  "vp.btn.active_tip": "Aktives Preset",
+  "vp.btn.edit_tip": "Name und DSP-Einstellungen bearbeiten"
 }

@@ -1677,5 +1677,13 @@
   "vp.row.hotkey_add_tip": "Attribuer un raccourci pour basculer rapidement",
   "vp.hotkey.dlg_title": "Raccourci pour le préréglage « {name} »",
   "vp.confirm_overwrite": "Remplacer le préréglage « {name} » par les paramètres actuels du TTS principal ?",
-  "vp.status.switched": "Préréglage vocal : {name}"
+  "vp.status.switched": "Préréglage vocal : {name}",
+  "vp.edit_dlg.title": "Modifier le préréglage vocal",
+  "vp.edit_dlg.name_lbl": "Nom :",
+  "vp.edit_dlg.hotkey_lbl": "Raccourci :",
+  "vp.edit_dlg.dsp_header": "Paramètres audio (DSP)",
+  "vp.edit_dlg.err_empty_name": "Veuillez saisir un nom de préréglage.",
+  "vp.btn.apply_tip": "Appliquer le préréglage",
+  "vp.btn.active_tip": "Préréglage actif",
+  "vp.btn.edit_tip": "Modifier le nom et les paramètres DSP"
 }

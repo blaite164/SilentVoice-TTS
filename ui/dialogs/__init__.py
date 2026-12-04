@@ -199,6 +199,7 @@ from .obs_and_transfer import (
 )
 from .voice_tools import (
     AzureSettingsDialog,
+    VoicePresetEditDialog,
     WordReplacementsDialog,
 )
 from .system_dialogs import (
@@ -271,6 +272,7 @@ __all__ = [
     "ObsAnimationSettingsDialog",
     "SettingsTransferDialog",
     "AzureSettingsDialog",
+    "VoicePresetEditDialog",
     "WordReplacementsDialog",
     "AppUpdateDialog",
     "FFmpegInstallDialog",

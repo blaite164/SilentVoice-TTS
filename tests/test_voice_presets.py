@@ -308,6 +308,45 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
         self.assertTrue(config.get("skip_external_url_confirm"))
         self.assertTrue(bool(created_chk))
 
+    def test_voice_preset_edit_dialog_updates_name_and_dsp_and_syncs_active(self) -> None:
+        from core.voice_presets import update_voice_preset_details
+        from ui.dialogs import VoicePresetEditDialog
+
+        config._data["active_engine"] = "piper"
+        config._data["active_voice"] = "piper_en_amy"
+        config._data["engine_dsp_settings"] = {"piper": {"volume": 100, "enabled": False, "pitch_enabled": False, "pitch_steps": 0.0}}
+        p = save_new_voice_preset("Мій голос", hotkey="Alt+F8")
+        assert p is not None
+        pid = p["id"]
+
+        dlg = VoicePresetEditDialog(p, engine_title="Piper", parent=None)
+        try:
+            self.assertEqual(dlg.name_edit.text(), "Мій голос")
+            self.assertEqual(dlg.sl_volume.value(), 100)
+            dlg.name_edit.setText("Ніжний голос")
+            dlg.sl_volume.setValue(130)
+            dlg.chk_pitch.setChecked(True)
+            dlg.sl_pitch.setValue(25)  # +2.5 st
+            res = dlg.get_result()
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+        self.assertEqual(res["name"], "Ніжний голос")
+        self.assertEqual(res["hotkey"], "Alt+F8")
+        self.assertEqual(res["dsp"]["volume"], 130)
+        self.assertTrue(res["dsp"]["pitch_enabled"])
+        self.assertAlmostEqual(res["dsp"]["pitch_steps"], 2.5, places=1)
+        self.assertTrue(res["dsp"]["enabled"])
+
+        self.assertTrue(update_voice_preset_details(pid, name=res["name"], hotkey=res["hotkey"], dsp=res["dsp"]))
+        saved = next(x for x in list_voice_presets() if x["id"] == pid)
+        self.assertEqual(saved["name"], "Ніжний голос")
+        self.assertEqual(saved["dsp"]["volume"], 130)
+        # Since preset is active, active engine DSP is synced too
+        self.assertEqual(config.get("engine_dsp_settings")["piper"]["volume"], 130)
+        self.assertAlmostEqual(config.get("engine_dsp_settings")["piper"]["pitch_steps"], 2.5, places=1)
+
     def test_queue_snapshot_preserves_azure_across_app_language_switch(self) -> None:
         tts_manager.clear_audio_cache()
         config._data["app_language"] = "en"

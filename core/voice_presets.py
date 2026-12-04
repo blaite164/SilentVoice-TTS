@@ -184,6 +184,44 @@ def rename_voice_preset(preset_id: str, new_name: str) -> bool:
     return False
 
 
+def update_voice_preset_details(
+    preset_id: str,
+    *,
+    name: Optional[str] = None,
+    hotkey: Optional[str] = None,
+    dsp: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Оновлює назву, гарячу клавішу та/або DSP-параметри збереженого пресету."""
+    pid = str(preset_id or "").strip()
+    if not pid:
+        return False
+    presets = list_voice_presets()
+    for p in presets:
+        if str(p.get("id", "")) == pid:
+            if name is not None:
+                clean_name = str(name).strip()
+                if not clean_name:
+                    return False
+                p["name"] = clean_name
+            if hotkey is not None:
+                p["hotkey"] = str(hotkey).strip()
+            if isinstance(dsp, dict):
+                p["dsp"] = copy.deepcopy(dsp)
+            config.set("voice_presets", presets)
+            if (
+                isinstance(dsp, dict)
+                and str(config.get("active_voice_preset_id", "") or "").strip() == pid
+                and str(config.get("active_engine", "") or "").strip() == str(p.get("engine", "") or "").strip()
+            ):
+                save_engine_dsp_settings(
+                    str(p.get("engine", "") or "").strip(),
+                    copy.deepcopy(dsp),
+                    str(p.get("voice", "") or "").strip(),
+                )
+            return True
+    return False
+
+
 def delete_voice_preset(preset_id: str) -> bool:
     pid = str(preset_id or "").strip()
     presets = list_voice_presets()

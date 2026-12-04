@@ -174,10 +174,12 @@ from ui.dialogs import (
     Socks5SettingsDialog,
     SettingsTransferDialog,
     TelegramAuthDialog,
+    VoicePresetEditDialog,
     VoiceSamplesDialog,
     WordReplacementsDialog,
     WrappingCheckBox,
     WrappingRowLayout,
+    _find_scroll_area_and_content,
     clamp_combo_popup_to_screen,
     confirm_and_open_external_url,
     run_in_background,
@@ -4659,7 +4661,6 @@ class MainWindow(QMainWindow):
         vp_body_lay.addWidget(self.vp_empty_lbl)
 
         self.vp_list = _VoicePresetListWidget()
-        self.vp_list.itemClicked.connect(self._on_voice_preset_item_clicked)
         self.vp_list.order_changed.connect(self._on_reorder_voice_presets)
         vp_body_lay.addWidget(self.vp_list)
 
@@ -7231,7 +7232,6 @@ class MainWindow(QMainWindow):
             text_lbl = QLabel()
             text_lbl.setMinimumWidth(0)
             text_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-            text_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
             safe_name = _html.escape(pname)
             safe_eng = _html.escape(eng_title)
             name_col = "#FFFFFF" if is_active else "#E2E8F0"
@@ -7258,6 +7258,26 @@ class MainWindow(QMainWindow):
                 )
                 r_lay.addWidget(hk_lbl)
             setattr(row_w, "_hk_badge", hk_lbl)
+
+            apply_btn = QPushButton("✓")
+            apply_btn.setFixedSize(28, 26)
+            apply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            apply_btn.setToolTip(
+                tr("vp.btn.active_tip", "Активний пресет")
+                if is_active
+                else tr("vp.btn.apply_tip", "Застосувати пресет")
+            )
+            apply_btn.setStyleSheet(
+                "QPushButton { padding: 0px; font-size: 13px; font-weight: 700; color: #FFFFFF; "
+                "background: #10B981; border: 1px solid #34D399; border-radius: 6px; }"
+                "QPushButton:hover { background: #059669; }"
+                if is_active
+                else "QPushButton { padding: 0px; font-size: 13px; font-weight: 700; color: #E2E8F0; "
+                "background: #2D354E; border: 1px solid #635BFF; border-radius: 6px; }"
+                "QPushButton:hover { background: #635BFF; color: #FFFFFF; border-color: #827BFF; }"
+            )
+            apply_btn.clicked.connect(lambda checked=False, _id=pid: self._apply_voice_preset_by_id(_id, from_hotkey=False))
+            r_lay.addWidget(apply_btn)
 
             hk_btn = QPushButton("⌨")
             hk_btn.setFixedSize(26, 26)
@@ -7287,15 +7307,15 @@ class MainWindow(QMainWindow):
             overwrite_btn.clicked.connect(lambda checked=False, _id=pid: self._on_update_voice_preset(_id))
             r_lay.addWidget(overwrite_btn)
 
-            rename_btn = QPushButton()
-            rename_btn.setFixedSize(26, 26)
-            rename_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            rename_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "edit.svg")))
-            rename_btn.setIconSize(QSize(14, 14))
-            rename_btn.setToolTip(tr("vp.btn.rename", "Перейменувати"))
-            rename_btn.setStyleSheet("padding: 0px; qproperty-iconSize: 14px 14px;")
-            rename_btn.clicked.connect(lambda checked=False, _id=pid: self._on_rename_voice_preset(_id))
-            r_lay.addWidget(rename_btn)
+            edit_btn = QPushButton()
+            edit_btn.setFixedSize(26, 26)
+            edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            edit_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "edit.svg")))
+            edit_btn.setIconSize(QSize(14, 14))
+            edit_btn.setToolTip(tr("vp.btn.edit_tip", "Змінити назву та налаштування DSP"))
+            edit_btn.setStyleSheet("padding: 0px; qproperty-iconSize: 14px 14px;")
+            edit_btn.clicked.connect(lambda checked=False, _id=pid: self._on_edit_voice_preset(_id))
+            r_lay.addWidget(edit_btn)
 
             del_btn = QPushButton()
             del_btn.setFixedSize(26, 26)
@@ -7332,12 +7352,20 @@ class MainWindow(QMainWindow):
         if hasattr(self, "vp_expand_btn") and self.vp_expand_btn.isChecked():
             sync_collapsible_parent_layout(self.vp_body)
 
-    def _on_voice_preset_item_clicked(self, item: QListWidgetItem) -> None:
-        if item is None:
+    def _restore_vp_scroll_pos(self, scroll_area: Optional[QScrollArea], saved_val: int) -> None:
+        if scroll_area is None:
             return
-        pid = str(item.data(Qt.ItemDataRole.UserRole) or "").strip()
-        if pid:
-            self._apply_voice_preset_by_id(pid, from_hotkey=False)
+
+        def _apply() -> None:
+            try:
+                sb = scroll_area.verticalScrollBar()
+                sb.setValue(max(sb.minimum(), min(sb.maximum(), saved_val)))
+            except RuntimeError:
+                pass
+
+        _apply()
+        QTimer.singleShot(0, _apply)
+        QTimer.singleShot(30, _apply)
 
     def _on_voice_preset_hotkey_triggered(self, pid: str) -> None:
         clean_pid = str(pid or "").strip()
@@ -7346,6 +7374,9 @@ class MainWindow(QMainWindow):
 
     def _apply_voice_preset_by_id(self, pid: str, *, from_hotkey: bool = False) -> None:
         from core.voice_presets import apply_voice_preset
+
+        scroll_area, _ = _find_scroll_area_and_content(self.vp_card) if hasattr(self, "vp_card") else (None, None)
+        saved_scroll = scroll_area.verticalScrollBar().value() if scroll_area is not None else 0
 
         available = tts_manager.get_available_active_engines()
         ok, preset, reason = apply_voice_preset(pid, available_engines=available)
@@ -7363,6 +7394,7 @@ class MainWindow(QMainWindow):
                     QMessageBox.warning(self, tr("vp.card.title", "Пресети голосу"), err_txt)
             config.set("active_voice_preset_id", "")
             self._rebuild_voice_presets_ui()
+            self._restore_vp_scroll_pos(scroll_area, saved_scroll)
             return
 
         self._sync_tts_page_selectors()
@@ -7372,6 +7404,7 @@ class MainWindow(QMainWindow):
             self._refresh_clone_card_ui(clone_eid)
         self._refresh_status_banners()
         self._rebuild_voice_presets_ui()
+        self._restore_vp_scroll_pos(scroll_area, saved_scroll)
         tts_manager.schedule_smart_warmup(0.25, "voice_preset_changed")
         if from_hotkey and preset:
             self._on_status_changed(
@@ -7443,23 +7476,41 @@ class MainWindow(QMainWindow):
             self.keyboard_hook.update_from_config(config.data)
             self._rebuild_voice_presets_ui()
 
-    def _on_rename_voice_preset(self, pid: str = "") -> None:
+    def _on_edit_voice_preset(self, pid: str = "") -> None:
         clean_pid = str(pid or "").strip()
         if not clean_pid:
             return
-        from core.voice_presets import list_voice_presets, rename_voice_preset
+        from core.voice_presets import list_voice_presets, update_voice_preset_details
 
         cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == clean_pid), None)
-        cur_name = str((cur_p or {}).get("name", ""))
-        new_name = self._ask_preset_name(
-            tr("vp.rename.title", "Перейменувати пресет"),
-            tr("vp.rename.prompt", "Нова назва пресету:"),
-            cur_name,
-        )
-        if not new_name:
+        if not cur_p:
             return
-        rename_voice_preset(clean_pid, new_name)
+        avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in tts_manager.get_available_active_engines()}
+        eng = str(cur_p.get("engine", "") or "")
+        eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
+
+        dlg = VoicePresetEditDialog(
+            cur_p,
+            engine_title=eng_title,
+            keyboard_hook=self.keyboard_hook,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        res = dlg.get_result()
+        scroll_area, _ = _find_scroll_area_and_content(self.vp_card) if hasattr(self, "vp_card") else (None, None)
+        saved_scroll = scroll_area.verticalScrollBar().value() if scroll_area is not None else 0
+        update_voice_preset_details(
+            clean_pid,
+            name=res["name"],
+            hotkey=res["hotkey"],
+            dsp=res["dsp"],
+        )
+        self.keyboard_hook.update_from_config(config.data)
+        if str(config.get("active_voice_preset_id", "") or "").strip() == clean_pid:
+            self._rebuild_dsp_settings_cards()
         self._rebuild_voice_presets_ui()
+        self._restore_vp_scroll_pos(scroll_area, saved_scroll)
 
     def _on_delete_voice_preset(self, pid: str = "") -> None:
         clean_pid = str(pid or "").strip()

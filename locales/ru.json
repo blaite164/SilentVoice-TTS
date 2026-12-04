@@ -1677,5 +1677,13 @@
   "vp.row.hotkey_add_tip": "Назначить горячую клавишу для быстрого переключения",
   "vp.hotkey.dlg_title": "Бинд для пресета «{name}»",
   "vp.confirm_overwrite": "Перезаписать пресет «{name}» текущими настройками Основного TTS?",
-  "vp.status.switched": "Пресет голоса: {name}"
+  "vp.status.switched": "Пресет голоса: {name}",
+  "vp.edit_dlg.title": "Редактировать пресет голоса",
+  "vp.edit_dlg.name_lbl": "Название:",
+  "vp.edit_dlg.hotkey_lbl": "Горячая клавиша:",
+  "vp.edit_dlg.dsp_header": "Настройки звучания (DSP)",
+  "vp.edit_dlg.err_empty_name": "Введите название пресета.",
+  "vp.btn.apply_tip": "Применить пресет",
+  "vp.btn.active_tip": "Активный пресет",
+  "vp.btn.edit_tip": "Изменить название и настройки DSP"
 }

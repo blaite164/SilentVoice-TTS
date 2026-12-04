@@ -1677,5 +1677,13 @@
   "vp.row.hotkey_add_tip": "Assign a hotkey for quick switching",
   "vp.hotkey.dlg_title": "Hotkey for preset «{name}»",
   "vp.confirm_overwrite": "Overwrite preset «{name}» with the current Primary TTS settings?",
-  "vp.status.switched": "Voice preset: {name}"
+  "vp.status.switched": "Voice preset: {name}",
+  "vp.edit_dlg.title": "Edit Voice Preset",
+  "vp.edit_dlg.name_lbl": "Name:",
+  "vp.edit_dlg.hotkey_lbl": "Hotkey:",
+  "vp.edit_dlg.dsp_header": "Sound Settings (DSP)",
+  "vp.edit_dlg.err_empty_name": "Please enter a preset name.",
+  "vp.btn.apply_tip": "Apply preset",
+  "vp.btn.active_tip": "Active preset",
+  "vp.btn.edit_tip": "Edit name and DSP settings"
 }

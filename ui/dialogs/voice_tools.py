@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -32,7 +33,13 @@ from PySide6.QtWidgets import (
 from core.config import config
 from core.i18n import tr
 from core.text_normalizer import apply_word_replacements
-from .common import DIALOG_STYLESHEET, DialogComboBox, center_dialog_on_screen
+from .common import (
+    DIALOG_STYLESHEET,
+    DialogComboBox,
+    HelpButton,
+    center_dialog_on_screen,
+    get_check_svg_qss_url,
+)
 
 
 def _safe_center_dialog(dlg_ref: "weakref.ReferenceType[QDialog]") -> None:
@@ -776,3 +783,321 @@ class AzureSettingsDialog(QDialog):
             updates["active_voice"] = chosen_vid
         config.update(updates)
         self.accept()
+
+
+class VoicePresetEditDialog(QDialog):
+    """Вікно редагування пресету голосу: назва, гаряча клавіша та повні налаштування звучання (DSP)."""
+
+    def __init__(
+        self,
+        preset: Dict[str, Any],
+        *,
+        engine_title: str = "",
+        keyboard_hook: Any = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        from core.tts.dsp import _resolve_dsp_key_and_defaults
+
+        self._preset = copy.deepcopy(preset)
+        self._engine_id = str(preset.get("engine", "") or "").strip()
+        self._voice_id = str(preset.get("voice", "") or "").strip()
+        self._hook = keyboard_hook
+        self._hotkey = str(preset.get("hotkey", "") or "").strip()
+        _, default_dsp = _resolve_dsp_key_and_defaults(self._engine_id, self._voice_id)
+        self._default_dsp = dict(default_dsp)
+        raw_dsp = preset.get("dsp") if isinstance(preset.get("dsp"), dict) else {}
+        init_dsp = dict(self._default_dsp)
+        init_dsp.update(raw_dsp)
+
+        self.setWindowTitle(tr("vp.edit_dlg.title", "Редагувати пресет голосу"))
+        self.setMinimumSize(560, 440)
+        self.resize(620, 480)
+        check_svg = get_check_svg_qss_url()
+        self.setStyleSheet(
+            DIALOG_STYLESHEET
+            + f'QCheckBox::indicator:checked {{ image: url("{check_svg}"); }}'
+            + f'QCheckBox::indicator:checked:disabled {{ image: url("{check_svg}"); }}'
+        )
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(12)
+
+        hdr = QLabel(tr("vp.edit_dlg.title", "Редагувати пресет голосу"))
+        hdr.setObjectName("dialogTitle")
+        lay.addWidget(hdr)
+
+        # Картка назви та гарячої клавіші
+        meta_card = QFrame()
+        meta_card.setStyleSheet("QFrame { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
+        meta_form = QFormLayout(meta_card)
+        meta_form.setContentsMargins(14, 12, 14, 12)
+        meta_form.setHorizontalSpacing(12)
+        meta_form.setVerticalSpacing(8)
+
+        def _form_lbl(txt: str) -> QLabel:
+            lb = QLabel(txt)
+            lb.setStyleSheet("border: none; background: transparent; color: #CBD5E1; font-size: 13px; font-weight: 600;")
+            return lb
+
+        self.name_edit = QLineEdit(str(preset.get("name", "") or ""))
+        self.name_edit.setPlaceholderText(tr("vp.save_new.prompt", "Назва пресету (напр. «Спокійний Discord»):"))
+        meta_form.addRow(_form_lbl(tr("vp.edit_dlg.name_lbl", "Назва:")), self.name_edit)
+
+        hk_row = QHBoxLayout()
+        hk_row.setSpacing(6)
+        self.hk_btn = QPushButton()
+        self.hk_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.hk_btn.setAutoDefault(False)
+        self.hk_btn.setEnabled(self._hook is not None)
+        self.hk_btn.clicked.connect(self._on_capture_hotkey)
+        hk_row.addWidget(self.hk_btn, 1)
+
+        self.hk_clear_btn = QPushButton("✕")
+        self.hk_clear_btn.setFixedSize(30, 30)
+        self.hk_clear_btn.setAutoDefault(False)
+        self.hk_clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.hk_clear_btn.setStyleSheet("padding: 0px; font-size: 12px;")
+        self.hk_clear_btn.clicked.connect(self._on_clear_hotkey)
+        hk_row.addWidget(self.hk_clear_btn)
+        meta_form.addRow(_form_lbl(tr("vp.edit_dlg.hotkey_lbl", "Гаряча клавіша:")), hk_row)
+        self._sync_hotkey_ui()
+
+        lay.addWidget(meta_card)
+
+        # Картка DSP — ідентичний блок «Налаштування звучання (DSP)»
+        dsp_card = QFrame()
+        dsp_card.setStyleSheet("QFrame { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
+        c_lay = QVBoxLayout(dsp_card)
+        c_lay.setContentsMargins(16, 12, 16, 12)
+        c_lay.setSpacing(10)
+
+        dsp_hdr_row = QHBoxLayout()
+        dsp_title_txt = tr("vp.edit_dlg.dsp_header", "Налаштування звучання (DSP)")
+        if engine_title:
+            dsp_title_txt = f"{dsp_title_txt} — {engine_title}"
+        dsp_hdr_lbl = QLabel(dsp_title_txt)
+        dsp_hdr_lbl.setStyleSheet("border: none; background: transparent; color: #F1F5F9; font-size: 13.5px; font-weight: 700;")
+        dsp_hdr_row.addWidget(dsp_hdr_lbl)
+        dsp_hdr_row.addWidget(
+            HelpButton(
+                tr("ui_232", "Пояснення налаштувань звучання простими словами"),
+                tr(
+                    "ui_233",
+                    "<b>Коли працює?</b><br>"
+                    "Обробка вмикається сама, щойно змінено хоча б один параметр нижче.<br><br>"
+                    "• <b>Швидкість</b> — робить вимову швидшою (понад 1.00x) або повільнішою (нижче 1.00x) без спотворення тону.<br>"
+                    "• <b>Тон (Вище / Нижче)</b> — у плюс (+) голос ніжніший і вищий, у мінус (-) — нижчий і глибший.<br>"
+                    "• <b>Шумозаглушення</b> — прибирає металевий призвук і легке шипіння синтезатора.<br>"
+                    "• <b>Пом'якшення «С / Ш / Щ»</b> — згладжує занадто різкі свистячі звуки.<br>"
+                    "• <b>Студійний нойз-гейт</b> — прибирає фоновий гул у паузах між словами.<br><br>"
+                    "<i>Якщо все звучить добре й так — нічого змінювати не потрібно.</i>",
+                ),
+            )
+        )
+        dsp_hdr_row.addStretch(1)
+
+        reset_btn = QPushButton(tr("ui_234", "↺ Скинути"))
+        reset_btn.setAutoDefault(False)
+        reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        reset_btn.clicked.connect(self._reset_dsp_controls)
+        dsp_hdr_row.addWidget(reset_btn)
+        c_lay.addLayout(dsp_hdr_row)
+
+        vol_row = QHBoxLayout()
+        vol_row.setSpacing(14)
+        vol_lbl_title = QLabel(tr("tts.dsp.volume_label", "Гучність TTS"))
+        vol_lbl_title.setStyleSheet("border: none; background: transparent; color: #E2E8F0; font-size: 13px; font-weight: 600;")
+        self.sl_volume = QSlider(Qt.Orientation.Horizontal)
+        self.sl_volume.setRange(0, 200)
+        self.lbl_volume = QLabel("")
+        self.lbl_volume.setFixedWidth(64)
+        self.lbl_volume.setStyleSheet("border: none; background: transparent; color: #E2E8F0;")
+        self.lbl_volume.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        vol_row.addWidget(vol_lbl_title)
+        vol_row.addWidget(self.sl_volume, 1)
+        vol_row.addWidget(self.lbl_volume)
+        c_lay.addLayout(vol_row)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(8)
+
+        def _val_lbl() -> QLabel:
+            lb = QLabel("")
+            lb.setFixedWidth(64)
+            lb.setStyleSheet("border: none; background: transparent; color: #E2E8F0;")
+            lb.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            return lb
+
+        self.chk_speed = QCheckBox(tr("ui_241", "Швидкість мовлення"))
+        self.sl_speed = QSlider(Qt.Orientation.Horizontal)
+        self.sl_speed.setRange(50, 200)
+        self.lbl_speed = _val_lbl()
+        grid.addWidget(self.chk_speed, 0, 0)
+        grid.addWidget(self.sl_speed, 0, 1)
+        grid.addWidget(self.lbl_speed, 0, 2)
+
+        self.chk_pitch = QCheckBox(tr("ui_243", "Тон голосу — вище / нижче (Pitch)"))
+        self.sl_pitch = QSlider(Qt.Orientation.Horizontal)
+        self.sl_pitch.setRange(-60, 60)
+        self.lbl_pitch = _val_lbl()
+        grid.addWidget(self.chk_pitch, 1, 0)
+        grid.addWidget(self.sl_pitch, 1, 1)
+        grid.addWidget(self.lbl_pitch, 1, 2)
+
+        self.chk_denoise = QCheckBox(tr("ui_245", "Очищення шуму (Шумозаглушення)"))
+        self.sl_denoise = QSlider(Qt.Orientation.Horizontal)
+        self.sl_denoise.setRange(0, 100)
+        self.lbl_denoise = _val_lbl()
+        grid.addWidget(self.chk_denoise, 2, 0)
+        grid.addWidget(self.sl_denoise, 2, 1)
+        grid.addWidget(self.lbl_denoise, 2, 2)
+
+        self.chk_deess = QCheckBox(tr("ui_247", "Пом'якшення шиплячих («С», «Ш»)"))
+        self.sl_deess = QSlider(Qt.Orientation.Horizontal)
+        self.sl_deess.setRange(-200, 0)
+        self.lbl_deess = _val_lbl()
+        grid.addWidget(self.chk_deess, 3, 0)
+        grid.addWidget(self.sl_deess, 3, 1)
+        grid.addWidget(self.lbl_deess, 3, 2)
+
+        self.chk_gate = QCheckBox(tr("ui_249", "Прибирати шум у паузах (Нойз-гейт)"))
+        self.sl_gate = QSlider(Qt.Orientation.Horizontal)
+        self.sl_gate.setRange(-80, -20)
+        self.lbl_gate = _val_lbl()
+        grid.addWidget(self.chk_gate, 4, 0)
+        grid.addWidget(self.sl_gate, 4, 1)
+        grid.addWidget(self.lbl_gate, 4, 2)
+
+        grid.setColumnStretch(1, 1)
+        c_lay.addLayout(grid)
+        lay.addWidget(dsp_card)
+
+        self.sl_volume.valueChanged.connect(lambda v: self.lbl_volume.setText(f"{v}%"))
+        self.sl_speed.valueChanged.connect(lambda v: self.lbl_speed.setText(f"{v / 100.0:.2f}x"))
+        self.sl_pitch.valueChanged.connect(lambda v: self.lbl_pitch.setText(f"{v / 10.0:+.1f} st"))
+        self.sl_denoise.valueChanged.connect(lambda v: self.lbl_denoise.setText(f"{v}%"))
+        self.sl_deess.valueChanged.connect(lambda v: self.lbl_deess.setText(f"{v / 10.0:.1f} dB"))
+        self.sl_gate.valueChanged.connect(lambda v: self.lbl_gate.setText(f"{v} dB"))
+        self._load_dsp_into_controls(init_dsp)
+
+        lay.addStretch(1)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch(1)
+
+        cancel_btn = QPushButton(tr("dlg_026", "Скасувати"))
+        cancel_btn.setAutoDefault(False)
+        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(cancel_btn)
+
+        save_btn = QPushButton(tr("dlg_041", "Зберегти"))
+        save_btn.setObjectName("primaryBtn")
+        save_btn.setDefault(True)
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.clicked.connect(self._on_save)
+        btn_row.addWidget(save_btn)
+        lay.addLayout(btn_row)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        center_dialog_on_screen(self)
+        if not getattr(self, "_sv_centered_once", False):
+            self._sv_centered_once = True
+            dlg_ref = weakref.ref(self)
+            QTimer.singleShot(0, lambda r=dlg_ref: _safe_center_dialog(r))
+
+    def _sync_hotkey_ui(self) -> None:
+        if self._hotkey:
+            self.hk_btn.setText(f"⌨ {self._hotkey}")
+            self.hk_clear_btn.setVisible(True)
+        else:
+            self.hk_btn.setText(tr("vp.row.hotkey_add_tip", "Призначити гарячу клавішу для швидкого перемикання"))
+            self.hk_clear_btn.setVisible(False)
+
+    def _on_capture_hotkey(self) -> None:
+        if self._hook is None:
+            return
+        from .input_and_network import HotkeyCaptureDialog
+
+        pname = self.name_edit.text().strip() or str(self._preset.get("name", ""))
+        dlg = HotkeyCaptureDialog(
+            self._hook,
+            self._hotkey,
+            tr("vp.hotkey.dlg_title", "Бінд для пресету «{name}»", name=pname),
+            self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
+            self._hotkey = dlg.recorded_hotkey.strip()
+            self._sync_hotkey_ui()
+
+    def _on_clear_hotkey(self) -> None:
+        self._hotkey = ""
+        self._sync_hotkey_ui()
+
+    def _load_dsp_into_controls(self, dsp: Dict[str, Any]) -> None:
+        self.sl_volume.setValue(int(round(float(dsp.get("volume", 100)))))
+        self.chk_speed.setChecked(bool(dsp.get("speed_enabled", False)))
+        self.sl_speed.setValue(int(round(float(dsp.get("speed_rate", 1.0)) * 100)))
+        self.chk_pitch.setChecked(bool(dsp.get("pitch_enabled", False)))
+        self.sl_pitch.setValue(int(round(float(dsp.get("pitch_steps", 0.0)) * 10)))
+        self.chk_denoise.setChecked(bool(dsp.get("denoise_enabled", False)))
+        self.sl_denoise.setValue(int(round(float(dsp.get("denoise_prop", 0.0)) * 100)))
+        self.chk_deess.setChecked(bool(dsp.get("deess_enabled", False)))
+        self.sl_deess.setValue(int(round(float(dsp.get("deess_db", -6.0)) * 10)))
+        self.chk_gate.setChecked(bool(dsp.get("gate_enabled", False)))
+        self.sl_gate.setValue(int(round(float(dsp.get("gate_db", -45.0)))))
+        self.lbl_volume.setText(f"{self.sl_volume.value()}%")
+        self.lbl_speed.setText(f"{self.sl_speed.value() / 100.0:.2f}x")
+        self.lbl_pitch.setText(f"{self.sl_pitch.value() / 10.0:+.1f} st")
+        self.lbl_denoise.setText(f"{self.sl_denoise.value()}%")
+        self.lbl_deess.setText(f"{self.sl_deess.value() / 10.0:.1f} dB")
+        self.lbl_gate.setText(f"{self.sl_gate.value()} dB")
+
+    def _reset_dsp_controls(self) -> None:
+        self._load_dsp_into_controls(self._default_dsp)
+
+    def _collect_dsp(self) -> Dict[str, Any]:
+        any_fx = (
+            self.chk_speed.isChecked()
+            or self.chk_pitch.isChecked()
+            or self.chk_denoise.isChecked()
+            or self.chk_deess.isChecked()
+            or self.chk_gate.isChecked()
+        )
+        return {
+            "volume": self.sl_volume.value(),
+            "enabled": any_fx,
+            "speed_enabled": self.chk_speed.isChecked(),
+            "speed_rate": round(self.sl_speed.value() / 100.0, 2),
+            "pitch_enabled": self.chk_pitch.isChecked(),
+            "pitch_steps": round(self.sl_pitch.value() / 10.0, 1),
+            "denoise_enabled": self.chk_denoise.isChecked(),
+            "denoise_prop": round(self.sl_denoise.value() / 100.0, 2),
+            "deess_enabled": self.chk_deess.isChecked(),
+            "deess_db": round(self.sl_deess.value() / 10.0, 1),
+            "gate_enabled": self.chk_gate.isChecked(),
+            "gate_db": float(self.sl_gate.value()),
+        }
+
+    def _on_save(self) -> None:
+        if not self.name_edit.text().strip():
+            QMessageBox.warning(
+                self,
+                tr("vp.edit_dlg.title", "Редагувати пресет голосу"),
+                tr("vp.edit_dlg.err_empty_name", "Введіть назву пресету."),
+            )
+            self.name_edit.setFocus()
+            return
+        self.accept()
+
+    def get_result(self) -> Dict[str, Any]:
+        return {
+            "name": self.name_edit.text().strip(),
+            "hotkey": self._hotkey,
+            "dsp": self._collect_dsp(),
+        }
