@@ -11603,11 +11603,17 @@ class MainWindow(QMainWindow):
         sec_idx = 0
         cable_input_pos: Optional[int] = None
         cable_input_name = ""
-        for pos, d in enumerate(devices, start=1):
+        # У списку Каналу 1 піднімаємо CABLE Input на перше місце (одразу після «Вимкнено»),
+        # щоб при наявності дублікатів на кшталт "Speakers (3- VB-Audio Virtual Cable)"
+        # користувач і автовибір завжди бачили правильний CABLE Input першим.
+        primary_devices = sorted(
+            devices,
+            key=lambda d: (0 if "cable input" in str(d["name"]).lower() else 1),
+        )
+        for pos, d in enumerate(primary_devices, start=1):
             d_name = str(d["name"])
             d_low = d_name.lower()
             self.primary_dev_combo.addItem(d_name, d_name)
-            self.secondary_dev_combo.addItem(d_name, d_name)
             if cable_input_pos is None and "cable input" in d_low:
                 cable_input_pos = pos
                 cable_input_name = d_name
@@ -11616,12 +11622,21 @@ class MainWindow(QMainWindow):
                 or ("cable input" in cur_prim.lower() and "cable input" in d_low)
             ):
                 prim_idx = pos
-            if cur_sec and d_low == cur_sec.lower():
+        for pos, d in enumerate(devices, start=1):
+            d_name = str(d["name"])
+            self.secondary_dev_combo.addItem(d_name, d_name)
+            if cur_sec and d_name.lower() == cur_sec.lower():
                 sec_idx = pos
 
+        # Якщо користувач щойно встановив VB-Cable — автоматично перемикаємо Канал 1
+        # на CABLE Input, щойно пристрій з'явиться в системі.
+        if getattr(self, "_auto_select_vbcable_on_appear", False) and cable_input_pos is not None:
+            prim_idx = cable_input_pos
+            config.set("primary_output_device", cable_input_name)
+            self._auto_select_vbcable_on_appear = False
         # За замовчуванням обираємо CABLE Input (VB-Audio Virtual Cable);
         # якщо його немає або пристрій не знайдено — лишаємо «Вимкнено (Off)» (ніколи не стандартні динаміки).
-        if cur_prim != "__off__":
+        elif cur_prim != "__off__":
             if prim_idx == 0 and not cur_prim and cable_input_pos is not None:
                 prim_idx = cable_input_pos
                 config.set("primary_output_device", cable_input_name)
@@ -11695,7 +11710,7 @@ class MainWindow(QMainWindow):
         self.install_vb_btn.setEnabled(True)
         self.install_vb_btn.setText(tr("ui_370", "⬇️ Встановити віртуальний мікрофон"))
         if ok and str(config.get("primary_output_device", "")).strip() in ("", "__off__"):
-            config.set("primary_output_device", "CABLE Input (VB-Audio Virtual Cable)")
+            self._auto_select_vbcable_on_appear = True
         self._populate_audio_devices(refresh_backend=True)
         if ok:
             QMessageBox.information(self, tr("ui_419", "Віртуальний мікрофон VB-Cable"), msg)

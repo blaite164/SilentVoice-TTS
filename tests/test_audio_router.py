@@ -1058,6 +1058,53 @@ class PersistentStreamTests(unittest.TestCase):
             self.assertEqual(dummy2.primary_dev_combo.currentData(), "__off__")
             self.assertEqual(cfg_store2["primary_output_device"], "__off__")
 
+        # 3. Multiple VB-Cable duplicates: CABLE Input is sorted first after "__off__"
+        #    and auto-selected when _auto_select_vbcable_on_appear is set after install.
+        devs_dup_cable = [
+            {"index": 7, "name": "Speakers (3- VB-Audio Virtual Cable)", "hostapi": "MME", "default_samplerate": 44100},
+            {"index": 9, "name": "CABLE Input (2- VB-Audio Virtual Cable)", "hostapi": "MME", "default_samplerate": 44100},
+            {"index": 10, "name": "Speakers (VB-Audio Virtual Cable)", "hostapi": "MME", "default_samplerate": 44100},
+            {"index": 11, "name": "Speakers (Realtek(R) Audio)", "hostapi": "MME", "default_samplerate": 44100},
+        ]
+        with patch.object(audio_router_mod, "get_output_devices", return_value=devs_dup_cable):
+            self.assertEqual(
+                audio_router_mod.resolve_output_device_index("CABLE Input (VB-Audio Virtual Cable)"),
+                9,
+            )
+
+        cfg_store3 = {"primary_output_device": "__off__"}
+        dummy3 = _make_dummy()
+        dummy3._auto_select_vbcable_on_appear = True
+        with (
+            patch.object(mw_mod, "get_core_audio_active_all_device_names", return_value=((), ())),
+            patch.object(mw_mod, "check_vbcable_installed", return_value=(False, None)),
+            patch.object(mw_mod, "get_output_devices", return_value=devs_no_cable),
+            patch.object(mw_mod, "get_input_devices", return_value=[]),
+            patch.object(mw_mod.config, "get", side_effect=lambda k, d=None: cfg_store3.get(k, d)),
+            patch.object(mw_mod.config, "set", side_effect=lambda k, v: cfg_store3.__setitem__(k, v)),
+            patch.object(mw_mod.audio_router, "sync_mic_passthrough"),
+        ):
+            # Installer just launched; driver not yet installed -> stays "__off__" and keeps flag
+            mw_mod.MainWindow._populate_audio_devices(dummy3, refresh_backend=False)
+            self.assertEqual(dummy3.primary_dev_combo.currentData(), "__off__")
+            self.assertTrue(dummy3._auto_select_vbcable_on_appear)
+
+        with (
+            patch.object(mw_mod, "get_core_audio_active_all_device_names", return_value=((), ())),
+            patch.object(mw_mod, "check_vbcable_installed", return_value=(True, "CABLE Input (2- VB-Audio Virtual Cable)")),
+            patch.object(mw_mod, "get_output_devices", return_value=devs_dup_cable),
+            patch.object(mw_mod, "get_input_devices", return_value=[]),
+            patch.object(mw_mod.config, "get", side_effect=lambda k, d=None: cfg_store3.get(k, d)),
+            patch.object(mw_mod.config, "set", side_effect=lambda k, v: cfg_store3.__setitem__(k, v)),
+            patch.object(mw_mod.audio_router, "sync_mic_passthrough"),
+        ):
+            # Driver appeared -> CABLE Input is first after "__off__" and auto-selected
+            mw_mod.MainWindow._populate_audio_devices(dummy3, refresh_backend=False)
+            self.assertEqual(dummy3.primary_dev_combo.itemData(1), "CABLE Input (2- VB-Audio Virtual Cable)")
+            self.assertEqual(dummy3.primary_dev_combo.currentData(), "CABLE Input (2- VB-Audio Virtual Cable)")
+            self.assertEqual(cfg_store3["primary_output_device"], "CABLE Input (2- VB-Audio Virtual Cable)")
+            self.assertFalse(dummy3._auto_select_vbcable_on_appear)
+
 
 class LiveVolumeTests(unittest.TestCase):
     def test_live_gain_block_ramps_smoothly_and_limits(self) -> None:

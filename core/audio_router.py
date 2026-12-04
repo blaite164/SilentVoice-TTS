@@ -312,14 +312,15 @@ def resolve_output_device_index(device_name: str) -> Optional[int]:
         for dev in mme_devices:
             if str(dev["name"]).strip().lower() == target:
                 return int(dev["index"])
+        if "cable input" in target:
+            for dev in mme_devices:
+                d_name = str(dev["name"]).strip().lower()
+                if "cable input" in d_name:
+                    return int(dev["index"])
         prefix_len = 24
         for dev in mme_devices:
             d_name = str(dev["name"]).strip().lower()
             if target.startswith(d_name[:prefix_len]) or d_name.startswith(target[:prefix_len]):
-                return int(dev["index"])
-        for dev in mme_devices:
-            d_name = str(dev["name"]).strip().lower()
-            if "cable input" in target and "cable input" in d_name:
                 return int(dev["index"])
     except Exception as exc:
         print(f"[AudioRouter] resolve_output_device_index error: {exc}")
