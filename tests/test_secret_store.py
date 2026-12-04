@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 try:
@@ -105,6 +106,78 @@ class SecretStoreTests(unittest.TestCase):
                 self.assertEqual(unprotect_secret(disk_text), "1BVtsOHoDUMMY_SESSION_STRING")
                 mgr._remove_session_files()
                 self.assertFalse(mgr._has_saved_session())
+
+    def test_silero_bot_dpapi_session_auto_connect_and_availability(self) -> None:
+        from core import telegram_silero as ts
+        from core import tts_manager as tm
+        from ui import main_window as mw
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            sess_base = tmp_dir / "telegram_silero"
+            sess_file = sess_base.with_suffix(".session")
+            sess_dpapi = tmp_dir / "telegram_silero.session.dpapi"
+
+            fake_cfg = {
+                "app_language": "ru",
+                "online_items": [
+                    {
+                        "id": "silero_bot_test",
+                        "provider": "silero_bot",
+                        "title": "Silero Bot",
+                        "enabled": True,
+                        "saved_voices": [{"id": "arthas", "description": "Warcraft 3"}],
+                    }
+                ],
+            }
+
+            def _cfg_get(key: str, default=None):
+                return fake_cfg.get(key, default)
+
+            with (
+                patch.object(ts, "DATA_DIR", tmp_dir),
+                patch.object(ts, "SESSION_PATH_BASE", sess_base),
+                patch.object(ts, "SESSION_FILE", sess_file),
+                patch.object(ts, "SESSION_DPAPI_FILE", sess_dpapi),
+                patch.object(ts.telegram_silero, "_connected", False),
+                patch.object(ts, "is_telethon_installed", return_value=True),
+                patch.object(ts.telegram_silero, "has_effective_credentials", return_value=True),
+                patch.object(tm.config, "get", side_effect=_cfg_get),
+                patch.object(mw.config, "get", side_effect=_cfg_get),
+                patch.object(tm.tts_manager, "is_engine_installed", return_value=False),
+            ):
+                # 1. No session files -> not detected
+                self.assertFalse(ts.telegram_silero.has_saved_session())
+                self.assertFalse(ts.telegram_silero.get_cached_status()["session_exists"])
+
+                calls_empty: list = []
+                fake_win = SimpleNamespace(
+                    _silero_connecting=False,
+                    _silero_error="",
+                    _rebuild_online_cards=lambda: None,
+                    _sync_tts_page_selectors=lambda: None,
+                    _silero_fetch_initial_meta=lambda _id: None,
+                )
+                with patch.object(mw, "run_in_background", side_effect=lambda *args: calls_empty.append(args)):
+                    mw.MainWindow._auto_connect_silero_bot(fake_win)  # type: ignore[arg-type]
+                self.assertEqual(calls_empty, [])
+
+                # 2. Only DPAPI session file exists (no legacy .session) -> detected everywhere
+                ts.TelegramSileroManager._save_protected_session_string("1BVtsOHoDUMMY_DPAPI_ONLY")
+                self.assertFalse(sess_file.exists())
+                self.assertTrue(sess_dpapi.exists())
+                self.assertTrue(ts.telegram_silero.has_saved_session())
+                self.assertTrue(ts.telegram_silero.get_cached_status()["session_exists"])
+
+                active = tm.tts_manager.get_available_active_engines(lang_override="ru")
+                self.assertIn("online:silero_bot_test", [e.get("id") for e in active])
+
+                calls_dpapi: list = []
+                with patch.object(mw, "run_in_background", side_effect=lambda *args: calls_dpapi.append(args)):
+                    mw.MainWindow._auto_connect_silero_bot(fake_win)  # type: ignore[arg-type]
+                self.assertEqual(len(calls_dpapi), 1)
+                self.assertEqual(calls_dpapi[0][1], ts.telegram_silero.connect_existing)
+                self.assertTrue(fake_win._silero_connecting)
 
 
 if __name__ == "__main__":

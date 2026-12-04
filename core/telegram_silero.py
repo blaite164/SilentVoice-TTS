@@ -685,8 +685,12 @@ class TelegramSileroManager:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _has_saved_session() -> bool:
+    def has_saved_session() -> bool:
         return SESSION_DPAPI_FILE.exists() or SESSION_FILE.exists()
+
+    @classmethod
+    def _has_saved_session(cls) -> bool:
+        return cls.has_saved_session()
 
     @staticmethod
     def _remove_legacy_sqlite_session_files() -> None:

@@ -1748,6 +1748,8 @@ class MainWindow(QMainWindow):
         self._rebuild_online_cards()
         self._sync_tts_page_selectors()
         self._populate_api_add_combos()
+        if lang == "ru":
+            self._auto_connect_silero_bot()
         tts_manager.schedule_smart_warmup(1.5, "voice_lang_changed")
 
     def _check_pending_first_run_lang(self) -> None:
@@ -3223,11 +3225,12 @@ class MainWindow(QMainWindow):
 
     def _build_silero_bot_card(self, c_lay: QVBoxLayout, item: Dict[str, Any], item_id: str, title_str: str) -> None:
         """Будує картку налаштувань та керування @silero_voice_bot (аналогічно TtsSileroCard з TTSBard)."""
-        from core.telegram_silero import SESSION_FILE, is_telethon_installed, telegram_silero
+        from core.telegram_silero import is_telethon_installed, telegram_silero
 
         card = c_lay.parentWidget()
         tg_installed = is_telethon_installed()
         tg_status = telegram_silero.get_cached_status()
+        session_saved = bool(tg_status.get("session_exists", False))
         connected = bool(tg_status.get("connected", False))
         user_info = tg_status.get("user") or {}
 
@@ -3321,13 +3324,13 @@ class MainWindow(QMainWindow):
             else:
                 conn_lbl = QLabel(
                     tr("tg.card.session_saved_disconnected", "🟡 Збережена сесія (не підключено)")
-                    if SESSION_FILE.exists()
+                    if session_saved
                     else tr("tg.card.not_connected", "⚪ Telegram не підключено")
                 )
                 conn_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
             conn_r.addWidget(conn_lbl, 1)
 
-            if SESSION_FILE.exists() and telegram_silero.has_effective_credentials():
+            if session_saved and telegram_silero.has_effective_credentials():
                 reconn_btn = QPushButton(tr("tg.card.reconnect", "🔄 Перепідключити"))
                 reconn_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 reconn_btn.setEnabled(not self._silero_connecting)
@@ -3526,12 +3529,16 @@ class MainWindow(QMainWindow):
         tts_manager.install_telethon_library(item_id)
 
     def _auto_connect_silero_bot(self) -> None:
+        if self._silero_connecting:
+            return
         if str(config.get("app_language", "en")).strip().lower() != "ru":
             return
-        from core.telegram_silero import SESSION_FILE, is_telethon_installed, telegram_silero
+        from core.telegram_silero import is_telethon_installed, telegram_silero
 
+        if telegram_silero.get_cached_status().get("connected"):
+            return
         items = [x for x in config.get("online_items", []) if str(x.get("provider", "")) == "silero_bot"]
-        if not items or not is_telethon_installed() or not SESSION_FILE.exists():
+        if not items or not is_telethon_installed() or not telegram_silero.has_saved_session():
             return
         item = items[0]
         if not telegram_silero.has_effective_credentials():
@@ -3543,6 +3550,7 @@ class MainWindow(QMainWindow):
         def _done(res: Any, err: str) -> None:
             self._silero_connecting = False
             if err:
+                print(f"[TelegramSilero] Auto-connect error: {err}")
                 self._silero_error = err
             elif isinstance(res, dict) and res.get("connected"):
                 self._silero_error = ""

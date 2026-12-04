@@ -1082,9 +1082,9 @@ class TTSEngineManager(
             if not is_online_provider_supported_for_lang(provider, cur_lang):
                 continue
             if provider == "silero_bot":
-                from core.telegram_silero import SESSION_FILE, is_telethon_installed, telegram_silero
+                from core.telegram_silero import is_telethon_installed, telegram_silero
                 tg_st = telegram_silero.get_cached_status()
-                if not is_telethon_installed() or not (tg_st["connected"] or SESSION_FILE.exists()):
+                if not is_telethon_installed() or not (tg_st["connected"] or tg_st.get("session_exists", False)):
                     continue
                 saved_v = list(item.get("saved_voices") or [])
                 bot_cur = {
