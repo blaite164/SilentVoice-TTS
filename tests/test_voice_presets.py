@@ -18,7 +18,9 @@ from core.voice_presets import (
     delete_voice_preset,
     list_voice_presets,
     rename_voice_preset,
+    reorder_voice_presets,
     save_new_voice_preset,
+    set_voice_preset_hotkey,
     update_voice_preset_from_current,
 )
 
@@ -154,19 +156,157 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
 
         config._data["app_language"] = "en"
         config._data["ui_language"] = "uk"
+        config._data["active_engine"] = "online:edge"
+        config._data["active_voice"] = "en-US-JennyNeural"
+        config._data["fallback_engine"] = "online:edge"
+        config._data["fallback_voice"] = "en-US-GuyNeural"
         config._data["voice_presets"] = [
-            {"id": "vp1", "name": "Test Preset", "engine": "piper", "voice": "piper_en_amy", "dsp": {}, "engine_opts": {}}
+            {"id": "vp1", "name": "Test Preset", "hotkey": "Alt+F9", "engine": "piper", "voice": "piper_en_amy", "dsp": {}, "engine_opts": {}}
         ]
         win = MainWindow()
         try:
             self.assertTrue(hasattr(win, "vp_expand_btn"))
             self.assertFalse(win.vp_expand_btn.isChecked())
             self.assertFalse(win.vp_body.isVisible())
-            self.assertGreaterEqual(win.vp_combo.count(), 2)
+            self.assertNotIn("🎚", win.vp_expand_btn.text())
+            self.assertNotIn("➕", win.vp_save_new_btn.text())
+            self.assertEqual(win.vp_list.count(), 1)
+
+            # Verify Voice Presets card sits directly below Primary DSP and ABOVE Fallback DSP
+            parent_lay = win.vp_card.parentWidget().layout()
+            assert parent_lay is not None
+            idx_primary = parent_lay.indexOf(win.primary_dsp_layout)
+            idx_vp = parent_lay.indexOf(win.vp_card)
+            idx_fallback = parent_lay.indexOf(win.fallback_dsp_layout)
+            self.assertGreaterEqual(idx_primary, 0)
+            self.assertEqual(idx_vp, idx_primary + 1)
+            self.assertEqual(idx_fallback, idx_vp + 1)
         finally:
             win.close()
             win.deleteLater()
             QApplication.processEvents()
+
+    def test_voice_preset_hotkey_reorder_and_global_hook_trigger(self) -> None:
+        import ctypes
+        from core.win_api import KBDLLHOOKSTRUCT, KeyboardHookManager, WM_KEYDOWN, WM_KEYUP
+
+        config._data["active_engine"] = "piper"
+        config._data["active_voice"] = "piper_en_amy"
+        p1 = save_new_voice_preset("Перший", hotkey="Alt+F9")
+        p2 = save_new_voice_preset("Другий", hotkey="")
+        assert p1 is not None and p2 is not None
+        self.assertTrue(set_voice_preset_hotkey(p2["id"], "Ctrl+Shift+F10"))
+
+        # Overwrite preserves hotkey
+        upd = update_voice_preset_from_current(p1["id"])
+        assert upd is not None
+        self.assertEqual(upd["hotkey"], "Alt+F9")
+
+        # Reordering works and persists
+        self.assertTrue(reorder_voice_presets([p2["id"], p1["id"]]))
+        self.assertEqual([p["id"] for p in list_voice_presets()], [p2["id"], p1["id"]])
+
+        # KeyboardHookManager triggers voice_preset_triggered on Alt+F9 and ignores key-repeat
+        mgr = KeyboardHookManager()
+        mgr.update_from_config(config._data)
+        fired: list[str] = []
+        mgr.voice_preset_triggered.connect(fired.append)
+
+        def _fake_next(_h, _n, _w, _l):
+            return 0
+
+        def _fire(vk_code: int, wparam: int, mods_set: set[str]) -> None:
+            kb = KBDLLHOOKSTRUCT()
+            kb.vkCode = vk_code
+            kb.scanCode = 0
+            with (
+                patch.object(mgr, "_get_pressed_modifiers", return_value=set(mods_set)),
+                patch("core.win_api.user32.CallNextHookEx", side_effect=_fake_next),
+            ):
+                mgr._low_level_keyboard_proc(0, wparam, ctypes.addressof(kb))
+
+        VK_F9 = 0x78
+        _fire(VK_F9, WM_KEYDOWN, {"alt"})
+        _fire(VK_F9, WM_KEYDOWN, {"alt"})  # OS key-repeat must be ignored
+        _fire(VK_F9, WM_KEYUP, {"alt"})
+        self.assertEqual(fired, [p1["id"]])
+
+    def test_smooth_drag_reorder_list_scroll_delta_outside_and_inside(self) -> None:
+        from ui.dialogs import SmoothDragReorderListWidget
+
+        fn = SmoothDragReorderListWidget._compute_drag_scroll_delta
+        # Center dead-zone: no scroll
+        self.assertEqual(fn(120, 240), 0)
+        # Near top edge inside viewport: gentle upward scroll
+        up_edge = fn(10, 240)
+        self.assertLess(up_edge, 0)
+        self.assertGreaterEqual(up_edge, -4)
+        # Dragged ABOVE list (negative local_y): moderate capped upward scroll
+        up_out = fn(-80, 240)
+        self.assertLessEqual(up_out, -4)
+        self.assertGreaterEqual(up_out, -6)
+        # Near bottom edge inside viewport: gentle downward scroll
+        dn_edge = fn(230, 240)
+        self.assertGreater(dn_edge, 0)
+        self.assertLessEqual(dn_edge, 4)
+        # Dragged BELOW list (local_y > vp_height): moderate capped downward scroll
+        dn_out = fn(350, 240)
+        self.assertGreaterEqual(dn_out, 4)
+        self.assertLessEqual(dn_out, 6)
+
+    def test_confirm_external_url_remember_choice(self) -> None:
+        from ui.dialogs.common import confirm_external_url
+
+        # Already remembered -> skips dialog immediately
+        config._data["skip_external_url_confirm"] = True
+        with patch("ui.dialogs.common.QMessageBox") as mock_mb:
+            self.assertTrue(confirm_external_url(None, "https://example.com"))
+            mock_mb.assert_not_called()
+
+        # Unchecked -> asks, does not flip preference
+        config._data["skip_external_url_confirm"] = False
+        created_btns = []
+        created_chk = []
+
+        class _FakeMsgBox:
+            class Icon:
+                Question = 4
+
+            class ButtonRole:
+                AcceptRole = 0
+                RejectRole = 1
+
+            def __init__(self, _parent=None):
+                self._chk = None
+                self._clicked = None
+
+            def setWindowTitle(self, _t): ...
+            def setIcon(self, _i): ...
+            def setText(self, _t): ...
+            def setStyleSheet(self, _s): ...
+            def setCheckBox(self, chk):
+                self._chk = chk
+                created_chk.append(chk)
+
+            def addButton(self, text, role):
+                btn = (text, role)
+                created_btns.append(btn)
+                return btn
+
+            def setDefaultButton(self, _btn): ...
+
+            def exec(self):
+                if self._chk is not None:
+                    self._chk.setChecked(True)
+                self._clicked = created_btns[-2]  # open_btn (AcceptRole)
+
+            def clickedButton(self):
+                return self._clicked
+
+        with patch("ui.dialogs.common.QMessageBox", _FakeMsgBox):
+            self.assertTrue(confirm_external_url(None, "https://example.com"))
+        self.assertTrue(config.get("skip_external_url_confirm"))
+        self.assertTrue(bool(created_chk))
 
     def test_queue_snapshot_preserves_azure_across_app_language_switch(self) -> None:
         tts_manager.clear_audio_cache()

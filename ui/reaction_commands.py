@@ -51,6 +51,7 @@ from ui.dialogs import (
     CollapsibleHeaderButton,
     DIALOG_STYLESHEET,
     HotkeyCaptureDialog,
+    SmoothDragReorderListWidget,
     WrappingCheckBox,
     WrappingRowLayout,
     center_dialog_on_screen,
@@ -82,21 +83,11 @@ def _copy_audio_to_reaction_dir(src_path: Path) -> str:
     return str(dest)
 
 
-class _ReactionCommandListWidget(QListWidget):
-    """Список команд із підтримкою перетягування мишкою (drag-and-drop) для зміни порядку показу."""
-
-    order_changed = Signal(list)
+class _ReactionCommandListWidget(SmoothDragReorderListWidget):
+    """Список команд із підтримкою перетягування мишкою (drag-and-drop) та плавного автоскролу."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self.setMinimumWidth(0)
-        self.setDragEnabled(True)
-        self.setAcceptDrops(True)
-        self.setDropIndicatorShown(True)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setSpacing(3)
         check_svg = get_check_svg_qss_url()
         self.setStyleSheet(
@@ -155,18 +146,6 @@ class _ReactionCommandListWidget(QListWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self.fit_rows_to_viewport()
-
-    def dropEvent(self, event) -> None:
-        super().dropEvent(event)
-        ordered_ids: List[str] = []
-        for i in range(self.count()):
-            it = self.item(i)
-            if it is not None:
-                cid = str(it.data(Qt.ItemDataRole.UserRole) or "")
-                if cid:
-                    ordered_ids.append(cid)
-        if ordered_ids:
-            self.order_changed.emit(ordered_ids)
 
 
 class ReactionCommandDialog(QDialog):

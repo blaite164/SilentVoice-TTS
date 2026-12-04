@@ -48,7 +48,11 @@ _AZURE_STYLE_DEFAULTS: Dict[str, Any] = {
 }
 
 
-def capture_current_voice_preset(name: str, preset_id: Optional[str] = None) -> Dict[str, Any]:
+def capture_current_voice_preset(
+    name: str,
+    preset_id: Optional[str] = None,
+    hotkey: str = "",
+) -> Dict[str, Any]:
     """Формує об'єкт пресета з поточного Головного TTS, голосу, DSP та опцій рушія."""
     engine_id = str(config.get("active_engine", "") or "").strip()
     voice_id = str(config.get("active_voice", "") or "").strip()
@@ -81,6 +85,7 @@ def capture_current_voice_preset(name: str, preset_id: Optional[str] = None) -> 
     return {
         "id": clean_id,
         "name": str(name or "").strip(),
+        "hotkey": str(hotkey or "").strip(),
         "engine": engine_id,
         "voice": voice_id,
         "dsp": dsp,
@@ -95,11 +100,11 @@ def list_voice_presets() -> List[Dict[str, Any]]:
     return [dict(p) for p in raw if isinstance(p, dict) and str(p.get("id", "")).strip() and str(p.get("name", "")).strip()]
 
 
-def save_new_voice_preset(name: str) -> Optional[Dict[str, Any]]:
+def save_new_voice_preset(name: str, hotkey: str = "") -> Optional[Dict[str, Any]]:
     clean_name = str(name or "").strip()
     if not clean_name:
         return None
-    preset = capture_current_voice_preset(clean_name)
+    preset = capture_current_voice_preset(clean_name, hotkey=hotkey)
     presets = list_voice_presets()
     presets.append(preset)
     config.update({
@@ -116,7 +121,11 @@ def update_voice_preset_from_current(preset_id: str) -> Optional[Dict[str, Any]]
     presets = list_voice_presets()
     for idx, p in enumerate(presets):
         if str(p.get("id", "")) == pid:
-            updated = capture_current_voice_preset(str(p.get("name", "")), preset_id=pid)
+            updated = capture_current_voice_preset(
+                str(p.get("name", "")),
+                preset_id=pid,
+                hotkey=str(p.get("hotkey", "") or ""),
+            )
             presets[idx] = updated
             config.update({
                 "voice_presets": presets,
@@ -124,6 +133,41 @@ def update_voice_preset_from_current(preset_id: str) -> Optional[Dict[str, Any]]
             })
             return updated
     return None
+
+
+def set_voice_preset_hotkey(preset_id: str, hotkey: str) -> bool:
+    pid = str(preset_id or "").strip()
+    if not pid:
+        return False
+    clean_hk = str(hotkey or "").strip()
+    presets = list_voice_presets()
+    for p in presets:
+        if str(p.get("id", "")) == pid:
+            p["hotkey"] = clean_hk
+            config.set("voice_presets", presets)
+            return True
+    return False
+
+
+def reorder_voice_presets(ordered_ids: List[str]) -> bool:
+    presets = list_voice_presets()
+    if not presets or not ordered_ids:
+        return False
+    by_id = {str(p.get("id", "")): p for p in presets}
+    reordered: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for pid in ordered_ids:
+        if pid in by_id and pid not in seen:
+            reordered.append(by_id[pid])
+            seen.add(pid)
+    for p in presets:
+        pid = str(p.get("id", ""))
+        if pid not in seen:
+            reordered.append(p)
+    if [str(p.get("id", "")) for p in reordered] == [str(p.get("id", "")) for p in presets]:
+        return False
+    config.set("voice_presets", reordered)
+    return True
 
 
 def rename_voice_preset(preset_id: str, new_name: str) -> bool:

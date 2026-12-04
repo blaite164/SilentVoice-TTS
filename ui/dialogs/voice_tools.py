@@ -133,7 +133,7 @@ class WordReplacementsDialog(QDialog):
         self.cancel_edit_btn.clicked.connect(self._reset_editor)
         opts_row.addWidget(self.cancel_edit_btn)
 
-        self.add_btn = QPushButton(tr("wr.dlg.add_btn", "➕ Додати"))
+        self.add_btn = QPushButton(tr("wr.dlg.add_btn", "+ Додати"))
         self.add_btn.setObjectName("primaryBtn")
         self.add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_btn.clicked.connect(self._on_add_or_update)
@@ -215,7 +215,7 @@ class WordReplacementsDialog(QDialog):
         self.src_edit.clear()
         self.dst_edit.clear()
         self.chk_whole.setChecked(True)
-        self.add_btn.setText(tr("wr.dlg.add_btn", "➕ Додати"))
+        self.add_btn.setText(tr("wr.dlg.add_btn", "+ Додати"))
         self.cancel_edit_btn.setVisible(False)
 
     def _on_add_or_update(self) -> None:

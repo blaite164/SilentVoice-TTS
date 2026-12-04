@@ -1046,6 +1046,7 @@ class KeyboardHookManager(QObject):
     slash_selection_changed = Signal(int)
     reaction_hotkey_triggered = Signal(str)      # (canonical_tag для вставки у вікно вводу)
     quick_phrase_triggered = Signal(str)         # (phrase_text)
+    voice_preset_triggered = Signal(str)         # (preset_id для швидкого перемикання пресету голосу)
     hotkey_recorded = Signal(str)                # Для діалогу запису нової комбінації клавіш
     _layout_refresh_requested = Signal()
     _typing_flush_requested = Signal()
@@ -1133,10 +1134,11 @@ class KeyboardHookManager(QObject):
         self._chat_tts_enabled: bool = False
         self._omnivoice_active: bool = False
         self._quick_hotkeys: List[Tuple[HotkeySpec, str]] = []
-        # Відкладаємо одиночну фразу, якщо для тієї ж клавіші є хоткей 2x.
-        # Інакше одиночна фраза встигає спрацювати до другого натискання.
+        self._voice_preset_hotkeys: List[Tuple[HotkeySpec, str]] = []
+        # Відкладаємо одиночну фразу/пресет, якщо для тієї ж клавіші є хоткей 2x.
+        # Інакше одиночна дія встигає спрацювати до другого натискання.
         self._pending_quick_lock = threading.Lock()
-        self._pending_quick_singles: Dict[int, Tuple[threading.Timer, str]] = {}
+        self._pending_quick_singles: Dict[int, Tuple[threading.Timer, str, str]] = {}
 
         # Ліниво створюємо ctypes-колбек у _hook_loop через weakref, щоб уникати
         # циклу посилань QObject <-> ctypes WINFUNCTYPE (у Python 3.14 + PySide6 це провокує GC-краш).
@@ -1191,6 +1193,17 @@ class KeyboardHookManager(QObject):
                 q_list.append((parsed, text))
         self._quick_hotkeys = q_list
 
+        vp_list: List[Tuple[HotkeySpec, str]] = []
+        for item in cfg_data.get("voice_presets", []):
+            if not isinstance(item, dict):
+                continue
+            hk_str = str(item.get("hotkey", "") or "").strip()
+            pid = str(item.get("id", "") or "").strip()
+            parsed_vp = parse_hotkey_string(hk_str)
+            if parsed_vp and pid:
+                vp_list.append((parsed_vp, pid))
+        self._voice_preset_hotkeys = vp_list
+
         r_list: List[Tuple[HotkeySpec, str]] = []
         for r_spec in self._reaction_specs:
             parsed_r = parse_hotkey_string(r_spec.hotkey)
@@ -1213,10 +1226,14 @@ class KeyboardHookManager(QObject):
             if pending is None or pending[0] is not timer:
                 return
             self._pending_quick_singles.pop(vk, None)
-        self.quick_phrase_triggered.emit(pending[1])
+        kind, payload = pending[1], pending[2]
+        if kind == "preset":
+            self.voice_preset_triggered.emit(payload)
+        else:
+            self.quick_phrase_triggered.emit(payload)
 
-    def _defer_quick_single(self, vk: int, text: str) -> None:
-        """Запускає одиночну фразу після інтервалу розпізнавання подвійного натискання."""
+    def _defer_quick_single(self, vk: int, payload: str, kind: str = "quick") -> None:
+        """Запускає одиночну дію після інтервалу розпізнавання подвійного натискання."""
         # Передаємо той самий об'єкт таймера в callback для захисту від застарілих таймерів.
         timer = threading.Timer(0.42, lambda: self._fire_pending_quick_single(vk, timer))
         timer.daemon = True
@@ -1224,7 +1241,7 @@ class KeyboardHookManager(QObject):
             previous = self._pending_quick_singles.pop(vk, None)
             if previous:
                 previous[0].cancel()
-            self._pending_quick_singles[vk] = (timer, text)
+            self._pending_quick_singles[vk] = (timer, kind, payload)
         timer.start()
 
     def start(self) -> None:
@@ -1758,12 +1775,15 @@ class KeyboardHookManager(QObject):
                             self.trigger_reaction_hotkey(r_tag)
                             return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
 
-                # 4. Швидкі фрази за хоткеями
+                # 4. Швидкі фрази та пресети голосу за хоткеями
                 if not self._is_typing or mods or double_hit_vk is not None:
                     if double_hit_vk is not None:
-                        # Друге натискання перемагає одиночне: скасовуємо фразу,
+                        # Друге натискання перемагає одиночне: скасовуємо дію,
                         # яку відклали після першого натискання.
                         self._cancel_pending_quick_singles(double_hit_vk)
+                    all_paired_doubles = [
+                        spec for spec, _ in (*self._quick_hotkeys, *self._voice_preset_hotkeys) if spec.is_double
+                    ]
                     for q_spec, q_text in self._quick_hotkeys:
                         if double_hit_vk is not None and not q_spec.is_double:
                             continue
@@ -1771,8 +1791,8 @@ class KeyboardHookManager(QObject):
                             paired_double = False
                             if not q_spec.is_double:
                                 tap_vk = _canonical_mod_vk(vk) if is_modifier_vk else vk
-                                for double_spec, _ in self._quick_hotkeys:
-                                    if not double_spec.is_double or double_spec.vk != tap_vk:
+                                for double_spec in all_paired_doubles:
+                                    if double_spec.vk != tap_vk:
                                         continue
                                     if is_modifier_vk:
                                         paired_double = q_spec.vk is None and q_spec.mods == frozenset({mod_name})
@@ -1781,9 +1801,31 @@ class KeyboardHookManager(QObject):
                                     if paired_double:
                                         break
                             if paired_double:
-                                self._defer_quick_single(tap_vk, q_text)
+                                self._defer_quick_single(tap_vk, q_text, kind="quick")
                             else:
                                 self.quick_phrase_triggered.emit(q_text)
+                            return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+
+                    for vp_spec, vp_id in self._voice_preset_hotkeys:
+                        if double_hit_vk is not None and not vp_spec.is_double:
+                            continue
+                        if self._matches_hotkey(vp_spec, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
+                            paired_double = False
+                            if not vp_spec.is_double:
+                                tap_vk = _canonical_mod_vk(vk) if is_modifier_vk else vk
+                                for double_spec in all_paired_doubles:
+                                    if double_spec.vk != tap_vk:
+                                        continue
+                                    if is_modifier_vk:
+                                        paired_double = vp_spec.vk is None and vp_spec.mods == frozenset({mod_name})
+                                    else:
+                                        paired_double = vp_spec.vk == vk and not vp_spec.mods and not mods
+                                    if paired_double:
+                                        break
+                            if paired_double:
+                                self._defer_quick_single(tap_vk, vp_id, kind="preset")
+                            else:
+                                self.voice_preset_triggered.emit(vp_id)
                             return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
 
                 # 5. Обробка клавіш у режимі сліпого набору без втрати фокусу (hook mode)

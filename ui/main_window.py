@@ -170,6 +170,7 @@ from ui.dialogs import (
     ProxySettingsDialog,
     QuickPhraseDialog,
     Qwen3QuantChoiceDialog,
+    SmoothDragReorderListWidget,
     Socks5SettingsDialog,
     SettingsTransferDialog,
     TelegramAuthDialog,
@@ -912,6 +913,64 @@ def _modernize_child_spinboxes(root: QWidget) -> None:
         sp.setMinimumHeight(30)
         sp.setStyleSheet("padding-right: 26px;")
         sp.installEventFilter(flt)
+
+
+class _VoicePresetListWidget(SmoothDragReorderListWidget):
+    """Список пресетів голосу з перетягуванням та плавним автоскролом."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setSpacing(3)
+        self.setStyleSheet(
+            "QListWidget { background-color: #1B1F2D; border: 1px solid #38415E; border-radius: 8px; padding: 4px; }"
+            "QListWidget::item { background-color: #262C3F; border: 1px solid #38415E; border-radius: 8px; margin: 1px 0px; }"
+            "QListWidget::item:selected { border-color: #7C5CFF; background-color: #2D354E; }"
+            "QListWidget::item:hover { border-color: #5B6791; }"
+        )
+
+    def sizeHint(self) -> QSize:
+        return QSize(220, max(54, self.minimumHeight()))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(180, max(54, self.minimumHeight()))
+
+    def fit_rows_to_viewport(self) -> None:
+        vp_w = self.viewport().width()
+        if vp_w <= 20:
+            return
+        sp = max(0, int(self.spacing()))
+        fallback_w = max(20, vp_w - sp * 2)
+        compact_badges = fallback_w < 440
+        for i in range(self.count()):
+            it = self.item(i)
+            if it is None:
+                continue
+            w = self.itemWidget(it)
+            if w is None:
+                continue
+            hk_badge = getattr(w, "_hk_badge", None)
+            if hk_badge is not None:
+                hk_badge.setVisible(not compact_badges)
+            rect = self.visualItemRect(it)
+            target_w = max(20, rect.width() - 2) if rect.width() > 22 else max(20, fallback_w - 2)
+            target_h = max(20, rect.height() - 4) if rect.height() > 24 else (it.sizeHint().height() or 44)
+            w.resize(target_w, target_h)
+            lay = w.layout()
+            if lay is not None:
+                lay.invalidate()
+                lay.activate()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self.fit_rows_to_viewport)
+
+    def updateGeometries(self) -> None:
+        super().updateGeometries()
+        self.fit_rows_to_viewport()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit_rows_to_viewport()
 
 
 class _QuickPhraseButton(QPushButton):
@@ -4524,15 +4583,15 @@ class MainWindow(QMainWindow):
 
         lay.addWidget(split_card)
 
-        # Контейнер індивідуальних карток налаштувань звучання (DSP) для Головного і (якщо обрано) Запасного TTS
-        self.dsp_cards_layout = QVBoxLayout()
-        self.dsp_cards_layout.setSpacing(10)
-        lay.addLayout(self.dsp_cards_layout)
+        # Контейнер картки налаштувань звучання (DSP) виключно для Головного TTS
+        self.primary_dsp_layout = QVBoxLayout()
+        self.primary_dsp_layout.setSpacing(10)
+        lay.addLayout(self.primary_dsp_layout)
 
-        # Згортувана картка «Пресети голосу» (після DSP, у стилі «Звукові команди» та VBAN)
-        vp_card = QFrame()
-        vp_card.setProperty("class", "card")
-        vp_lay = QVBoxLayout(vp_card)
+        # Згортувана картка «Пресети голосу» (завжди одразу під DSP Головного TTS і стосується тільки його)
+        self.vp_card = QFrame()
+        self.vp_card.setProperty("class", "card")
+        vp_lay = QVBoxLayout(self.vp_card)
         vp_lay.setContentsMargins(16, 10, 16, 10)
         vp_lay.setSpacing(0)
 
@@ -4546,7 +4605,7 @@ class MainWindow(QMainWindow):
         self.vp_expand_btn.setArrowType(Qt.ArrowType.RightArrow)
         self.vp_expand_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.vp_expand_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.vp_expand_btn.setText(tr("vp.card.title", "🎚️ Пресети голосу"))
+        self.vp_expand_btn.setText(tr("vp.card.title", "Пресети голосу"))
         self.vp_expand_btn.setStyleSheet(
             "QToolButton { border: 0; background: transparent; color: #F1F5F9; "
             "font-size: 14px; font-weight: 700; padding: 4px; text-align: left; }"
@@ -4562,9 +4621,9 @@ class MainWindow(QMainWindow):
                 tr("vp.help_title", "Пресети голосу"),
                 tr(
                     "vp.help_body",
-                    "<b>Швидке перемикання профілів голосу:</b><br><br>"
+                    "<b>Швидке перемикання профілів Головного TTS:</b><br><br>"
                     "Збережіть комбінацію <b>Головний TTS + голос + DSP</b> (і стиль/конструктор OmniVoice чи Azure) під своєю назвою, "
-                    "щоб перемикатися в один клік через випадаюче меню.",
+                    "щоб перемикатися в один клік або гарячою клавішею. Запасний TTS пресети не зачіпають.",
                 ),
             )
         )
@@ -4576,56 +4635,50 @@ class MainWindow(QMainWindow):
         vp_body_lay.setContentsMargins(0, 8, 0, 0)
         vp_body_lay.setSpacing(8)
 
-        vp_pick_row = QHBoxLayout()
-        vp_pick_row.setSpacing(8)
-        vp_lbl = QLabel(tr("vp.combo.label", "Пресет:"))
-        vp_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
-        vp_pick_row.addWidget(vp_lbl)
+        vp_top_row = WrappingRowLayout(h_spacing=8, v_spacing=6, expand_index=0, expand_min_width=90)
+        vp_list_lbl = QLabel(tr("vp.list.label", "Список пресетів:"))
+        vp_list_lbl.setProperty("class", "cardHeader")
+        vp_list_lbl.setWordWrap(True)
+        vp_list_lbl.setMinimumWidth(0)
+        vp_top_row.addWidget(vp_list_lbl)
 
-        self.vp_combo = VoiceComboBox()
-        self.vp_combo.setMinimumWidth(140)
-        self.vp_combo.setToolTip(tr("vp.combo.tip", "Оберіть збережений пресет голосу для швидкого перемикання"))
-        self.vp_combo.currentIndexChanged.connect(self._on_voice_preset_selected)
-        vp_pick_row.addWidget(self.vp_combo, 1)
-
-        self.vp_save_new_btn = QPushButton(tr("vp.btn.save_new", "➕ Зберегти поточний"))
+        self.vp_save_new_btn = QPushButton(tr("vp.btn.save_new", "+ Зберегти поточний"))
         self.vp_save_new_btn.setProperty("class", "primaryBtn")
         self.vp_save_new_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.vp_save_new_btn.setToolTip(tr("vp.btn.save_new_tip", "Зберегти поточний голос, DSP та параметри рушія як новий пресет"))
         _fit_compact_action_btn(self.vp_save_new_btn)
         self.vp_save_new_btn.clicked.connect(self._on_save_new_voice_preset)
-        vp_pick_row.addWidget(self.vp_save_new_btn)
-        vp_body_lay.addLayout(vp_pick_row)
+        vp_top_row.addWidget(self.vp_save_new_btn)
+        vp_body_lay.addLayout(vp_top_row)
 
-        vp_actions_row = WrappingRowLayout(h_spacing=8, v_spacing=6)
-        self.vp_update_btn = QPushButton(tr("vp.btn.update", "🔄 Оновити вибраний"))
-        self.vp_update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.vp_update_btn.setToolTip(tr("vp.btn.update_tip", "Перезаписати налаштування вибраного пресету поточними параметрами"))
-        _fit_compact_action_btn(self.vp_update_btn)
-        self.vp_update_btn.clicked.connect(self._on_update_voice_preset)
-        vp_actions_row.addWidget(self.vp_update_btn)
+        self.vp_empty_lbl = QLabel(
+            tr("vp.list.empty", "Поки немає збережених пресетів. Натисніть «+ Зберегти поточний», щоб додати профіль Головного TTS.")
+        )
+        self.vp_empty_lbl.setWordWrap(True)
+        self.vp_empty_lbl.setStyleSheet("color: #94A3B8; font-size: 12px; padding: 6px 2px;")
+        vp_body_lay.addWidget(self.vp_empty_lbl)
 
-        self.vp_rename_btn = QPushButton(tr("vp.btn.rename", "✏️ Перейменувати"))
-        self.vp_rename_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        _fit_compact_action_btn(self.vp_rename_btn)
-        self.vp_rename_btn.clicked.connect(self._on_rename_voice_preset)
-        vp_actions_row.addWidget(self.vp_rename_btn)
-
-        self.vp_delete_btn = QPushButton(tr("vp.btn.delete", "🗑️ Видалити"))
-        self.vp_delete_btn.setProperty("class", "dangerBtn")
-        self.vp_delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        _fit_compact_action_btn(self.vp_delete_btn)
-        self.vp_delete_btn.clicked.connect(self._on_delete_voice_preset)
-        vp_actions_row.addWidget(self.vp_delete_btn)
-        vp_body_lay.addLayout(vp_actions_row)
+        self.vp_list = _VoicePresetListWidget()
+        self.vp_list.itemClicked.connect(self._on_voice_preset_item_clicked)
+        self.vp_list.order_changed.connect(self._on_reorder_voice_presets)
+        vp_body_lay.addWidget(self.vp_list)
 
         self.vp_body.setVisible(False)
         vp_lay.addWidget(self.vp_body)
-        self.vp_expand_btn.toggled.connect(
-            lambda checked: toggle_collapsible_widget(self.vp_expand_btn, self.vp_body, checked)
-        )
-        lay.addWidget(vp_card)
+
+        def _on_vp_expand_toggled(checked: bool) -> None:
+            toggle_collapsible_widget(self.vp_expand_btn, self.vp_body, checked)
+            if checked and self.vp_list.isVisible():
+                QTimer.singleShot(0, self.vp_list.fit_rows_to_viewport)
+
+        self.vp_expand_btn.toggled.connect(_on_vp_expand_toggled)
+        lay.addWidget(self.vp_card)
         self._rebuild_voice_presets_ui()
+
+        # Контейнер картки налаштувань звучання (DSP) для Запасного TTS (завжди нижче пресетів Головного TTS)
+        self.fallback_dsp_layout = QVBoxLayout()
+        self.fallback_dsp_layout.setSpacing(10)
+        lay.addLayout(self.fallback_dsp_layout)
 
         lay.addStretch(1)
 
@@ -7126,7 +7179,7 @@ class MainWindow(QMainWindow):
         return val or None
 
     def _rebuild_voice_presets_ui(self) -> None:
-        if not hasattr(self, "vp_combo"):
+        if not hasattr(self, "vp_list"):
             return
         from core.voice_presets import list_voice_presets
 
@@ -7134,50 +7187,164 @@ class MainWindow(QMainWindow):
         active_pid = str(config.get("active_voice_preset_id", "") or "").strip()
         avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in tts_manager.get_available_active_engines()}
 
-        self.vp_combo.blockSignals(True)
-        self.vp_combo.clear()
-        if not presets:
-            self.vp_combo.addItem(tr("vp.combo.empty", "— Немає збережених пресетів —"), "")
-            self.vp_combo.setEnabled(False)
-        else:
-            self.vp_combo.addItem(tr("vp.combo.placeholder", "— Обрати пресет —"), "")
-            for p in presets:
-                pid = str(p.get("id", ""))
-                pname = str(p.get("name", ""))
-                eng = str(p.get("engine", ""))
-                eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
-                disp = f"{pname} ({eng_title})" if eng_title else pname
-                self.vp_combo.addItem(disp, pid)
-            self.vp_combo.setEnabled(True)
-            idx = self.vp_combo.findData(active_pid) if active_pid else 0
-            self.vp_combo.setCurrentIndex(idx if idx >= 0 else 0)
-        self.vp_combo.blockSignals(False)
+        self.vp_list.clear()
+        has_presets = bool(presets)
+        if hasattr(self, "vp_empty_lbl"):
+            self.vp_empty_lbl.setVisible(not has_presets)
+        self.vp_list.setVisible(has_presets)
 
-        selected_pid = str(self.vp_combo.currentData() or "").strip()
-        has_sel = bool(selected_pid)
-        for btn in (getattr(self, "vp_update_btn", None), getattr(self, "vp_rename_btn", None), getattr(self, "vp_delete_btn", None)):
-            if btn is not None:
-                btn.setEnabled(has_sel)
+        for p in presets:
+            pid = str(p.get("id", ""))
+            pname = str(p.get("name", ""))
+            eng = str(p.get("engine", ""))
+            hk_str = str(p.get("hotkey", "") or "").strip()
+            is_active = bool(active_pid and pid == active_pid)
+            eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
+
+            li = QListWidgetItem()
+            li.setData(Qt.ItemDataRole.UserRole, pid)
+            li.setSizeHint(QSize(0, 44))
+
+            row_w = QWidget()
+            row_w.setMinimumWidth(0)
+            row_w.setStyleSheet("background: transparent;")
+            r_lay = QHBoxLayout(row_w)
+            r_lay.setContentsMargins(8, 4, 8, 4)
+            r_lay.setSpacing(5)
+
+            grip = QLabel("⋮⋮")
+            grip.setCursor(Qt.CursorShape.OpenHandCursor)
+            grip.setToolTip(tr("rc.row.drag_tip", "Перетягніть мишкою, щоб змінити порядок"))
+            grip.setStyleSheet("color: #64748B; font-size: 13px; font-weight: 700; padding: 0 2px;")
+            r_lay.addWidget(grip)
+
+            dot_lbl = QLabel("●" if is_active else "○")
+            dot_lbl.setFixedWidth(16)
+            dot_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            dot_lbl.setStyleSheet(
+                "color: #4ADE80; font-size: 12px; background: transparent;"
+                if is_active
+                else "color: #64748B; font-size: 12px; background: transparent;"
+            )
+            r_lay.addWidget(dot_lbl)
+
+            text_lbl = QLabel()
+            text_lbl.setMinimumWidth(0)
+            text_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            text_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+            safe_name = _html.escape(pname)
+            safe_eng = _html.escape(eng_title)
+            name_col = "#FFFFFF" if is_active else "#E2E8F0"
+            if safe_eng:
+                text_lbl.setText(
+                    f"<span style='color:{name_col}; font-weight:700;'>{safe_name}</span> "
+                    f"<span style='color:#94A3B8; font-size:12px;'>— {safe_eng}</span>"
+                )
+            else:
+                text_lbl.setText(f"<span style='color:{name_col}; font-weight:700;'>{safe_name}</span>")
+            tip_txt = f"{pname} — {eng_title}" if eng_title else pname
+            if hk_str:
+                tip_txt += f"  [{hk_str}]"
+            text_lbl.setToolTip(tip_txt)
+            r_lay.addWidget(text_lbl, 1)
+
+            hk_lbl: Optional[QLabel] = None
+            if hk_str:
+                hk_lbl = QLabel(f"⌨ {hk_str}")
+                hk_lbl.setToolTip(tr("vp.row.hotkey_bound_tip", "Бінд: {hk} (швидке перемикання пресету)", hk=hk_str))
+                hk_lbl.setStyleSheet(
+                    "font-size: 11px; font-weight: 600; color: #93C5FD; background: rgba(59,130,246,0.14); "
+                    "border: 1px solid rgba(96,165,250,0.34); border-radius: 6px; padding: 2px 7px;"
+                )
+                r_lay.addWidget(hk_lbl)
+            setattr(row_w, "_hk_badge", hk_lbl)
+
+            hk_btn = QPushButton("⌨")
+            hk_btn.setFixedSize(26, 26)
+            hk_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            hk_btn.setToolTip(
+                tr("vp.row.hotkey_change_tip", "Змінити бінд ({hk})", hk=hk_str)
+                if hk_str
+                else tr("vp.row.hotkey_add_tip", "Призначити гарячу клавішу для швидкого перемикання")
+            )
+            hk_btn.setStyleSheet(
+                "QPushButton { padding: 0px; font-size: 12px; color: #93C5FD; background: #22304A; border: 1px solid #3B82F6; border-radius: 6px; }"
+                "QPushButton:hover { background: #2B3D5E; border-color: #60A5FA; }"
+                if hk_str
+                else "QPushButton { padding: 0px; font-size: 12px; border-radius: 6px; }"
+            )
+            hk_btn.clicked.connect(lambda checked=False, _id=pid: self._on_bind_voice_preset_hotkey(_id))
+            r_lay.addWidget(hk_btn)
+
+            overwrite_btn = QPushButton("↻")
+            overwrite_btn.setFixedSize(26, 26)
+            overwrite_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            overwrite_btn.setToolTip(tr("vp.btn.update_tip", "Перезаписати налаштування цього пресету поточними параметрами Головного TTS"))
+            overwrite_btn.setStyleSheet(
+                "QPushButton { padding: 0px; font-size: 14px; font-weight: 700; color: #E2E8F0; border-radius: 6px; }"
+                "QPushButton:hover { color: #FFFFFF; }"
+            )
+            overwrite_btn.clicked.connect(lambda checked=False, _id=pid: self._on_update_voice_preset(_id))
+            r_lay.addWidget(overwrite_btn)
+
+            rename_btn = QPushButton()
+            rename_btn.setFixedSize(26, 26)
+            rename_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            rename_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "edit.svg")))
+            rename_btn.setIconSize(QSize(14, 14))
+            rename_btn.setToolTip(tr("vp.btn.rename", "Перейменувати"))
+            rename_btn.setStyleSheet("padding: 0px; qproperty-iconSize: 14px 14px;")
+            rename_btn.clicked.connect(lambda checked=False, _id=pid: self._on_rename_voice_preset(_id))
+            r_lay.addWidget(rename_btn)
+
+            del_btn = QPushButton()
+            del_btn.setFixedSize(26, 26)
+            del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            del_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "delete.svg")))
+            del_btn.setIconSize(QSize(15, 15))
+            del_btn.setToolTip(tr("vp.btn.delete", "Видалити"))
+            del_btn.setStyleSheet("QPushButton { padding: 0px; text-align: center; }")
+            del_btn.clicked.connect(lambda checked=False, _id=pid: self._on_delete_voice_preset(_id))
+            r_lay.addWidget(del_btn)
+
+            self.vp_list.addItem(li)
+            self.vp_list.setItemWidget(li, row_w)
+            if is_active:
+                self.vp_list.setCurrentItem(li)
+
+        if has_presets:
+            vis_rows = max(1, min(5, self.vp_list.count()))
+            self.vp_list.setFixedHeight(vis_rows * 50 + 12)
+            self.vp_list.fit_rows_to_viewport()
 
         if hasattr(self, "vp_status_badge"):
-            if active_pid:
-                active_p = next((p for p in presets if str(p.get("id", "")) == active_pid), None)
-                if active_p:
-                    self.vp_status_badge.setText(str(active_p.get("name", "")))
-                    return
-            if presets:
+            active_p = next((p for p in presets if str(p.get("id", "")) == active_pid), None) if active_pid else None
+            if active_p:
+                self.vp_status_badge.setText(str(active_p.get("name", "")))
+                self.vp_status_badge.setStyleSheet("font-size: 12px; color: #4ADE80;")
+            elif presets:
                 self.vp_status_badge.setText(tr("vp.badge.count", "Збережено: {count}", count=len(presets)))
+                self.vp_status_badge.setStyleSheet("font-size: 12px; color: #AAB4C8;")
             else:
                 self.vp_status_badge.setText(tr("vp.badge.none", "Порожньо"))
+                self.vp_status_badge.setStyleSheet("font-size: 12px; color: #AAB4C8;")
 
-    def _on_voice_preset_selected(self) -> None:
-        if not hasattr(self, "vp_combo"):
+        if hasattr(self, "vp_expand_btn") and self.vp_expand_btn.isChecked():
+            sync_collapsible_parent_layout(self.vp_body)
+
+    def _on_voice_preset_item_clicked(self, item: QListWidgetItem) -> None:
+        if item is None:
             return
-        pid = str(self.vp_combo.currentData() or "").strip()
-        if not pid:
-            config.set("active_voice_preset_id", "")
-            self._rebuild_voice_presets_ui()
-            return
+        pid = str(item.data(Qt.ItemDataRole.UserRole) or "").strip()
+        if pid:
+            self._apply_voice_preset_by_id(pid, from_hotkey=False)
+
+    def _on_voice_preset_hotkey_triggered(self, pid: str) -> None:
+        clean_pid = str(pid or "").strip()
+        if clean_pid:
+            self._apply_voice_preset_by_id(clean_pid, from_hotkey=True)
+
+    def _apply_voice_preset_by_id(self, pid: str, *, from_hotkey: bool = False) -> None:
         from core.voice_presets import apply_voice_preset
 
         available = tts_manager.get_available_active_engines()
@@ -7185,15 +7352,15 @@ class MainWindow(QMainWindow):
         if not ok:
             pname = str((preset or {}).get("name") or "")
             if reason == "engine_unavailable":
-                QMessageBox.warning(
-                    self,
-                    tr("vp.card.title", "🎚️ Пресети голосу"),
-                    tr(
-                        "vp.err.engine_unavailable",
-                        "Рушій для пресету «{name}» зараз недоступний (не встановлений або не підтримує обрану мову).",
-                        name=pname,
-                    ),
+                err_txt = tr(
+                    "vp.err.engine_unavailable",
+                    "Рушій для пресету «{name}» зараз недоступний (не встановлений або не підтримує обрану мову).",
+                    name=pname,
                 )
+                if from_hotkey:
+                    self._on_status_changed(err_txt)
+                else:
+                    QMessageBox.warning(self, tr("vp.card.title", "Пресети голосу"), err_txt)
             config.set("active_voice_preset_id", "")
             self._rebuild_voice_presets_ui()
             return
@@ -7206,6 +7373,10 @@ class MainWindow(QMainWindow):
         self._refresh_status_banners()
         self._rebuild_voice_presets_ui()
         tts_manager.schedule_smart_warmup(0.25, "voice_preset_changed")
+        if from_hotkey and preset:
+            self._on_status_changed(
+                tr("vp.status.switched", "Пресет голосу: {name}", name=str(preset.get("name", "")))
+            )
 
     def _on_save_new_voice_preset(self) -> None:
         from core.voice_presets import list_voice_presets, save_new_voice_preset
@@ -7213,7 +7384,7 @@ class MainWindow(QMainWindow):
         if not str(config.get("active_engine", "") or "").strip():
             QMessageBox.warning(
                 self,
-                tr("vp.card.title", "🎚️ Пресети голосу"),
+                tr("vp.card.title", "Пресети голосу"),
                 tr("vp.err.no_active", "Спочатку оберіть активний Головний TTS та голос."),
             )
             return
@@ -7226,24 +7397,59 @@ class MainWindow(QMainWindow):
         if not name:
             return
         save_new_voice_preset(name)
+        self.keyboard_hook.update_from_config(config.data)
         self._rebuild_voice_presets_ui()
 
-    def _on_update_voice_preset(self) -> None:
-        pid = str(self.vp_combo.currentData() or "").strip() if hasattr(self, "vp_combo") else ""
-        if not pid:
+    def _on_update_voice_preset(self, pid: str = "") -> None:
+        clean_pid = str(pid or "").strip()
+        if not clean_pid:
             return
-        from core.voice_presets import update_voice_preset_from_current
+        from core.voice_presets import list_voice_presets, update_voice_preset_from_current
 
-        update_voice_preset_from_current(pid)
+        cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == clean_pid), None)
+        pname = str((cur_p or {}).get("name", ""))
+        if (
+            QMessageBox.question(
+                self,
+                tr("common.confirm", "Підтвердження"),
+                tr("vp.confirm_overwrite", "Перезаписати пресет «{name}» поточними налаштуваннями Головного TTS?", name=pname),
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        update_voice_preset_from_current(clean_pid)
+        self.keyboard_hook.update_from_config(config.data)
         self._rebuild_voice_presets_ui()
 
-    def _on_rename_voice_preset(self) -> None:
-        pid = str(self.vp_combo.currentData() or "").strip() if hasattr(self, "vp_combo") else ""
-        if not pid:
+    def _on_bind_voice_preset_hotkey(self, pid: str) -> None:
+        clean_pid = str(pid or "").strip()
+        if not clean_pid:
+            return
+        from core.voice_presets import list_voice_presets, set_voice_preset_hotkey
+
+        cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == clean_pid), None)
+        if not cur_p:
+            return
+        cur_hk = str(cur_p.get("hotkey", "") or "")
+        pname = str(cur_p.get("name", ""))
+        dlg = HotkeyCaptureDialog(
+            self.keyboard_hook,
+            cur_hk,
+            tr("vp.hotkey.dlg_title", "Бінд для пресету «{name}»", name=pname),
+            self,
+        )
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
+            set_voice_preset_hotkey(clean_pid, dlg.recorded_hotkey.strip())
+            self.keyboard_hook.update_from_config(config.data)
+            self._rebuild_voice_presets_ui()
+
+    def _on_rename_voice_preset(self, pid: str = "") -> None:
+        clean_pid = str(pid or "").strip()
+        if not clean_pid:
             return
         from core.voice_presets import list_voice_presets, rename_voice_preset
 
-        cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == pid), None)
+        cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == clean_pid), None)
         cur_name = str((cur_p or {}).get("name", ""))
         new_name = self._ask_preset_name(
             tr("vp.rename.title", "Перейменувати пресет"),
@@ -7252,16 +7458,16 @@ class MainWindow(QMainWindow):
         )
         if not new_name:
             return
-        rename_voice_preset(pid, new_name)
+        rename_voice_preset(clean_pid, new_name)
         self._rebuild_voice_presets_ui()
 
-    def _on_delete_voice_preset(self) -> None:
-        pid = str(self.vp_combo.currentData() or "").strip() if hasattr(self, "vp_combo") else ""
-        if not pid:
+    def _on_delete_voice_preset(self, pid: str = "") -> None:
+        clean_pid = str(pid or "").strip()
+        if not clean_pid:
             return
         from core.voice_presets import delete_voice_preset, list_voice_presets
 
-        cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == pid), None)
+        cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == clean_pid), None)
         pname = str((cur_p or {}).get("name", ""))
         if (
             QMessageBox.question(
@@ -7272,19 +7478,28 @@ class MainWindow(QMainWindow):
             != QMessageBox.StandardButton.Yes
         ):
             return
-        delete_voice_preset(pid)
+        delete_voice_preset(clean_pid)
+        self.keyboard_hook.update_from_config(config.data)
+        self._rebuild_voice_presets_ui()
+
+    def _on_reorder_voice_presets(self, ordered_ids: List[str]) -> None:
+        from core.voice_presets import reorder_voice_presets
+
+        reorder_voice_presets(ordered_ids)
+        self.keyboard_hook.update_from_config(config.data)
         self._rebuild_voice_presets_ui()
 
     def _rebuild_dsp_settings_cards(self) -> None:
-        if not hasattr(self, "dsp_cards_layout"):
+        if not hasattr(self, "primary_dsp_layout") or not hasattr(self, "fallback_dsp_layout"):
             return
         self._primary_dsp_speed_slider = None
         self._primary_dsp_speed_label = None
         self._ffmpeg_ui_bars = [b for b in self._ffmpeg_ui_bars if b.get("scope") != "dsp"]
-        while self.dsp_cards_layout.count():
-            item = self.dsp_cards_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        for target_lay in (self.primary_dsp_layout, self.fallback_dsp_layout):
+            while target_lay.count():
+                item = target_lay.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
 
         available = tts_manager.get_available_active_engines()
         title_map = {a["id"]: a["title"] for a in available}
@@ -7300,7 +7515,7 @@ class MainWindow(QMainWindow):
                 if prim_voice.endswith("::custom")
                 else tr("ui_f_017", "🎛️ Налаштування звучання (DSP) — Головний TTS: {title}", title=title_map[prim_eng])
             )
-            self.dsp_cards_layout.addWidget(
+            self.primary_dsp_layout.addWidget(
                 self._create_engine_dsp_card(
                     prim_eng,
                     prim_title,
@@ -7315,7 +7530,7 @@ class MainWindow(QMainWindow):
                 if fb_voice.endswith("::custom")
                 else tr("ui_f_018", "🛡️ Налаштування звучання (DSP) — Запасний TTS: {title}", title=title_map[fb_eng])
             )
-            self.dsp_cards_layout.addWidget(
+            self.fallback_dsp_layout.addWidget(
                 self._create_engine_dsp_card(
                     fb_settings_key,
                     fb_title,
@@ -11838,6 +12053,7 @@ class MainWindow(QMainWindow):
         self.keyboard_hook.slash_selection_changed.connect(self.overlay.set_tag_hint_selected_index)
         self.keyboard_hook.reaction_hotkey_triggered.connect(self._on_reaction_hotkey_triggered)
         self.keyboard_hook.quick_phrase_triggered.connect(self._trigger_quick_phrase_hotkey)
+        self.keyboard_hook.voice_preset_triggered.connect(self._on_voice_preset_hotkey_triggered)
 
         self.overlay.position_changed.connect(self._on_overlay_dragged)
         self.overlay.move_mode_changed.connect(self._on_overlay_move_mode_changed)

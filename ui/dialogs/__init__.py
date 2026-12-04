@@ -160,6 +160,7 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    SmoothDragReorderListWidget,
 )
 from .voice_samples import (
     VoiceSamplesDialog,
@@ -264,6 +265,7 @@ __all__ = [
     "_render_qr_pixmap",
     "confirm_external_url",
     "confirm_and_open_external_url",
+    "SmoothDragReorderListWidget",
     "TelegramAuthDialog",
     "AddSileroVoiceDialog",
     "ObsAnimationSettingsDialog",

@@ -35,6 +35,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QConicalGradient,
+    QCursor,
     QDesktopServices,
     QFont,
     QFontMetrics,
@@ -47,6 +48,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QAbstractSpinBox,
     QApplication,
     QBoxLayout,
@@ -63,6 +65,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QListWidget,
     QMessageBox,
     QProgressBar,
     QPushButton,
@@ -284,6 +287,8 @@ def confirm_external_url(
     clean_url = str(url or "").strip()
     if not clean_url:
         return False
+    if bool(config.get("skip_external_url_confirm", False)):
+        return True
     shown_url = str(display_url or clean_url).strip()
     if len(shown_url) > 120 and "?" in shown_url:
         shown_url = shown_url.split("?", 1)[0]
@@ -291,12 +296,107 @@ def confirm_external_url(
     msg.setWindowTitle(tr("common.open_url_title", "Перехід на сайт"))
     msg.setIcon(QMessageBox.Icon.Question)
     msg.setText(tr("common.open_url_confirm", "Ви хочете перейти на сайт?\n\n{url}", url=shown_url))
-    msg.setStyleSheet(DIALOG_STYLESHEET)
+    check_svg = get_check_svg_qss_url()
+    msg.setStyleSheet(
+        DIALOG_STYLESHEET
+        + f'QCheckBox::indicator:checked {{ image: url("{check_svg}"); }}'
+    )
+    remember_chk = QCheckBox(tr("common.open_url_remember", "Запам'ятати мій вибір"))
+    remember_chk.setCursor(Qt.CursorShape.PointingHandCursor)
+    msg.setCheckBox(remember_chk)
     open_btn = msg.addButton(tr("common.open_url_yes", "Перейти"), QMessageBox.ButtonRole.AcceptRole)
     msg.addButton(tr("common.cancel", "Скасувати"), QMessageBox.ButtonRole.RejectRole)
     msg.setDefaultButton(open_btn)
     msg.exec()
-    return msg.clickedButton() is open_btn
+    accepted = msg.clickedButton() is open_btn
+    if accepted and remember_chk.isChecked():
+        config.set("skip_external_url_confirm", True)
+    return accepted
+
+
+class SmoothDragReorderListWidget(QListWidget):
+    """
+    Список із перетягуванням елементів і плавним автопрокручуванням як у браузері/Windows:
+    працює біля верхнього/нижнього краю та навіть при відведенні курсора вище чи нижче списку,
+    із помірною контрольованою швидкістю, щоб легко зупинитися в потрібному місці.
+    """
+
+    order_changed = Signal(list)
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(0)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setAutoScroll(False)
+        self.verticalScrollBar().setSingleStep(20)
+        self._drag_scroll_timer = QTimer(self)
+        self._drag_scroll_timer.setInterval(25)
+        self._drag_scroll_timer.timeout.connect(self._on_drag_scroll_tick)
+
+    @staticmethod
+    def _compute_drag_scroll_delta(local_y: int, vp_height: int, edge_zone: int = 36) -> int:
+        if vp_height <= 0:
+            return 0
+        zone = min(edge_zone, max(12, vp_height // 4))
+        if local_y < zone:
+            if local_y >= 0:
+                ratio = (zone - local_y) / float(zone)
+                return -max(1, int(round(1.0 + ratio * 3.0)))
+            over = min(1.0, (-local_y) / 90.0)
+            return -int(round(4.0 + over * 2.0))
+        if local_y > vp_height - zone:
+            if local_y <= vp_height:
+                ratio = (local_y - (vp_height - zone)) / float(zone)
+                return max(1, int(round(1.0 + ratio * 3.0)))
+            over = min(1.0, (local_y - vp_height) / 90.0)
+            return int(round(4.0 + over * 2.0))
+        return 0
+
+    def _on_drag_scroll_tick(self) -> None:
+        if not (QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
+            self._drag_scroll_timer.stop()
+            return
+        vp = self.viewport()
+        if vp is None:
+            return
+        local_pos = vp.mapFromGlobal(QCursor.pos())
+        if local_pos.x() < -180 or local_pos.x() > vp.width() + 180:
+            return
+        delta = self._compute_drag_scroll_delta(local_pos.y(), vp.height())
+        if delta == 0:
+            return
+        sb = self.verticalScrollBar()
+        new_val = max(sb.minimum(), min(sb.maximum(), sb.value() + delta))
+        if new_val != sb.value():
+            sb.setValue(new_val)
+            vp.update()
+
+    def startDrag(self, supportedActions) -> None:
+        self._drag_scroll_timer.start()
+        try:
+            super().startDrag(supportedActions)
+        finally:
+            self._drag_scroll_timer.stop()
+
+    def dropEvent(self, event) -> None:
+        self._drag_scroll_timer.stop()
+        super().dropEvent(event)
+        ordered_ids: List[str] = []
+        for i in range(self.count()):
+            it = self.item(i)
+            if it is not None:
+                cid = str(it.data(Qt.ItemDataRole.UserRole) or "")
+                if cid:
+                    ordered_ids.append(cid)
+        if ordered_ids:
+            self.order_changed.emit(ordered_ids)
 
 
 def confirm_and_open_external_url(

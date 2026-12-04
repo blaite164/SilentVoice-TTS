@@ -196,6 +196,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "language_confirmed": False,
     "first_run_lang_checked": False,
     "first_run_help_shown": False,
+    "skip_external_url_confirm": False,
     "voice_gender_filter": "both",
     "main_window_width": 0,
     "main_window_height": 0,
