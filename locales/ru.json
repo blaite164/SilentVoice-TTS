@@ -775,6 +775,7 @@
   "tts.err.gen_audio_failed": "Не удалось сгенерировать звук.",
   "tts.err.no_active_tts": "Не выбран активный TTS. Установите голос или добавьте онлайн-голос.",
   "tts.err.sample_not_found": "Образец не найден: {name}",
+  "tts.err.sample_play_failed": "Не удалось воспроизвести {name}: {err}",
   "tts.err.quick_audio_missing": "Аудиофайл быстрой фразы не найден: {name}",
   "tts.err.select_active_voice": "Выберите активный голос в разделе «Голос и речь».",
   "tts.err.model_not_installed": "Модель {name} не установлена. Нажмите «Установить» в списке локальных TTS.",

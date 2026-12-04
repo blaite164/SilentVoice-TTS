@@ -775,6 +775,7 @@
   "tts.err.gen_audio_failed": "Failed to generate audio.",
   "tts.err.no_active_tts": "No active TTS selected. Install a voice or add an online voice.",
   "tts.err.sample_not_found": "Sample not found: {name}",
+  "tts.err.sample_play_failed": "Failed to play {name}: {err}",
   "tts.err.quick_audio_missing": "Quick phrase audio file not found: {name}",
   "tts.err.select_active_voice": "Select an active voice in «Voice & Speech».",
   "tts.err.model_not_installed": "{name} model is not installed. Click «Install» in the local TTS list.",

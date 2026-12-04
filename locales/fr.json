@@ -775,6 +775,7 @@
   "tts.err.gen_audio_failed": "Échec de la génération audio.",
   "tts.err.no_active_tts": "Aucun TTS actif sélectionné. Installez une voix ou ajoutez une voix en ligne.",
   "tts.err.sample_not_found": "Exemple introuvable : {name}",
+  "tts.err.sample_play_failed": "Impossible de lire {name} : {err}",
   "tts.err.quick_audio_missing": "Fichier audio de phrase rapide introuvable : {name}",
   "tts.err.select_active_voice": "Sélectionnez une voix active dans « Voix et Parole ».",
   "tts.err.model_not_installed": "Le modèle {name} n'est pas installé. Cliquez sur « Installer » dans la liste des TTS locaux.",

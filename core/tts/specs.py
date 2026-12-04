@@ -1497,7 +1497,15 @@ def remove_custom_clone_sample(engine_id: str, sample_path: str) -> None:
             except OSError:
                 cur_norm = cur_ref.lower()
             if cur_norm == target_norm:
-                (tm_ns() or sys.modules[__name__]).config.set(ref_key, "")
+                ns_cfg = (tm_ns() or sys.modules[__name__]).config
+                if ref_eng == "omnivoice":
+                    ns_cfg.update({
+                        "omnivoice_ref_path": "",
+                        "omnivoice_ref_text": "",
+                        "omnivoice_ref_text_path": "",
+                    })
+                else:
+                    ns_cfg.set(ref_key, "")
 
 
 def get_samples_for_engine(
@@ -1605,7 +1613,7 @@ def get_samples_for_engine(
         if sample_lang and target_lang not in ("", "all", "multi") and sample_lang != target_lang:
             continue
         if use_clone_catalog:
-            clone_dedup_key = (sample_lang, wav_path.name.lower())
+            clone_dedup_key = (sample_lang, wav_path.name.lower(), norm in custom_paths_norm)
             if clone_dedup_key in seen_clone_keys:
                 continue
             seen_clone_keys.add(clone_dedup_key)

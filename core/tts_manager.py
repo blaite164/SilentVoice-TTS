@@ -1915,15 +1915,30 @@ class TTSEngineManager(
         def _run():
             if gen != audio_router.current_generation:
                 return
-            self.status_changed.emit(tr("tts.status.previewing", "Прослуховування: {name}...", name=sample_path.name))
-            audio_router.play_wav_file(
-                sample_path,
-                monitor_only=monitor_only,
-                generation=gen,
-                trim_leading_silence=True,
-            )
-            if gen == audio_router.current_generation:
-                self.status_changed.emit(tr("ui_113", "Система готова"))
+            try:
+                self.status_changed.emit(tr("tts.status.previewing", "Прослуховування: {name}...", name=sample_path.name))
+            except RuntimeError:
+                return
+            try:
+                audio_router.play_wav_file(
+                    sample_path,
+                    monitor_only=monitor_only,
+                    generation=gen,
+                    trim_leading_silence=True,
+                )
+            except Exception as exc:
+                try:
+                    self.error_occurred.emit(
+                        tr("tts.err.sample_play_failed", "Не вдалося відтворити {name}: {err}", name=sample_path.name, err=str(exc))
+                    )
+                except RuntimeError:
+                    pass
+            finally:
+                if gen == audio_router.current_generation:
+                    try:
+                        self.status_changed.emit(tr("ui_113", "Система готова"))
+                    except RuntimeError:
+                        pass
 
         threading.Thread(target=_run, daemon=True).start()
 

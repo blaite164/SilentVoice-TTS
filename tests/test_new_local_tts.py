@@ -1102,6 +1102,54 @@ class NewLocalTtsModelsTests(unittest.TestCase):
                 male = get_samples_for_engine("omnivoice", lang="uk", gender="male")
                 self.assertEqual([s["name"] for s in male], ["Zeta Custom", "Ivan M"])
 
+            # Custom sample with same filename as bundled voice must not be shadowed
+            alt_dir = Path(tmp) / "user_samples" / "clone_voices" / "uk"
+            alt_dir.mkdir(parents=True)
+            same_name_custom = alt_dir / "anna_f.ogg"
+            same_name_custom.write_bytes(b"custom_anna")
+            custom_map_dup = {"clone_voices": [{"path": str(same_name_custom), "lang": "uk"}]}
+
+            def _fake_get_dup(k, d=None):
+                if k == "app_language":
+                    return "uk"
+                if k == "voice_gender_filter":
+                    return "both"
+                if k == "custom_clone_samples":
+                    return custom_map_dup
+                return d
+
+            with (
+                patch("core.tts_manager.SAMPLES_DIR", samples_root),
+                patch("core.tts_manager.config.get", side_effect=_fake_get_dup),
+            ):
+                both_dup = get_samples_for_engine("omnivoice", lang="uk", gender="both")
+                self.assertEqual(both_dup[0]["is_custom"], "1")
+                self.assertEqual(Path(both_dup[0]["path"]).resolve(), same_name_custom.resolve())
+                self.assertEqual(sum(1 for s in both_dup if s["file_name"] == "anna_f.ogg"), 2)
+
+            # Removing active custom sample also clears omnivoice_ref_text and omnivoice_ref_text_path
+            from core.tts.specs import remove_custom_clone_sample
+
+            state = {
+                "custom_clone_samples": {"clone_voices": [{"path": str(custom_file), "lang": "uk"}]},
+                "omnivoice_ref_path": str(custom_file),
+                "omnivoice_ref_text": "cached ref transcript",
+                "omnivoice_ref_text_path": str(custom_file),
+                "qwen3_tts_ref_path": str(custom_file),
+            }
+
+            with (
+                patch("core.tts_manager.SAMPLES_DIR", samples_root),
+                patch("core.tts_manager.config.get", side_effect=lambda k, d=None: state.get(k, d)),
+                patch("core.tts_manager.config.set", side_effect=lambda k, v: state.__setitem__(k, v)),
+                patch("core.tts_manager.config.update", side_effect=lambda d: state.update(d)),
+            ):
+                remove_custom_clone_sample("qwen3_tts", str(custom_file))
+                self.assertEqual(state["omnivoice_ref_path"], "")
+                self.assertEqual(state["omnivoice_ref_text"], "")
+                self.assertEqual(state["omnivoice_ref_text_path"], "")
+                self.assertEqual(state["qwen3_tts_ref_path"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

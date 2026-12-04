@@ -775,6 +775,7 @@
   "tts.err.gen_audio_failed": "Audio konnte nicht generiert werden.",
   "tts.err.no_active_tts": "Kein aktives TTS ausgewählt. Installieren Sie eine Stimme oder fügen Sie eine Online-Stimme hinzu.",
   "tts.err.sample_not_found": "Probe nicht gefunden: {name}",
+  "tts.err.sample_play_failed": "Wiedergabe von {name} fehlgeschlagen: {err}",
   "tts.err.quick_audio_missing": "Audiodatei der Schnellphrase nicht gefunden: {name}",
   "tts.err.select_active_voice": "Wählen Sie eine aktive Stimme unter «Stimme & Sprache».",
   "tts.err.model_not_installed": "Modell {name} ist nicht installiert. Klicken Sie in der lokalen TTS-Liste auf «Installieren».",

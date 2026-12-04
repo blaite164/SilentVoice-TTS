@@ -154,6 +154,7 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    confirm_and_open_external_url,
     _dlg_ns,
 )
 
@@ -289,7 +290,8 @@ class TelegramAuthDialog(QDialog):
                 "(можна вставити скопійований блок цілком — поля заповняться самі).",
             )
         )
-        hint_lbl.setOpenExternalLinks(True)
+        hint_lbl.setOpenExternalLinks(False)
+        hint_lbl.linkActivated.connect(lambda u: confirm_and_open_external_url(self, u))
         hint_lbl.setWordWrap(True)
         hint_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px; border: none; background: transparent;")
         api_lay.addWidget(hint_lbl)

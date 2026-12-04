@@ -722,10 +722,16 @@ class AzureSettingsDialog(QDialog):
                 gen = audio_router.begin_exclusive_playback()
                 audio_router.play_samples(samples, sr, monitor_only=True, generation=gen)
                 if not self._closed:
-                    self._test_finished.emit("")
+                    try:
+                        self._test_finished.emit("")
+                    except RuntimeError:
+                        pass
             except Exception as exc:
                 if not self._closed:
-                    self._test_finished.emit(str(exc))
+                    try:
+                        self._test_finished.emit(str(exc))
+                    except RuntimeError:
+                        pass
 
         threading.Thread(target=_job, daemon=True).start()
 

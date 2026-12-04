@@ -2379,7 +2379,11 @@ class MainWindow(QMainWindow):
         self._refresh_clone_card_ui(engine_id)
 
     def _on_clone_sample_deleted(self, engine_id: str) -> None:
-        self._refresh_clone_card_ui(engine_id)
+        refreshed: set[str] = set()
+        for eid in (engine_id, "omnivoice", "qwen3_tts", "zonos3_mini"):
+            if eid and eid not in refreshed and eid in self._engine_cards_ui:
+                refreshed.add(eid)
+                self._refresh_clone_card_ui(eid)
 
     def _clear_clone_ref_file(self, engine_id: str) -> None:
         config.set(f"{engine_id}_ref_path", "")
@@ -3984,9 +3988,9 @@ class MainWindow(QMainWindow):
         def _worker() -> None:
             try:
                 voices = tts_manager.fetch_fish_audio_voices(api_key)
-                self.fish_voices_fetched.emit(item_id, voices, "", btn)
+                self._safe_emit(self.fish_voices_fetched, item_id, voices, "", btn)
             except Exception as exc:
-                self.fish_voices_fetched.emit(item_id, [], str(exc), btn)
+                self._safe_emit(self.fish_voices_fetched, item_id, [], str(exc), btn)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -4046,9 +4050,9 @@ class MainWindow(QMainWindow):
         def _worker() -> None:
             try:
                 voices = tts_manager.fetch_google_cloud_voices(api_key)
-                self.google_voices_fetched.emit(item_id, voices, "", btn)
+                self._safe_emit(self.google_voices_fetched, item_id, voices, "", btn)
             except Exception as exc:
-                self.google_voices_fetched.emit(item_id, [], str(exc), btn)
+                self._safe_emit(self.google_voices_fetched, item_id, [], str(exc), btn)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -4248,9 +4252,9 @@ class MainWindow(QMainWindow):
                     catalog = tts_manager.fetch_provider_catalog(prov, api_key, base_url=base_url)
                 else:
                     catalog = tts_manager.fetch_provider_catalog(prov, api_key)
-                self.provider_catalog_fetched.emit(item_id, catalog, "", btn, silent)
+                self._safe_emit(self.provider_catalog_fetched, item_id, catalog, "", btn, silent)
             except Exception as exc:
-                self.provider_catalog_fetched.emit(item_id, {}, str(exc), btn, silent)
+                self._safe_emit(self.provider_catalog_fetched, item_id, {}, str(exc), btn, silent)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -5764,12 +5768,12 @@ class MainWindow(QMainWindow):
                             raw_url = str(item.get("base_url", "")).strip()
                             port = urlparse(raw_url).port if raw_url else None
                             _, models = start_llama_cpp_server(str(item["model_path"]), port=port)
-                        self.ai_models_fetched.emit(str(item.get("id", "")), models, "", None, True)
+                        self._safe_emit(self.ai_models_fetched, str(item.get("id", "")), models, "", None, True)
                     except Exception as exc:
                         print(f"[LocalLLM] Could not restart saved local model: {exc}", file=sys.stderr, flush=True)
-                        self.ai_models_fetched.emit(str(item.get("id", "")), [], str(exc), None, True)
+                        self._safe_emit(self.ai_models_fetched, str(item.get("id", "")), [], str(exc), None, True)
             finally:
-                self.local_llm_restore_finished.emit()
+                self._safe_emit(self.local_llm_restore_finished)
 
         threading.Thread(target=_worker, daemon=True, name="RestoreLocalLLMServers").start()
 
@@ -5813,7 +5817,7 @@ class MainWindow(QMainWindow):
                             ready = True
                             break
                         threading.Event().wait(0.5)
-            self.ollama_server_ready.emit(ready)
+            self._safe_emit(self.ollama_server_ready, ready)
 
         threading.Thread(target=_start_or_detect, daemon=True).start()
 
@@ -6328,11 +6332,11 @@ class MainWindow(QMainWindow):
                                     out.write(chunk)
                                     done += len(chunk)
                                     if total:
-                                        self.ollama_installer_progress.emit(min(99, int(done * 100 / total)))
+                                        self._safe_emit(self.ollama_installer_progress, min(99, int(done * 100 / total)))
                     if total and os.path.getsize(part_path) < total:
                         raise IOError(tr("ui_ollama_download_incomplete", "Завантаження перервалося до отримання всього файлу"))
                     os.replace(part_path, installer_path)
-                    self.ollama_installer_finished.emit(installer_path, "")
+                    self._safe_emit(self.ollama_installer_finished, installer_path, "")
                     return
                 except InterruptedError:
                     raise
@@ -6340,13 +6344,13 @@ class MainWindow(QMainWindow):
                     # Keep the partial file and retry with HTTP Range after the connection returns.
                     partial_size = os.path.getsize(part_path) if os.path.exists(part_path) else 0
                     if known_total > 0:
-                        self.ollama_installer_progress.emit(min(99, int(partial_size * 100 / known_total)))
+                        self._safe_emit(self.ollama_installer_progress, min(99, int(partial_size * 100 / known_total)))
                     for _ in range(10):
                         if self._ollama_download_cancel.wait(1.0):
                             raise InterruptedError(tr("ui_ollama_download_cancelled", "Завантаження скасовано"))
             raise InterruptedError(tr("ui_ollama_download_cancelled", "Завантаження скасовано"))
         except Exception as exc:
-            self.ollama_installer_finished.emit("", str(exc))
+            self._safe_emit(self.ollama_installer_finished, "", str(exc))
 
     def _on_ollama_installer_progress(self, percent: int) -> None:
         ui = self._ollama_download_widgets.get(getattr(self, "_ollama_install_item_id", ""), {})
@@ -6459,7 +6463,8 @@ class MainWindow(QMainWindow):
             executable = self._ollama_executable()
             safe_cli_model = re.fullmatch(r"[A-Za-z0-9._:/+-]+", model) is not None
             if executable and safe_cli_model and parsed_url.hostname in ("localhost", "127.0.0.1", "::1"):
-                self.ollama_pull_progress.emit(
+                self._safe_emit(
+                    self.ollama_pull_progress,
                     item_id,
                     model,
                     tr(
@@ -6496,14 +6501,15 @@ class MainWindow(QMainWindow):
                         if isinstance(entry, dict)
                     }
                     if normalize_ollama_model_name(model) in installed_names:
-                        self.ollama_pull_finished.emit(item_id, model, "")
+                        self._safe_emit(self.ollama_pull_finished, item_id, model, "")
                         return
                     cli_error = tr(
                         "ui_ollama_pull_incomplete",
                         "Сервер завершив передачу без підтвердження успішного встановлення моделі.",
                     )
                 # Резервний перехід на вбудований HTTP-потік /api/pull: показує прогрес і точну помилку
-                self.ollama_pull_progress.emit(
+                self._safe_emit(
+                    self.ollama_pull_progress,
                     item_id,
                     model,
                     tr("ui_ollama_pull_working", "обробка"),
@@ -6531,7 +6537,7 @@ class MainWindow(QMainWindow):
                     status = str(event.get("status", ""))
                     completed = int(event.get("completed", 0) or 0)
                     total = int(event.get("total", 0) or 0)
-                    self.ollama_pull_progress.emit(item_id, model, status, completed, total)
+                    self._safe_emit(self.ollama_pull_progress, item_id, model, status, completed, total)
                     if status.casefold() == "success":
                         saw_success = True
             if not saw_success:
@@ -6541,7 +6547,7 @@ class MainWindow(QMainWindow):
                 )
         except Exception as exc:
             error = str(exc) or locals().get("cli_error", "")
-        self.ollama_pull_finished.emit(item_id, model, error)
+        self._safe_emit(self.ollama_pull_finished, item_id, model, error)
 
     def _on_ollama_pull_progress(
         self, item_id: str, model: str, status: str, completed: int, total: int
@@ -6797,9 +6803,9 @@ class MainWindow(QMainWindow):
         def _worker() -> None:
             try:
                 models = fetch_ai_provider_models(prov, api_key, base_url)
-                self.ai_models_fetched.emit(item_id, models, "", btn, silent)
+                self._safe_emit(self.ai_models_fetched, item_id, models, "", btn, silent)
             except Exception as exc:
-                self.ai_models_fetched.emit(item_id, [], str(exc), btn, silent)
+                self._safe_emit(self.ai_models_fetched, item_id, [], str(exc), btn, silent)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -8674,10 +8680,10 @@ class MainWindow(QMainWindow):
                         test_message=tr("twitch.test_chat_msg", "SilentVoice: тест чату Twitch!"),
                     )
                     msg = tr("twitch.test_ok", "Тестове повідомлення надіслано в #{channel}.", channel=clean_chan)
-                    self.twitch_test_finished.emit(ok, msg)
+                    self._safe_emit(self.twitch_test_finished, ok, msg)
                 except Exception as exc:
                     msg = tr("twitch.test_fail", "Помилка: {error}", error=str(exc))
-                    self.twitch_test_finished.emit(False, msg)
+                    self._safe_emit(self.twitch_test_finished, False, msg)
 
             threading.Thread(target=_worker, daemon=True).start()
 
@@ -8999,6 +9005,14 @@ class MainWindow(QMainWindow):
                 pass
         setattr(self, attr_name, slot)
         signal.connect(slot)
+
+    @staticmethod
+    def _safe_emit(signal: Any, *args: Any) -> None:
+        """Безпечно викликає signal.emit() із фонових потоків (ігнорує видалений QObject при закритті вікна)."""
+        try:
+            signal.emit(*args)
+        except RuntimeError:
+            pass
 
     def _apply_native_win_icon(self) -> None:
         """Явно встановлює нативні Win32 ICON_SMALL/ICON_BIG із assets/icon.ico для панелі задач Windows."""
@@ -10168,7 +10182,7 @@ class MainWindow(QMainWindow):
                     message = tr("audio.vban.stopped", "Тест зупинено.")
                 except Exception as exc:
                     message = tr("audio.vban.failed", "Не вдалося надіслати: {error}", error=str(exc))
-                self.vban_test_finished.emit(message)
+                self._safe_emit(self.vban_test_finished, message)
             threading.Thread(target=_worker, daemon=True).start()
         self.vban_test_btn.clicked.connect(_send_vban_test)
 
@@ -10210,7 +10224,7 @@ class MainWindow(QMainWindow):
                 except Exception as exc:
                     msg = tr("audio.vban.failed", "Не вдалося надіслати: {error}", error=str(exc))
                     col = "#F87171"
-                self.vban_ping_finished.emit(msg, col)
+                self._safe_emit(self.vban_ping_finished, msg, col)
             threading.Thread(target=_worker, daemon=True).start()
         self.vban_ping_btn.clicked.connect(_ping_vban)
         lay.addWidget(vban_card)
@@ -10642,7 +10656,7 @@ class MainWindow(QMainWindow):
             try:
                 rel, is_newer = check_for_updates(timeout=8.0)
                 if is_newer and rel is not None:
-                    self.startup_update_found.emit(rel)
+                    self._safe_emit(self.startup_update_found, rel)
             except Exception:
                 pass
 
@@ -11358,12 +11372,12 @@ class MainWindow(QMainWindow):
         def _cb(pct: int, msg: str):
             _ = msg
             if not getattr(self, "_quit_in_progress", False):
-                self.vbcable_progress.emit(int(pct))
+                self._safe_emit(self.vbcable_progress, int(pct))
 
         def _work():
             ok, msg = download_and_install_vbcable(_cb)
             if not getattr(self, "_quit_in_progress", False):
-                self.vbcable_finished.emit(bool(ok), str(msg))
+                self._safe_emit(self.vbcable_finished, bool(ok), str(msg))
 
         threading.Thread(target=_work, daemon=True).start()
 
@@ -11496,7 +11510,7 @@ class MainWindow(QMainWindow):
 
     def _socks5_probe_worker(self) -> None:
         ok, msg = ensure_socks5_proxy_ready()
-        self.socks5_status_changed.emit(ok, msg)
+        self._safe_emit(self.socks5_status_changed, ok, msg)
 
     def _on_socks5_probe_done(self, ok: bool, msg: str) -> None:
         if bool(getattr(self, "_silero_socks5_settings_pending", False)):

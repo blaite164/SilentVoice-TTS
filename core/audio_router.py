@@ -2647,7 +2647,24 @@ class DualAudioRouter:
             return 0.0
         if generation is not None and generation != self._generation:
             return 0.0
-        data, sr = sf.read(str(p), dtype="float32")
+        try:
+            data, sr = sf.read(str(p), dtype="float32")
+        except Exception:
+            import io
+            import subprocess
+            from core.tts.specs import _find_ffmpeg_exe
+
+            ffmpeg_exe = _find_ffmpeg_exe()
+            if not ffmpeg_exe:
+                raise
+            res = subprocess.run(
+                [ffmpeg_exe, "-y", "-hide_banner", "-loglevel", "error", "-i", str(p), "-f", "wav", "pipe:1"],
+                capture_output=True,
+                timeout=20,
+            )
+            if res.returncode != 0 or not res.stdout:
+                raise RuntimeError(res.stderr.decode("utf-8", errors="replace").strip()[:200] or f"Cannot decode {p.name}")
+            data, sr = sf.read(io.BytesIO(res.stdout), dtype="float32")
         arr = np.asarray(data, dtype=np.float32)
         if arr.ndim == 2 and arr.shape[1] > 2:
             arr = np.mean(arr, axis=1).astype(np.float32)
