@@ -154,6 +154,8 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    confirm_external_url,
+    confirm_and_open_external_url,
     _dlg_ns,
 )
 
@@ -472,7 +474,7 @@ class AppUpdateDialog(QDialog):
     def _open_release_page(self) -> None:
         url = str(getattr(self._release, "html_url", "") or "").strip()
         if url:
-            _dlg_ns().QDesktopServices.openUrl(QUrl(url))
+            confirm_and_open_external_url(self, url)
 
     def _start_download_and_install(self) -> None:
         if self._release is None or self._downloading or self._launching:
@@ -906,8 +908,8 @@ class DonateDialog(QDialog):
         lay.addLayout(btn_row)
 
     def _open_url(self, url: str) -> None:
-        _dlg_ns().QDesktopServices.openUrl(QUrl(url))
-        self.accept()
+        if confirm_and_open_external_url(self, url):
+            self.accept()
 
 
 
@@ -1082,14 +1084,15 @@ class CrashReportDialog(QDialog):
         zp = self._ensure_zip()
         if zp is None:
             return
-        self._reveal_in_explorer(zp)
         url = build_github_issue_url(
             repo_url=self._repo_url,
             report_info=self._report_info,
             app_version=self._app_version,
             zip_name=zp.name,
         )
-        _dlg_ns().QDesktopServices.openUrl(QUrl(url))
+        if not confirm_and_open_external_url(self, url):
+            return
+        self._reveal_in_explorer(zp)
         self._status_lbl.setStyleSheet("color: #4ADE80; font-size: 12.5px; font-weight: 600;")
         self._status_lbl.setText(
             tr(

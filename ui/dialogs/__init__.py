@@ -158,6 +158,8 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    confirm_external_url,
+    confirm_and_open_external_url,
 )
 from .voice_samples import (
     VoiceSamplesDialog,
@@ -260,6 +262,8 @@ __all__ = [
     "run_in_background",
     "_create_secret_input_row",
     "_render_qr_pixmap",
+    "confirm_external_url",
+    "confirm_and_open_external_url",
     "TelegramAuthDialog",
     "AddSileroVoiceDialog",
     "ObsAnimationSettingsDialog",

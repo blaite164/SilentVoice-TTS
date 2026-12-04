@@ -154,6 +154,8 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    confirm_external_url,
+    confirm_and_open_external_url,
     _dlg_ns,
 )
 from .language_and_errors import LanguageConfirmDialog
@@ -578,13 +580,13 @@ class ApiGuideDialog(QDialog):
             if btn_label and url:
                 btn = QPushButton(f"🌐 {btn_label}")
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                btn.clicked.connect(lambda: _dlg_ns().QDesktopServices.openUrl(QUrl(url)))
+                btn.clicked.connect(lambda _c=False, u=url: confirm_and_open_external_url(self, u))
                 row.addWidget(btn)
             if extra_btn:
                 extra_label, extra_url = extra_btn
                 extra_link_btn = QPushButton(f"📚 {extra_label}")
                 extra_link_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                extra_link_btn.clicked.connect(lambda: _dlg_ns().QDesktopServices.openUrl(QUrl(extra_url)))
+                extra_link_btn.clicked.connect(lambda _c=False, u=extra_url: confirm_and_open_external_url(self, u))
                 row.addWidget(extra_link_btn)
             row.addStretch(1)
             lay.addLayout(row)

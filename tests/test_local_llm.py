@@ -535,6 +535,7 @@ class LocalLlmGpuTests(unittest.TestCase):
                 patch("ui.dialogs.is_lmstudio_installed", return_value=True),
                 patch("ui.dialogs.list_lmstudio_models", return_value=[]),
                 patch("ui.dialogs.find_local_gguf_model", side_effect=_fake_find),
+                patch("ui.dialogs.confirm_external_url", return_value=True) as mock_confirm_url,
                 patch("ui.dialogs.QDesktopServices.openUrl", return_value=False) as mock_open_url,
                 patch("ui.dialogs.webbrowser.open") as mock_wb_open,
             ):
@@ -544,6 +545,7 @@ class LocalLlmGpuTests(unittest.TestCase):
                     self.assertEqual(dlg.browse_models_button.size().width(), 34)
                     self.assertEqual(dlg.browse_models_button.size().height(), 34)
                     dlg.browse_models_button.click()
+                    self.assertEqual(mock_confirm_url.call_args.args[1], "https://lmstudio.ai/models")
                     self.assertEqual(mock_open_url.call_args.args[0].toString(), "https://lmstudio.ai/models")
                     mock_wb_open.assert_called_with("https://lmstudio.ai/models")
 

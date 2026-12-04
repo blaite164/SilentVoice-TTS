@@ -415,6 +415,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                 patch.object(specs_mod, "SAMPLES_DIR", samples_root),
                 patch.object(tm_mod, "SAMPLES_DIR", samples_root),
                 patch.object(tts_manager, "stop_current") as mock_stop,
+                patch("ui.dialogs.confirm_external_url", return_value=True) as mock_confirm_url,
                 patch("ui.dialogs.QDesktopServices.openUrl") as mock_open_url,
             ):
                 dlg_uk = OnlineVoiceSamplesDialog(initial_provider="elevenlabs", lang="uk")
@@ -425,7 +426,15 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(dlg_uk.current_provider(), "elevenlabs")
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
                     self.assertIsNotNone(dlg_uk._more_voices_btn)
+                    # Cancelling confirmation dialog does not open external browser
+                    mock_confirm_url.return_value = False
                     dlg_uk._more_voices_btn.click()
+                    self.assertEqual(mock_confirm_url.call_args[0][1], "https://elevenlabs.io/text-to-speech")
+                    mock_open_url.assert_not_called()
+
+                    mock_confirm_url.return_value = True
+                    dlg_uk._more_voices_btn.click()
+                    self.assertEqual(mock_confirm_url.call_args[0][1], "https://elevenlabs.io/text-to-speech")
                     self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/text-to-speech")
 
                     # Gemini TTS has no external link button
@@ -524,6 +533,20 @@ class NewOnlineTtsTests(unittest.TestCase):
                     dlg_en.close()
                     dlg_en.deleteLater()
                     QApplication.processEvents()
+
+        # Verify bundled Silero Bot Russian voice samples (F: kind, kseniya, sage; M: arthas, potter)
+        silero_samples = get_online_samples_for_provider("silero_bot", lang="ru", gender="both")
+        silero_pairs = {(s["name"], s["gender"]) for s in silero_samples}
+        self.assertEqual(
+            silero_pairs,
+            {
+                ("Kind", "female"),
+                ("Kseniya", "female"),
+                ("Sage", "female"),
+                ("Arthas", "male"),
+                ("Potter", "male"),
+            },
+        )
 
 
 if __name__ == "__main__":

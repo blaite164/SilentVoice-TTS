@@ -157,6 +157,8 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    confirm_external_url,
+    confirm_and_open_external_url,
     _dlg_ns,
 )
 
@@ -1594,13 +1596,16 @@ class OnlineVoiceSamplesDialog(QDialog):
             return "https://fish.audio/discovery/"
         return self._MORE_VOICES_URLS.get(prov, "")
 
-    @staticmethod
-    def _open_more_voices_url(provider: str, url: str) -> None:
-        desk = _dlg_ns().QDesktopServices
+    def _open_more_voices_url(self, provider: str, url: str) -> bool:
         if str(provider or "").strip().lower() == "silero_bot":
-            if desk.openUrl(QUrl("tg://resolve?domain=silero_voice_bot&startapp")):
-                return
-        desk.openUrl(QUrl(url))
+            def _open_silero() -> None:
+                desk = _dlg_ns().QDesktopServices
+                if desk.openUrl(QUrl("tg://resolve?domain=silero_voice_bot&startapp")):
+                    return
+                desk.openUrl(QUrl(url))
+
+            return confirm_and_open_external_url(self, url, custom_opener=_open_silero)
+        return confirm_and_open_external_url(self, url)
 
     def _add_more_voices_button(self, provider: str) -> None:
         url = self._get_more_voices_url(provider)

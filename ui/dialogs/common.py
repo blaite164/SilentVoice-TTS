@@ -274,6 +274,55 @@ def get_check_svg_qss_url() -> str:
     return (BUNDLE_DIR / "assets" / "check.svg").as_posix()
 
 
+def confirm_external_url(
+    parent: Optional[QWidget],
+    url: str,
+    *,
+    display_url: str = "",
+) -> bool:
+    """Показує запит підтвердження з адресою сайту перед переходом за зовнішнім посиланням."""
+    clean_url = str(url or "").strip()
+    if not clean_url:
+        return False
+    shown_url = str(display_url or clean_url).strip()
+    if len(shown_url) > 120 and "?" in shown_url:
+        shown_url = shown_url.split("?", 1)[0]
+    msg = QMessageBox(parent)
+    msg.setWindowTitle(tr("common.open_url_title", "Перехід на сайт"))
+    msg.setIcon(QMessageBox.Icon.Question)
+    msg.setText(tr("common.open_url_confirm", "Ви хочете перейти на сайт?\n\n{url}", url=shown_url))
+    msg.setStyleSheet(DIALOG_STYLESHEET)
+    open_btn = msg.addButton(tr("common.open_url_yes", "Перейти"), QMessageBox.ButtonRole.AcceptRole)
+    msg.addButton(tr("common.cancel", "Скасувати"), QMessageBox.ButtonRole.RejectRole)
+    msg.setDefaultButton(open_btn)
+    msg.exec()
+    return msg.clickedButton() is open_btn
+
+
+def confirm_and_open_external_url(
+    parent: Optional[QWidget],
+    url: str,
+    *,
+    display_url: str = "",
+    fallback_webbrowser: bool = False,
+    custom_opener: Optional[Callable[[], None]] = None,
+) -> bool:
+    """Запитує підтвердження переходу на зовнішній сайт і відкриває посилання лише після згоди."""
+    clean_url = str(url or "").strip()
+    if not clean_url:
+        return False
+    if not _dlg_ns().confirm_external_url(parent, clean_url, display_url=display_url):
+        return False
+    if custom_opener is not None:
+        custom_opener()
+        return True
+    desk = _dlg_ns().QDesktopServices
+    opened = bool(desk.openUrl(QUrl(clean_url)))
+    if not opened and fallback_webbrowser:
+        _dlg_ns().webbrowser.open(clean_url)
+    return True
+
+
 
 def center_dialog_on_screen(dlg: QDialog, *, adjust_size: bool = False) -> None:
     """Центрує діалогове вікно по центру активного екрана та гарантує, що воно не виходить за його межі."""

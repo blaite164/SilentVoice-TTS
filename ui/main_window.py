@@ -177,6 +177,7 @@ from ui.dialogs import (
     WrappingCheckBox,
     WrappingRowLayout,
     clamp_combo_popup_to_screen,
+    confirm_and_open_external_url,
     run_in_background,
     sync_collapsible_parent_layout,
     toggle_collapsible_widget,
@@ -8547,7 +8548,7 @@ class MainWindow(QMainWindow):
         tw_body_lay.addWidget(tw_help)
         self.twitch_get_token_btn = QPushButton(tr("twitch.get_token", "🔑 Отримати токен (twitchtokengenerator.com)"))
         self.twitch_get_token_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl("https://twitchtokengenerator.com/"))
+            lambda: confirm_and_open_external_url(self, "https://twitchtokengenerator.com/")
         )
         tw_body_lay.addWidget(self.twitch_get_token_btn, 0, Qt.AlignmentFlag.AlignLeft)
 

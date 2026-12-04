@@ -154,6 +154,8 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    confirm_external_url,
+    confirm_and_open_external_url,
     _dlg_ns,
 )
 from .ai_and_guides import AICorrectorTestDialog
@@ -568,8 +570,7 @@ class LocalModelsDialog(QDialog):
             if backend == "lmstudio"
             else "https://huggingface.co/models?library=gguf&pipeline_tag=text-generation"
         )
-        if not _dlg_ns().QDesktopServices.openUrl(QUrl(url)):
-            _dlg_ns().webbrowser.open(url)
+        confirm_and_open_external_url(self, url, fallback_webbrowser=True)
 
     def _download_recommended_model(self) -> None:
         backend = str(self.backend_combo.currentData() or "")
@@ -640,7 +641,7 @@ class LocalModelsDialog(QDialog):
         self._discover_lmstudio_models()
 
     def _open_backend_download(self) -> None:
-        _dlg_ns().QDesktopServices.openUrl(QUrl("https://lmstudio.ai/download"))
+        confirm_and_open_external_url(self, "https://lmstudio.ai/download")
 
     def _choose_gguf_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
