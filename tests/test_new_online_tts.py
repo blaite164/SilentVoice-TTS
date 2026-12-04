@@ -548,6 +548,55 @@ class NewOnlineTtsTests(unittest.TestCase):
             },
         )
 
+    def test_frozen_bundle_sample_fallback_and_fish_audio_lang_switch(self) -> None:
+        import core.tts.specs as specs_mod
+        import core.tts_manager as tm_mod
+
+        # 1. Frozen .exe: SAMPLES_DIR may point to %APPDATA%\SilentVoice\samples (empty),
+        # while bundled samples live under BUNDLE_DIR / "data" / "samples".
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            user_samples = root / "appdata" / "samples"
+            user_samples.mkdir(parents=True)
+            bundle_root = root / "internal"
+            bundled_silero = bundle_root / "data" / "samples" / "online" / "silero_bot" / "ru"
+            bundled_silero.mkdir(parents=True)
+            (bundled_silero / "Arthas M.ogg").write_bytes(_make_ogg_bytes())
+
+            with (
+                patch.object(sys, "frozen", True, create=True),
+                patch.object(specs_mod, "SAMPLES_DIR", user_samples),
+                patch.object(tm_mod, "SAMPLES_DIR", user_samples),
+                patch.object(specs_mod, "DATA_DIR", root / "appdata"),
+                patch.object(tm_mod, "DATA_DIR", root / "appdata"),
+                patch.object(specs_mod, "BUNDLE_DIR", bundle_root),
+                patch.object(tm_mod, "BUNDLE_DIR", bundle_root),
+            ):
+                found = get_online_samples_for_provider("silero_bot", lang="ru", gender="both")
+                self.assertEqual([(s["name"], s["gender"]) for s in found], [("Arthas", "male")])
+
+        # 2. Switching app_language after fetching Fish Audio voices on EN keeps user ★ voices
+        # and still exposes curated RU voices before any background re-fetch finishes.
+        config._data["online_items"] = [
+            {
+                "id": "fa1",
+                "provider": "fish_audio",
+                "api_key": "sk-fish-test",
+                "voices_lang": "en",
+                "custom_voices": [
+                    {"id": "my_custom_star", "name": "★ My Clone", "gender": "male", "lang": "multi"},
+                    {"id": "933563129e564b19a115bedd57b7406a", "name": "E-girl", "gender": "female", "lang": "en"},
+                ],
+            }
+        ]
+        config._data["app_language"] = "ru"
+        ru_entry = next((e for e in tts_manager.get_available_active_engines() if e["id"] == "online:fa1"), None)
+        self.assertIsNotNone(ru_entry)
+        ru_ids = [v["id"] for v in ru_entry["voices"]]
+        self.assertEqual(ru_ids[0], "my_custom_star")
+        self.assertIn("b871e425b6c0442baa5cf73f6c336bbe", ru_ids)  # curated ru Артём
+        self.assertEqual(len(ru_ids), 21)  # 1 custom ★ + 20 curated ru voices
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1347,6 +1347,31 @@ def _sample_scan_keys(engine_id: str) -> Tuple[str, ...]:
     return (engine_id,)
 
 
+def _get_sample_roots() -> List[Path]:
+    """Повертає впорядкований список тек зразків (користувацька тека + вбудовані у бандлі для frozen .exe)."""
+    ns = tm_ns() or sys.modules[__name__]
+    roots: List[Path] = []
+
+    def _add(p: Optional[Path]) -> None:
+        if p is not None and p not in roots:
+            roots.append(p)
+
+    _add(getattr(ns, "SAMPLES_DIR", SAMPLES_DIR))
+    if getattr(sys, "frozen", False):
+        _add(getattr(ns, "DATA_DIR", DATA_DIR) / "samples")
+        _add(getattr(ns, "BUNDLE_DIR", BUNDLE_DIR) / "data" / "samples")
+    _add(getattr(ns, "BASE_DIR", BASE_DIR) / "samples")
+    return roots
+
+
+def _get_writable_samples_dir() -> Path:
+    """Повертає придатну для запису теку користувацьких зразків (%APPDATA% для .exe або data/samples)."""
+    ns = tm_ns() or sys.modules[__name__]
+    if getattr(sys, "frozen", False):
+        return getattr(ns, "DATA_DIR", DATA_DIR) / "samples"
+    return getattr(ns, "SAMPLES_DIR", SAMPLES_DIR)
+
+
 def _is_path_under_dir(path_obj: Path, base_dir: Path) -> bool:
     try:
         return path_obj.is_relative_to(base_dir)
@@ -1376,7 +1401,8 @@ def register_custom_clone_sample(engine_id: str, src_path: str, lang: Optional[s
     ]
 
     in_engine_samples = any(
-        _is_path_under_dir(src_resolved, ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR / key).resolve())
+        _is_path_under_dir(src_resolved, (root / key).resolve())
+        for root in _get_sample_roots()
         for key in scan_keys
     )
 
@@ -1388,7 +1414,7 @@ def register_custom_clone_sample(engine_id: str, src_path: str, lang: Optional[s
     target_lang = _normalize_sample_lang(lang)
     saved_path = str(src_resolved)
     try:
-        dest_dir = (tm_ns() or sys.modules[__name__]).SAMPLES_DIR / storage_key / target_lang
+        dest_dir = _get_writable_samples_dir() / storage_key / target_lang
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / src_p.name
         if dest.exists():
@@ -1451,8 +1477,9 @@ def remove_custom_clone_sample(engine_id: str, sample_path: str) -> None:
 
     try:
         p_obj = Path(clean).resolve()
+        writable_root = _get_writable_samples_dir()
         is_managed = any(
-            _is_path_under_dir(p_obj, ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR / key).resolve())
+            _is_path_under_dir(p_obj, (writable_root / key).resolve())
             for key in scan_keys
         )
         if is_managed and p_obj.is_file():
@@ -1521,28 +1548,25 @@ def get_samples_for_engine(
     candidates: List[Tuple[Path, str]] = []
     exts = ("*.wav", "*.ogg", "*.flac", "*.mp3")
     scan_keys: Tuple[str, ...] = (engine_id,) if own_only else _sample_scan_keys(engine_id)
+    sample_roots = _get_sample_roots()
     for key in scan_keys:
-        sub_dir = (tm_ns() or sys.modules[__name__]).SAMPLES_DIR / key
-        if sub_dir.exists():
-            # 1. Явні підпапки за мовами (наприклад: data/samples/clone_voices/uk/*.wav)
-            for child_dir in sorted((p for p in sub_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
-                dir_lang = known_prefixes.get(child_dir.name.strip().lower(), "")
+        for base_root in sample_roots:
+            sub_dir = base_root / key
+            if sub_dir.exists():
+                # 1. Явні підпапки за мовами (наприклад: data/samples/clone_voices/uk/*.wav)
+                for child_dir in sorted((p for p in sub_dir.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+                    dir_lang = known_prefixes.get(child_dir.name.strip().lower(), "")
+                    for ext in exts:
+                        for p in sorted(child_dir.rglob(ext)):
+                            candidates.append((p, dir_lang))
+                # 2. Файли безпосередньо в data/samples/<key>/
                 for ext in exts:
-                    for p in sorted(child_dir.rglob(ext)):
-                        candidates.append((p, dir_lang))
-            # 2. Файли безпосередньо в data/samples/<key>/
-            for ext in exts:
-                for p in sorted(sub_dir.glob(ext)):
-                    candidates.append((p, ""))
-        if (tm_ns() or sys.modules[__name__]).SAMPLES_DIR.exists():
-            for ext in exts:
-                for p in sorted((tm_ns() or sys.modules[__name__]).SAMPLES_DIR.glob(f"{key}_{ext[1:]}")):
-                    candidates.append((p, ""))
-        alt_dir = (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"
-        if alt_dir.exists():
-            for ext in exts:
-                for p in sorted(alt_dir.glob(f"{key}_{ext[1:]}")):
-                    candidates.append((p, ""))
+                    for p in sorted(sub_dir.glob(ext)):
+                        candidates.append((p, ""))
+            if base_root.exists():
+                for ext in exts:
+                    for p in sorted(base_root.glob(f"{key}_{ext[1:]}")):
+                        candidates.append((p, ""))
 
     custom_paths_norm = set()
     custom_map = (tm_ns() or sys.modules[__name__]).config.get("custom_clone_samples", {}) or {}
@@ -1650,7 +1674,8 @@ def get_clone_demo_samples(
 
     exts = ("*.wav", "*.ogg", "*.flac", "*.mp3")
     candidates: List[Tuple[Path, str]] = []
-    for base_root in ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR, (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"):
+    sample_roots = _get_sample_roots()
+    for base_root in sample_roots:
         sub_dir = base_root / CLONE_DEMO_SAMPLES_SUBDIR / engine_id
         if not sub_dir.exists():
             continue
@@ -1666,7 +1691,7 @@ def get_clone_demo_samples(
     # Build lookup map of reference clips in clone_voices/<lang>/<stem>.* for automatic pairing
     ref_lookup: Dict[Tuple[str, str], Path] = {}
     ref_lookup_any: Dict[str, Path] = {}
-    for base_root in ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR, (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"):
+    for base_root in sample_roots:
         cv_dir = base_root / SHARED_CLONE_SAMPLES_SUBDIR
         if not cv_dir.exists():
             continue
@@ -1789,7 +1814,7 @@ def get_online_samples_for_provider(
 
     exts = ("*.wav", "*.ogg", "*.flac", "*.mp3")
     candidates: List[Tuple[Path, str]] = []
-    for base_root in ((tm_ns() or sys.modules[__name__]).SAMPLES_DIR, (tm_ns() or sys.modules[__name__]).BASE_DIR / "samples"):
+    for base_root in _get_sample_roots():
         sub_dir = base_root / ONLINE_SAMPLES_SUBDIR / prov
         if not sub_dir.exists():
             continue

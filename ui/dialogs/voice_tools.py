@@ -404,6 +404,7 @@ class AzureSettingsDialog(QDialog):
         super().__init__(parent)
         self._item_id = str(item_id or "").strip()
         self._test_running = False
+        self._test_played = False
         self._closed = False
         self._test_finished.connect(self._on_test_done)
 
@@ -699,6 +700,7 @@ class AzureSettingsDialog(QDialog):
         phrase = phrases.get(cur_lang, phrases["en"])
 
         self._test_running = True
+        self._test_played = True
         self.test_btn.setEnabled(False)
         self.test_status_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
         self.test_status_lbl.setText(tr("omnivoice.test_running", "⏳ Синтез..."))
@@ -740,6 +742,13 @@ class AzureSettingsDialog(QDialog):
 
     def done(self, result: int) -> None:
         self._closed = True
+        if self._test_played:
+            try:
+                from core.audio_router import audio_router
+
+                audio_router.begin_exclusive_playback()
+            except Exception:
+                pass
         super().done(result)
 
     def _save_and_accept(self) -> None:

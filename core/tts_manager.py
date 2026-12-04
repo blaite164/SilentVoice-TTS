@@ -1178,13 +1178,26 @@ class TTSEngineManager(
                     }] + raw_voices
 
             lang_voices = self._filter_voices_by_lang(raw_voices, cur_lang)
-            if provider == "fish_audio" and not lang_voices:
-                lang_voices = [{
-                    "id": "default",
-                    "name": tr("tts.fish_default_voice", "Стандартний голос (M)"),
-                    "gender": "male",
-                    "lang": "multi",
-                }]
+            if provider == "fish_audio":
+                curated_for_lang = [
+                    dict(v)
+                    for v in prov_spec.get("voices", [])
+                    if str(v.get("lang", "")).strip().lower() == cur_lang
+                ]
+                if curated_for_lang:
+                    seen_vids = {str(v.get("id", "")).strip() for v in lang_voices}
+                    for cv in curated_for_lang:
+                        cv_id = str(cv.get("id", "")).strip()
+                        if cv_id and cv_id not in seen_vids:
+                            seen_vids.add(cv_id)
+                            lang_voices.append(cv)
+                if not lang_voices:
+                    lang_voices = [{
+                        "id": "default",
+                        "name": tr("tts.fish_default_voice", "Стандартний голос (M)"),
+                        "gender": "male",
+                        "lang": "multi",
+                    }]
             if provider == "edge" and not lang_voices:
                 lang_voices = self._get_dynamic_edge_voices(cur_lang)
             if not lang_voices:
@@ -1883,6 +1896,10 @@ class TTSEngineManager(
         """Відтворює заготовлений .wav-зразок голосу в окремому потоці."""
         p = Path(sample_filename)
         sample_path = p if p.is_absolute() and p.exists() else (SAMPLES_DIR / sample_filename)
+        if not sample_path.exists() and getattr(sys, "frozen", False):
+            bundled_alt = BUNDLE_DIR / "data" / "samples" / sample_filename
+            if bundled_alt.exists():
+                sample_path = bundled_alt
         if not sample_path.exists():
             alt = BASE_DIR / sample_filename
             if alt.exists():

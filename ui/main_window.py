@@ -3189,6 +3189,7 @@ class MainWindow(QMainWindow):
                 elif not self._is_azure_item_connected(item) and not str(item.get("api_key", "")).strip():
                     st_text = tr("azure.card.enter_key_hint", "⚪ Введіть API ключ і регіон Azure Speech — після підключення з'явиться кнопка «Налаштування» стилів")
             st_lbl = QLabel(st_text)
+            st_lbl.setWordWrap(True)
             st_lbl.setStyleSheet("color: #94A3B8; font-size: 12px;")
             self._online_status_labels[item_id] = st_lbl
             if prov_key == "deepgram":

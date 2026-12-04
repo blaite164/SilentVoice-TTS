@@ -1152,30 +1152,6 @@ class OnlineTTSEnginesMixin:
         voices: List[Dict[str, Any]] = []
         seen_ids: set[str] = set()
 
-        def _classify_model(vid: str) -> Tuple[str, bool]:
-            low = vid.lower()
-            if "chirp3-hd" in low:
-                return "Chirp 3: HD", True
-            if "chirp-hd" in low or "-chirp-" in low:
-                return "Chirp HD", False
-            if "neural2" in low:
-                return "Neural2", False
-            if "studio" in low:
-                return "Studio", False
-            if "journey" in low:
-                return "Journey", False
-            if "polyglot" in low:
-                return "Polyglot", False
-            if "news" in low:
-                return "News", False
-            if "casual" in low:
-                return "Casual", False
-            if "wavenet" in low:
-                return "WaveNet", True
-            if "standard" in low:
-                return "Standard", True
-            return "Other", False
-
         for v in raw_list:
             if not isinstance(v, dict):
                 continue
