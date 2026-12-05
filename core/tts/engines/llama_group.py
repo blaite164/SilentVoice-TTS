@@ -19,11 +19,16 @@ class LlamaGroupEngine(TTSEngineAdapter):
         self.engine_id = engine_id
 
     def is_installed(self, lang: Optional[str] = None) -> bool:
-        _ = lang
         eid = self.engine_id
         if eid == "qwen3_tts":
             from core.llama_tts import is_qwen3_tts_installed
-            return is_qwen3_tts_installed()
+            cur_lang = (
+                str(lang or (self._manager._current_lang() if self._manager is not None else "") or "")
+                .strip()
+                .lower()
+                or None
+            )
+            return is_qwen3_tts_installed(lang=cur_lang)
         if eid == "zonos3_mini":
             from core.llama_tts import is_zonos3_installed
             return is_zonos3_installed()
@@ -65,7 +70,7 @@ class LlamaGroupEngine(TTSEngineAdapter):
         eid = self.engine_id
         if eid == "qwen3_tts":
             from core.llama_tts import warmup_qwen3_tts
-            return bool(warmup_qwen3_tts())
+            return bool(warmup_qwen3_tts(lang=lang or None))
         if eid == "kokoro_82m":
             from core.llama_tts import resolve_kokoro_device
             if resolve_kokoro_device() == "cpu":
@@ -111,7 +116,8 @@ class LlamaGroupEngine(TTSEngineAdapter):
 
             lang = str((voice_entry or {}).get("lang") or (voice_id.rsplit("_", 1)[-1] if "_" in voice_id else "en") or "en")
             self.touch_used()
-            return synthesize_qwen3_tts(format_stress_marks(text, "strip"), lang=lang, speed=speed)
+            stress_mode = "plus" if lang.strip().lower() == "ru" else "strip"
+            return synthesize_qwen3_tts(format_stress_marks(text, stress_mode), lang=lang, speed=speed)
 
         from core.llama_tts import synthesize_llama_tts
 

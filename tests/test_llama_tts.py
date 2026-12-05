@@ -377,7 +377,8 @@ class LlamaTtsTests(unittest.TestCase):
             cfg = {"qwen3_tts_ref_path": str(ref), "app_language": "en"}
             modes_started = []
 
-            def _fake_ensure(mode, engine_id=None):
+            def _fake_ensure(mode, engine_id=None, lang=""):
+                _ = (engine_id, lang)
                 modes_started.append(mode)
                 return 55555
 
@@ -652,6 +653,95 @@ class LlamaTtsTests(unittest.TestCase):
         ):
             dummy._start_model_download("qwen3_tts")
             mock_dl.assert_not_called()
+
+    def test_qwen3_per_language_ru_stress_spec_installation_and_switching(self) -> None:
+        ru_spec = llama_tts.get_qwen3_model_spec(lang="ru")
+        en_spec = llama_tts.get_qwen3_model_spec(lang="en")
+        self.assertEqual(ru_spec["file"], llama_tts.QWEN3_RU_MODEL_FILE)
+        self.assertIn("Blaite164/Qwen3-TTS-12Hz-1.7B-RU-Stress-CF-GGUF", ru_spec["url"])
+        self.assertEqual(ru_spec["sha256"], llama_tts.QWEN3_RU_MODEL_SHA256)
+        self.assertEqual(en_spec["file"], llama_tts.QWEN3_MODEL_FILE)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rt = root / "llama_tts"
+            qw = root / "qwen3_tts"
+            tera_ra = root / "teratts" / "ruaccent"
+            qw_ra = qw / "ruaccent"
+            rt.mkdir(parents=True)
+            qw.mkdir(parents=True)
+
+            def _populate_ruaccent(target: Path) -> None:
+                (target / "dictionary").mkdir(parents=True, exist_ok=True)
+                (target / "nn" / "nn_omograph" / "turbo").mkdir(parents=True, exist_ok=True)
+                (target / "nn" / "nn_accent").mkdir(parents=True, exist_ok=True)
+                for rel in (
+                    "dictionary/accents.json.gz",
+                    "dictionary/omographs.json.gz",
+                    "dictionary/yo_words.json.gz",
+                    "dictionary/yo_homographs.json.gz",
+                    "nn/nn_omograph/turbo/model.onnx",
+                    "nn/nn_accent/model.onnx",
+                ):
+                    (target / rel).write_bytes(b"ok")
+
+            with (
+                patch.object(llama_tts, "LLAMA_TTS_EXE", rt / "llama-tts.exe"),
+                patch.object(llama_tts, "LLAMA_TTS_SERVER_EXE", rt / "llama-server.exe"),
+                patch.object(llama_tts, "LLAMA_TTS_READY_MARKER", rt / "ready.marker"),
+                patch.object(llama_tts, "QWEN3_TTS_DIR", qw),
+                patch.object(llama_tts, "QWEN3_RUACCENT_DIR", qw_ra),
+                patch.object(llama_tts, "TERATTS_RUACCENT_DIR", tera_ra),
+            ):
+                (rt / "llama-tts.exe").write_bytes(b"exe")
+                (rt / "llama-server.exe").write_bytes(b"srv")
+                (rt / "ready.marker").write_text("vulkan-ok", encoding="utf-8")
+                (qw / llama_tts.QWEN3_MMPROJ_FILE).write_bytes(b"mm")
+                (qw / llama_tts.QWEN3_MODEL_FILE).write_bytes(b"base")
+
+                # Лише англійська/базова модель встановлена -> для 'en' True, для 'ru' False (як у Piper)
+                self.assertTrue(llama_tts.is_qwen3_tts_installed(lang="en"))
+                self.assertFalse(llama_tts.is_qwen3_tts_installed(lang="ru"))
+                self.assertTrue(llama_tts.is_qwen3_tts_installed())
+
+                # Додаємо RU-Stress GGUF без RUAccent -> для 'ru' все ще False
+                (qw / llama_tts.QWEN3_RU_MODEL_FILE).write_bytes(b"ru")
+                self.assertFalse(llama_tts.is_qwen3_tts_installed(lang="ru"))
+
+                # Додаємо RUAccent у teratts/ruaccent -> Qwen3 перевикористовує його без дублювання!
+                _populate_ruaccent(tera_ra)
+                self.assertTrue(llama_tts.is_qwen3_tts_installed(lang="ru"))
+                self.assertEqual(llama_tts.resolve_qwen3_ruaccent_dir(), tera_ra)
+
+                # _resolve_engine_files обирає правильний GGUF для кожної мови
+                mgr = llama_tts._Qwen3ServerManager()
+                ru_model, ru_mm, _ = mgr._resolve_engine_files("qwen3_tts", lang="ru")
+                en_model, en_mm, _ = mgr._resolve_engine_files("qwen3_tts", lang="en")
+                self.assertEqual(ru_model.name, llama_tts.QWEN3_RU_MODEL_FILE)
+                self.assertEqual(en_model.name, llama_tts.QWEN3_MODEL_FILE)
+                self.assertEqual(ru_mm, en_mm)
+
+    def test_qwen3_ru_stress_conversion_manual_preserve_and_safe_fallback(self) -> None:
+        self.assertEqual(
+            llama_tts._plus_stress_to_acute("внутренние +органы и зам+ок, ещё +ёж"),
+            "внутренние о\u0301рганы и замо\u0301к, ещё ёж",
+        )
+
+        # Нормальна робота з RUAccent (із пропуском ручного наголосу користувача)
+        fake_acc = MagicMock()
+        fake_acc.process_all.return_value = "з+амок сто+ит, а +органы раб+отают"
+        with patch.object(llama_tts, "_load_qwen3_ruaccent", return_value=fake_acc):
+            out = llama_tts.apply_qwen3_ru_stress("з+амок стоит, а органы работают")
+        self.assertEqual(out, "за\u0301мок стои\u0301т, а о\u0301рганы рабо\u0301тают")
+        _, kwargs = fake_acc.process_all.call_args
+        self.assertIn("skip_regex", kwargs)
+
+        # Безпечний fallback, якщо RUAccent впав на опечатці (синтез не зривається!)
+        broken_acc = MagicMock()
+        broken_acc.process_all.side_effect = RuntimeError("ONNX input mismatch")
+        with patch.object(llama_tts, "_load_qwen3_ruaccent", return_value=broken_acc):
+            out_fb = llama_tts.apply_qwen3_ru_stress("потомучто +органы")
+        self.assertEqual(out_fb, "потомучто о\u0301рганы")
 
 
 if __name__ == "__main__":

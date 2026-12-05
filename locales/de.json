@@ -762,6 +762,7 @@
   "tts.dl.preparing": "Installation wird vorbereitet...",
   "tts.dl.file_progress": "Lade {fname} herunter ({idx}/{total})...",
   "tts.dl.teratts_dicts": "Lade TeraTTS und Wörterbücher herunter...",
+  "tts.dl.qwen3_ruaccent": "RUAccent-Betonungswörterbücher werden heruntergeladen...",
   "tts.dl.teratts_model": "Lade Modell TeraTTS/natasha-g2p-vits herunter...",
   "tts.dl.hf_mirror": "Download über Spiegelserver hf-mirror.com...",
   "tts.dl.mb_progress": "{label} ({done:.1f} / {total:.1f} MB)",

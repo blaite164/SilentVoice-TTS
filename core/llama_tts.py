@@ -37,7 +37,7 @@ from core.checksums import (
 )
 from core.config import DATA_DIR, ENGINES_DIR, SAMPLES_DIR, config
 from core.i18n import tr
-from core.text_normalizer import adapt_text_for_local_tts
+from core.text_normalizer import adapt_text_for_local_tts, format_stress_marks
 from core.win_api import assign_process_to_kill_on_close_job, has_hardware_gpu, has_nvidia_gpu
 
 LLAMA_TTS_DIR = ENGINES_DIR / "llama_tts"
@@ -78,15 +78,31 @@ QWEN3_QUANT_SPECS: Dict[str, Dict[str, str]] = {
         "file": "Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
         "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf",
     },
+    "q8_ru": {
+        "id": "q8_ru",
+        "label": "Q8_0 (RU-Stress)",
+        "file": "Qwen3-TTS-12Hz-1.7B-RU-Stress-CF-Q8_0.gguf",
+        "url": "https://huggingface.co/Blaite164/Qwen3-TTS-12Hz-1.7B-RU-Stress-CF-GGUF/resolve/main/Qwen3-TTS-12Hz-1.7B-RU-Stress-CF-Q8_0.gguf",
+        "sha256": "53d87a2b231abd136926ab49083a7adccbd17837e4c5236ab0d72d776d32a537",
+    },
 }
 QWEN3_LEGACY_MODEL_FILES: Tuple[str, ...] = (
     "Qwen3-TTS-12Hz-1.7B-Base.Q5_K_M.gguf",
     "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",
 )
 QWEN3_MODEL_FILE = QWEN3_QUANT_SPECS["q8"]["file"]
+QWEN3_RU_MODEL_FILE = QWEN3_QUANT_SPECS["q8_ru"]["file"]
+QWEN3_RU_MODEL_URL = QWEN3_QUANT_SPECS["q8_ru"]["url"]
+QWEN3_RU_MODEL_SHA256 = QWEN3_QUANT_SPECS["q8_ru"]["sha256"]
 QWEN3_MMPROJ_FILE = "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
 QWEN3_MODEL_URL = QWEN3_QUANT_SPECS["q8"]["url"]
 QWEN3_MMPROJ_URL = "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
+QWEN3_RUACCENT_DIR = QWEN3_TTS_DIR / "ruaccent"
+TERATTS_RUACCENT_DIR = ENGINES_DIR / "teratts" / "ruaccent"
+_QWEN3_RUACCENT_LOCK = threading.Lock()
+_QWEN3_RUACCENT_MODEL: Any = None
+_QWEN3_RUACCENT_DIR_LOADED: str = ""
+_PLUS_CYR_VOWEL_RE = re.compile(r"\+([А-Яа-яЁё])")
 QWEN3_AUTO_Q8_VRAM_GB = 9.0  # При < 9 ГБ VRAM (4/6/8 ГБ карти) пропонуємо ZONOS3-Mini чи Qwen3 Q8; при >= 9 ГБ одразу ставимо Qwen3 Q8
 QWEN3_NATIVE_SR = 24000
 QWEN3_CTX_SIZE = 2048
@@ -147,9 +163,164 @@ def normalize_qwen3_quant(quant: Optional[str] = None) -> str:
     return "q8"
 
 
-def get_qwen3_model_spec(quant: Optional[str] = None) -> Dict[str, str]:
-    """Повертає специфікацію GGUF-файлу (file/url/label) для Qwen3-TTS 1.7B (Q8_0)."""
+def get_qwen3_model_spec(quant: Optional[str] = None, lang: Optional[str] = None) -> Dict[str, str]:
+    """Повертає специфікацію GGUF-файлу (file/url/label) для Qwen3-TTS 1.7B залежно від мови."""
+    _ = quant
+    if str(lang or "").strip().lower() == "ru":
+        return dict(QWEN3_QUANT_SPECS["q8_ru"])
     return dict(QWEN3_QUANT_SPECS[normalize_qwen3_quant(quant)])
+
+
+def is_ruaccent_dir_ready(ra_dir: Path) -> bool:
+    """Перевіряє, чи містить папка повний набір словників і ONNX-моделей RUAccent (turbo)."""
+    dict_dir = ra_dir / "dictionary"
+    nn_dir = ra_dir / "nn"
+    return (
+        (dict_dir / "accents.json.gz").is_file()
+        and (dict_dir / "omographs.json.gz").is_file()
+        and (dict_dir / "yo_words.json.gz").is_file()
+        and (dict_dir / "yo_homographs.json.gz").is_file()
+        and (nn_dir / "nn_omograph" / "turbo" / "model.onnx").is_file()
+        and (nn_dir / "nn_accent" / "model.onnx").is_file()
+    )
+
+
+def resolve_qwen3_ruaccent_dir() -> Optional[Path]:
+    """Повертає готову папку RUAccent (перевикористовує TeraTTS, якщо він уже встановлений)."""
+    for cand in (TERATTS_RUACCENT_DIR, QWEN3_RUACCENT_DIR):
+        if is_ruaccent_dir_ready(cand):
+            return cand
+    return None
+
+
+def is_qwen3_ruaccent_installed() -> bool:
+    return resolve_qwen3_ruaccent_dir() is not None
+
+
+def unload_qwen3_ruaccent() -> None:
+    """Звільняє кешований інстанс RUAccent для Qwen3-TTS (ru)."""
+    global _QWEN3_RUACCENT_MODEL, _QWEN3_RUACCENT_DIR_LOADED
+    with _QWEN3_RUACCENT_LOCK:
+        acc_obj = getattr(_QWEN3_RUACCENT_MODEL, "accents", None)
+        if acc_obj is not None and hasattr(acc_obj, "close"):
+            try:
+                acc_obj.close()
+            except Exception:
+                pass
+        _QWEN3_RUACCENT_MODEL = None
+        _QWEN3_RUACCENT_DIR_LOADED = ""
+
+
+def _load_qwen3_ruaccent() -> Optional[Any]:
+    """Швидко та потокобезпечно завантажує RUAccent (SQLite KV + Rust tokenizers) для Qwen3-TTS (ru)."""
+    global _QWEN3_RUACCENT_MODEL, _QWEN3_RUACCENT_DIR_LOADED
+    ra_dir = resolve_qwen3_ruaccent_dir()
+    if ra_dir is None:
+        return None
+    ra_key = str(ra_dir)
+    with _QWEN3_RUACCENT_LOCK:
+        if _QWEN3_RUACCENT_MODEL is not None and _QWEN3_RUACCENT_DIR_LOADED == ra_key:
+            return _QWEN3_RUACCENT_MODEL
+        if _QWEN3_RUACCENT_MODEL is not None:
+            old_acc = getattr(_QWEN3_RUACCENT_MODEL, "accents", None)
+            if old_acc is not None and hasattr(old_acc, "close"):
+                try:
+                    old_acc.close()
+                except Exception:
+                    pass
+            _QWEN3_RUACCENT_MODEL = None
+            _QWEN3_RUACCENT_DIR_LOADED = ""
+
+        import concurrent.futures
+        import gc
+        import gzip
+        import json
+        from core.tts.engines.teratts import TeraTTSEngine
+
+        RUAccent = TeraTTSEngine.import_ruaccent_fast()
+        db_acc = ra_dir / "accents_cache.sqlite"
+        acc_gz = ra_dir / "dictionary" / "accents.json.gz"
+        if (not db_acc.exists() or db_acc.stat().st_size == 0) and acc_gz.exists():
+            with gzip.open(str(acc_gz)) as f:
+                data = json.load(f)
+            TeraTTSEngine.build_sqlite_kv(db_acc, data.items())
+            del data
+
+        dict_dir = ra_dir / "dictionary"
+        nn_dir = ra_dir / "nn"
+        acc = RUAccent()
+        acc.tiny_mode = False
+        acc.workdir = ra_key
+        acc.custom_dict = {}
+        acc.accents = TeraTTSEngine.make_sqlite_kv_dict(str(db_acc), overlay=acc.letters_accent)
+
+        def _load_gz_json(path: Path) -> Any:
+            with gzip.open(str(path)) as f:
+                return json.load(f)
+
+        gc_was = gc.isenabled()
+        gc.disable()
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                f_omog_dict = pool.submit(_load_gz_json, dict_dir / "omographs.json.gz")
+                f_yo_dict = pool.submit(_load_gz_json, dict_dir / "yo_words.json.gz")
+                f_yoh_dict = pool.submit(_load_gz_json, dict_dir / "yo_homographs.json.gz")
+                f_omo = pool.submit(acc.omograph_model.load, str(nn_dir / "nn_omograph" / "turbo"), "CPU")
+                f_acc = pool.submit(acc.accent_model.load, str(nn_dir / "nn_accent"), "CPU")
+                f_yoh = pool.submit(acc.yo_homograph_model.load, str(nn_dir / "nn_yo_homograph_resolver"), "CPU")
+                f_str = pool.submit(acc.stress_usage_predictor.load, str(nn_dir / "nn_stress_usage_predictor"), "CPU")
+                acc.omographs = f_omog_dict.result()
+                acc.omographs["коса"] = ["к+оса", "кос+а"]
+                acc.yo_words = f_yo_dict.result()
+                acc.yo_homographs = f_yoh_dict.result()
+                f_omo.result()
+                f_acc.result()
+                f_yoh.result()
+                f_str.result()
+        finally:
+            if gc_was:
+                gc.enable()
+
+        _QWEN3_RUACCENT_MODEL = acc
+        _QWEN3_RUACCENT_DIR_LOADED = ra_key
+        return acc
+
+
+def _plus_stress_to_acute(text: str) -> str:
+    """Конвертує формат наголосу `+голосна` у комбінуючий Unicode `U+0301` після голосної (`а́`)."""
+    def _repl(match: re.Match[str]) -> str:
+        ch = match.group(1)
+        if ch in ("ё", "Ё"):
+            return ch
+        return ch + "\u0301"
+
+    return _PLUS_CYR_VOWEL_RE.sub(_repl, text)
+
+
+def apply_qwen3_ru_stress(text: str) -> str:
+    """
+    Розставляє російські наголоси `U+0301` через RUAccent для моделі `Qwen3-TTS RU-Stress`.
+    Зберігає ручні наголоси користувача (`+` / `U+0301`) і ніколи не зриває синтез при збої RUAccent.
+    """
+    plus_text = format_stress_marks(text, "plus")
+    if not re.search(r"[А-Яа-яЁё]", plus_text):
+        return _plus_stress_to_acute(plus_text)
+    try:
+        acc = _load_qwen3_ruaccent()
+    except Exception as exc:
+        print(f"[Qwen3-TTS] RUAccent load failed (fallback without auto-stress): {exc}", file=sys.stderr, flush=True)
+        return _plus_stress_to_acute(plus_text)
+    if acc is None:
+        return _plus_stress_to_acute(plus_text)
+    try:
+        if "+" in plus_text:
+            accented = acc.process_all(plus_text, skip_regex=r"[А-Яа-яЁё]*\+[А-Яа-яЁё]+")
+        else:
+            accented = acc.process_all(plus_text)
+        return _plus_stress_to_acute(str(accented or plus_text))
+    except Exception as exc:
+        print(f"[Qwen3-TTS] RUAccent process_all failed (fallback to raw stress): {exc}", file=sys.stderr, flush=True)
+        return _plus_stress_to_acute(plus_text)
 
 
 def should_prompt_qwen3_quant_for_vram(vram_gb: Optional[float]) -> bool:
@@ -165,13 +336,20 @@ def should_prompt_qwen3_quant_for_vram(vram_gb: Optional[float]) -> bool:
         return True
 
 
-def find_installed_qwen3_model_file(preferred_quant: Optional[str] = None) -> Optional[Path]:
-    """Знаходить встановлений GGUF-файл моделі Qwen3-TTS (Q8_0 або legacy-файли)."""
+def find_installed_qwen3_model_file(
+    preferred_quant: Optional[str] = None,
+    lang: Optional[str] = None,
+) -> Optional[Path]:
+    """Знаходить встановлений GGUF-файл моделі Qwen3-TTS для вказаної мови (або будь-якої, якщо lang=None)."""
     _ = preferred_quant
-    candidates = [
-        QWEN3_MODEL_FILE,
-        *QWEN3_LEGACY_MODEL_FILES,
-    ]
+    lang_low = str(lang or "").strip().lower()
+    if lang is not None and lang_low:
+        if lang_low == "ru":
+            candidates: Tuple[str, ...] = (QWEN3_RU_MODEL_FILE,)
+        else:
+            candidates = (QWEN3_MODEL_FILE, *QWEN3_LEGACY_MODEL_FILES)
+    else:
+        candidates = (QWEN3_RU_MODEL_FILE, QWEN3_MODEL_FILE, *QWEN3_LEGACY_MODEL_FILES)
     seen: Set[str] = set()
     for fname in candidates:
         if not fname or fname in seen:
@@ -183,12 +361,21 @@ def find_installed_qwen3_model_file(preferred_quant: Optional[str] = None) -> Op
     return None
 
 
-def is_qwen3_tts_installed() -> bool:
-    return (
+def is_qwen3_tts_installed(lang: Optional[str] = None) -> bool:
+    lang_low = str(lang or "").strip().lower()
+    if not (
         is_runtime_installed()
-        and find_installed_qwen3_model_file() is not None
         and (QWEN3_TTS_DIR / QWEN3_MMPROJ_FILE).is_file()
-    )
+    ):
+        return False
+    if lang is not None and lang_low:
+        if lang_low == "ru":
+            return (
+                (QWEN3_TTS_DIR / QWEN3_RU_MODEL_FILE).is_file()
+                and is_qwen3_ruaccent_installed()
+            )
+        return find_installed_qwen3_model_file(lang=lang_low) is not None
+    return find_installed_qwen3_model_file() is not None
 
 
 def is_zonos3_installed() -> bool:
@@ -216,10 +403,9 @@ def is_soprano_installed() -> bool:
 
 
 def is_llama_engine_installed(engine_id: str, lang: Optional[str] = None) -> bool:
-    _ = lang
     eid = str(engine_id or "").strip()
     if eid == "qwen3_tts":
-        return is_qwen3_tts_installed()
+        return is_qwen3_tts_installed(lang=lang)
     if eid == "zonos3_mini":
         return is_zonos3_installed()
     if eid == "kokoro_82m":
@@ -257,7 +443,7 @@ def get_llama_engine_downloads(engine_id: str, lang: Optional[str] = None) -> li
             (SOPRANO_MODEL_URL, SOPRANO_DIR / SOPRANO_MODEL_FILE, SOPRANO_MODEL_FILE, 25, 42),
             (SOPRANO_MMPROJ_URL, SOPRANO_DIR / SOPRANO_MMPROJ_FILE, SOPRANO_MMPROJ_FILE, 67, 32),
         ]
-    q_spec = get_qwen3_model_spec()
+    q_spec = get_qwen3_model_spec(lang=lang)
     return [
         (q_spec["url"], QWEN3_TTS_DIR / q_spec["file"], q_spec["file"], 25, 45),
         (QWEN3_MMPROJ_URL, QWEN3_TTS_DIR / QWEN3_MMPROJ_FILE, QWEN3_MMPROJ_FILE, 70, 29),
@@ -858,11 +1044,13 @@ class _Qwen3ServerManager:
                     tr("tts.err.model_not_installed", "Модель {name} не встановлена. Натисніть «Встановити» у списку локальних TTS.", name="Soprano-1.1-80M")
                 )
             return SOPRANO_DIR / SOPRANO_MODEL_FILE, SOPRANO_DIR / SOPRANO_MMPROJ_FILE, "Soprano-1.1-80M"
-        if not is_qwen3_tts_installed():
+        eff_lang = str(lang or "").strip().lower() or None
+        if not is_qwen3_tts_installed(lang=eff_lang):
             raise RuntimeError(
                 tr("tts.err.model_not_installed", "Модель {name} не встановлена. Натисніть «Встановити» у списку локальних TTS.", name="Qwen3-TTS")
             )
-        model_path = find_installed_qwen3_model_file() or (QWEN3_TTS_DIR / QWEN3_MODEL_FILE)
+        default_file = QWEN3_RU_MODEL_FILE if eff_lang == "ru" else QWEN3_MODEL_FILE
+        model_path = find_installed_qwen3_model_file(lang=eff_lang) or (QWEN3_TTS_DIR / default_file)
         return model_path, QWEN3_TTS_DIR / QWEN3_MMPROJ_FILE, "Qwen3-TTS"
 
     def ensure_started(self, device_mode: str, engine_id: Optional[str] = None, lang: str = "") -> int:
@@ -1093,7 +1281,7 @@ class _Qwen3ServerManager:
         try:
             self._target_engine_id = engine_id
             try:
-                port = self.ensure_started(device_mode) if engine_id == "qwen3_tts" else self.ensure_started(device_mode, engine_id=engine_id, lang=lang)
+                port = self.ensure_started(device_mode, engine_id=engine_id, lang=lang)
             finally:
                 self._target_engine_id = "qwen3_tts"
             if self._is_cancelled(my_cancel_gen):
@@ -1179,7 +1367,7 @@ class _Qwen3ServerManager:
         try:
             self._target_engine_id = engine_id
             try:
-                port = self.ensure_started(device_mode) if engine_id == "qwen3_tts" else self.ensure_started(device_mode, engine_id=engine_id, lang=lang)
+                port = self.ensure_started(device_mode, engine_id=engine_id, lang=lang)
             finally:
                 self._target_engine_id = "qwen3_tts"
             if self._is_cancelled(my_cancel_gen):
@@ -1287,6 +1475,7 @@ def cancel_qwen3_synthesis() -> None:
 
 def shutdown_llama_tts() -> None:
     _qwen3_server.stop()
+    unload_qwen3_ruaccent()
 
 
 def _resolve_qwen3_warmup_lang() -> str:
@@ -1315,18 +1504,23 @@ def _resolve_qwen3_reference(lang: str) -> Tuple[Optional[Path], str]:
     return ref_wav, ref_text
 
 
-def warmup_qwen3_tts() -> bool:
-    if not is_qwen3_tts_installed():
+def warmup_qwen3_tts(lang: Optional[str] = None) -> bool:
+    warmup_lang = str(lang or "").strip().lower() or _resolve_qwen3_warmup_lang()
+    if not is_qwen3_tts_installed(lang=warmup_lang):
         return False
-    warmup_lang = _resolve_qwen3_warmup_lang()
     ref_wav: Optional[Path] = None
     ref_text = ""
     try:
         ref_wav, ref_text = _resolve_qwen3_reference(warmup_lang)
     except Exception:
         pass
+    if warmup_lang == "ru":
+        try:
+            _load_qwen3_ruaccent()
+        except Exception as exc:
+            print(f"[TTSWarmup] Qwen3-TTS RUAccent warmup failed: {exc}", file=sys.stderr, flush=True)
     try:
-        port = _qwen3_server.ensure_started("gpu")
+        port = _qwen3_server.ensure_started("gpu", engine_id="qwen3_tts", lang=warmup_lang)
     except Exception as exc:
         print(f"[TTSWarmup] Qwen3-TTS server startup failed: {exc}", file=sys.stderr, flush=True)
         return False
@@ -1345,17 +1539,26 @@ def warmup_qwen3_tts() -> bool:
         return False
 
 
+def _prepare_qwen3_text(text: str, lang_code: str) -> str:
+    if lang_code == "ru":
+        # Зберігаємо ручні наголоси користувача (+ / U+0301), решту розставить RUAccent -> U+0301
+        preserved = format_stress_marks(text, "plus")
+        adapted = adapt_text_for_local_tts(preserved, lang_code, uk_to_ru=True)
+        return apply_qwen3_ru_stress(adapted)
+    return adapt_text_for_local_tts(format_stress_marks(text, "strip"), lang_code, uk_to_ru=False)
+
+
 def synthesize_qwen3_tts(
     text: str,
     lang: str,
     speed: float = 1.0,
 ) -> Tuple[np.ndarray, int]:
-    if not is_qwen3_tts_installed():
+    lang_code = str(lang or "en").strip().lower() or "en"
+    if not is_qwen3_tts_installed(lang=lang_code):
         raise RuntimeError(tr("tts.err.model_not_installed", "Модель {name} не встановлена. Натисніть «Встановити» у списку локальних TTS.", name="Qwen3-TTS"))
 
-    ref_wav, ref_text = _resolve_qwen3_reference(lang)
-    lang_code = str(lang or "en").strip().lower() or "en"
-    adapted_text = adapt_text_for_local_tts(text, lang_code, uk_to_ru=(lang_code == "ru"))
+    ref_wav, ref_text = _resolve_qwen3_reference(lang_code)
+    adapted_text = _prepare_qwen3_text(text, lang_code)
     samples, sr = _qwen3_server.synthesize(adapted_text, lang_code, ref_wav, ref_text, "gpu")
 
     if abs(speed - 1.0) > 0.04 and len(samples) > 100:
@@ -1371,18 +1574,18 @@ def synthesize_qwen3_tts_stream(
     lang: str,
     speed: float = 1.0,
 ) -> Iterator[Tuple[np.ndarray, int]]:
-    if not is_qwen3_tts_installed():
+    lang_code = str(lang or "en").strip().lower() or "en"
+    if not is_qwen3_tts_installed(lang=lang_code):
         raise RuntimeError(tr("tts.err.model_not_installed", "Модель {name} не встановлена. Натисніть «Встановити» у списку локальних TTS.", name="Qwen3-TTS"))
 
     if abs(speed - 1.0) > 0.04:
-        samples, sr = synthesize_qwen3_tts(text, lang=lang, speed=speed)
+        samples, sr = synthesize_qwen3_tts(text, lang=lang_code, speed=speed)
         if len(samples) > 0:
             yield samples, sr
         return
 
-    ref_wav, ref_text = _resolve_qwen3_reference(lang)
-    lang_code = str(lang or "en").strip().lower() or "en"
-    adapted_text = adapt_text_for_local_tts(text, lang_code, uk_to_ru=(lang_code == "ru"))
+    ref_wav, ref_text = _resolve_qwen3_reference(lang_code)
+    adapted_text = _prepare_qwen3_text(text, lang_code)
     yield from _qwen3_server.synthesize_stream(adapted_text, lang_code, ref_wav, ref_text, "gpu")
 
 

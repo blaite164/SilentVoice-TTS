@@ -2057,7 +2057,16 @@ class TTSEngineManager(
         primary_voice = voice_id if voice_id in valid_voice_ids else (valid_voice_ids[0] if valid_voice_ids else "")
         primary_title = eng_entry["title"]
 
-        synth_text = format_stress_marks(self._prepare_tts_synth_text(text, snap), "strip")
+        voice_entry_for_lang = next((v for v in voices if v["id"] == primary_voice), None)
+        plan_lang = str(
+            (voice_entry_for_lang or {}).get("lang")
+            or (primary_voice.rsplit("_", 1)[-1] if "_" in primary_voice else "")
+            or snap.get("app_language")
+            or config.get("app_language")
+            or "en"
+        ).strip().lower()
+        stress_mode = "plus" if (primary_id == "qwen3_tts" and plan_lang == "ru") else "strip"
+        synth_text = format_stress_marks(self._prepare_tts_synth_text(text, snap), stress_mode)
         from core.omnivoice_tags import (
             build_active_reaction_specs,
             expand_omnivoice_tags,

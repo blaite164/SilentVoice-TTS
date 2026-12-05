@@ -762,6 +762,7 @@
   "tts.dl.preparing": "Підготовка до встановлення...",
   "tts.dl.file_progress": "Завантаження {fname} ({idx}/{total})...",
   "tts.dl.teratts_dicts": "Завантаження TeraTTS та словників...",
+  "tts.dl.qwen3_ruaccent": "Завантаження словників RUAccent...",
   "tts.dl.teratts_model": "Завантаження моделі TeraTTS/natasha-g2p-vits...",
   "tts.dl.hf_mirror": "Завантаження через дзеркало hf-mirror.com...",
   "tts.dl.mb_progress": "{label} ({done:.1f} / {total:.1f} МБ)",

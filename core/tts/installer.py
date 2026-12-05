@@ -546,26 +546,27 @@ class ModelInstallerMixin:
                 _check_cancel()
                 (eng_dir / "ready.marker").write_text("ok", encoding="utf-8")
             elif engine_id == "qwen3_tts":
+                from core.checksums import verify_file_sha256
                 from core.llama_tts import (
                     QWEN3_LEGACY_MODEL_FILES,
                     QWEN3_MMPROJ_FILE,
                     QWEN3_MMPROJ_URL,
-                    QWEN3_QUANT_SPECS,
+                    QWEN3_RUACCENT_DIR,
                     get_qwen3_model_spec,
                     install_llama_tts_runtime,
+                    is_qwen3_ruaccent_installed,
                     warmup_qwen3_tts,
                 )
 
+                cur_lang = self._current_lang()
                 px_dict = self._resolve_active_proxies_dict()
-                q_spec = get_qwen3_model_spec()
+                q_spec = get_qwen3_model_spec(lang=cur_lang)
                 model_file = q_spec["file"]
                 model_url = q_spec["url"]
+                model_sha256 = str(q_spec.get("sha256") or "").strip().lower()
 
-                # Видаляємо файли іншого квантування (якщо раніше ставилась інша версія), щоб не займати зайві гігабайти
-                other_model_files = {
-                    item["file"] for item in QWEN3_QUANT_SPECS.values() if item["file"] != model_file
-                } | set(QWEN3_LEGACY_MODEL_FILES)
-                for old_name in other_model_files:
+                # Видаляємо лише застарілі кванти (Q5_K_M / Q4_K_M), зберігаючи Base-Q8_0 і RU-Stress-Q8_0 поруч
+                for old_name in QWEN3_LEGACY_MODEL_FILES:
                     try:
                         (eng_dir / old_name).unlink(missing_ok=True)
                     except OSError:
@@ -578,11 +579,14 @@ class ModelInstallerMixin:
                     cancel_check=_check_cancel,
                     proxies=px_dict,
                 )
+                need_ruaccent = (cur_lang == "ru") and (not is_qwen3_ruaccent_installed())
+                model_span = 40 if need_ruaccent else 45
+                mmproj_span = 22 if need_ruaccent else 29
                 downloads = [
-                    (model_url, eng_dir / model_file, model_file, 25, 45),
-                    (QWEN3_MMPROJ_URL, eng_dir / QWEN3_MMPROJ_FILE, QWEN3_MMPROJ_FILE, 70, 29),
+                    (model_url, eng_dir / model_file, model_file, 25, model_span, model_sha256),
+                    (QWEN3_MMPROJ_URL, eng_dir / QWEN3_MMPROJ_FILE, QWEN3_MMPROJ_FILE, 25 + model_span, mmproj_span, ""),
                 ]
-                for idx, (url, dest_f, fname, bpct, spct) in enumerate(downloads, start=1):
+                for idx, (url, dest_f, fname, bpct, spct, expected_sha) in enumerate(downloads, start=1):
                     _check_cancel()
                     if not dest_f.exists() or dest_f.stat().st_size == 0:
                         _dl_simple(
@@ -599,8 +603,77 @@ class ModelInstallerMixin:
                                 total=len(downloads),
                             ),
                         )
+                    if expected_sha and dest_f.exists():
+                        verify_file_sha256(dest_f, expected_sha, label=fname, unlink_on_error=True)
+
+                if need_ruaccent:
+                    ruaccent_dir = QWEN3_RUACCENT_DIR
+                    ruaccent_dir.mkdir(parents=True, exist_ok=True)
+
+                    def _hf_list_ra_files(subpath: str) -> List[str]:
+                        _check_cancel()
+                        bases = ["https://huggingface.co"]
+                        if bool((tm_ns() or sys.modules[__name__]).config.get("use_download_bypass", True)):
+                            bases.append("https://hf-mirror.com")
+                        last_e: Optional[Exception] = None
+                        for base_api in bases:
+                            _check_cancel()
+                            api_url = f"{base_api}/api/models/ruaccent/accentuator/tree/main/{subpath}".rstrip("/")
+                            try:
+                                r = (tm_ns() or sys.modules[__name__]).requests.get(api_url, proxies=px_dict, timeout=10.0)
+                                if r.status_code == 200:
+                                    return [
+                                        str(item.get("path", ""))
+                                        for item in r.json()
+                                        if isinstance(item, dict) and item.get("type") == "file" and item.get("path")
+                                    ]
+                            except Exception as exc:
+                                last_e = exc
+                        if last_e is not None:
+                            raise last_e
+                        return []
+
+                    _emit_progress(87, tr("tts.dl.qwen3_ruaccent", "Завантаження словників RUAccent..."))
+                    ra_tasks: List[Tuple[str, Path, str]] = []
+                    for sp in (
+                        "nn/nn_accent",
+                        "nn/nn_stress_usage_predictor",
+                        "nn/nn_yo_homograph_resolver",
+                        "dictionary",
+                        "nn/nn_omograph/turbo",
+                    ):
+                        for rel_path in _hf_list_ra_files(sp):
+                            dest_p = ruaccent_dir / rel_path
+                            if not dest_p.exists() or dest_p.stat().st_size == 0:
+                                url = f"https://huggingface.co/ruaccent/accentuator/resolve/main/{rel_path}"
+                                ra_tasks.append((url, dest_p, Path(rel_path).name))
+
+                    total_ra = max(1, len(ra_tasks))
+                    for idx, (url, dest_p, short_name) in enumerate(ra_tasks):
+                        _check_cancel()
+                        dest_p.parent.mkdir(parents=True, exist_ok=True)
+                        bpct = 87 + int((idx / total_ra) * 10)
+                        spct = max(1, int(10 / total_ra))
+                        self._download_url_with_progress(
+                            url,
+                            dest_p,
+                            engine_id,
+                            bpct,
+                            spct,
+                            tr("tts.dl.file_progress", "Завантаження {fname} ({idx}/{total})...", fname=short_name, idx=idx + 1, total=total_ra),
+                            cancel_event=cancel_evt,
+                        )
+
+                    _check_cancel()
+                    db_acc = ruaccent_dir / "accents_cache.sqlite"
+                    acc_gz = ruaccent_dir / "dictionary" / "accents.json.gz"
+                    if (not db_acc.exists() or db_acc.stat().st_size == 0) and acc_gz.exists():
+                        from core.tts.engines.teratts import TeraTTSEngine
+                        with gzip.open(str(acc_gz)) as f:
+                            TeraTTSEngine.build_sqlite_kv(db_acc, json.load(f).items())
+
                 if str((tm_ns() or sys.modules[__name__]).config.get("active_engine", "") or "").strip() == "qwen3_tts":
-                    warmup_qwen3_tts()
+                    warmup_qwen3_tts(lang=cur_lang)
             elif engine_id == "kokoro_82m":
                 from core.llama_tts import (
                     get_llama_engine_downloads,

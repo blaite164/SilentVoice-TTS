@@ -762,6 +762,7 @@
   "tts.dl.preparing": "Przygotowywanie instalacji...",
   "tts.dl.file_progress": "Pobieranie {fname} ({idx}/{total})...",
   "tts.dl.teratts_dicts": "Pobieranie TeraTTS i słowników...",
+  "tts.dl.qwen3_ruaccent": "Pobieranie słowników akcentowania RUAccent...",
   "tts.dl.teratts_model": "Pobieranie modelu TeraTTS/natasha-g2p-vits...",
   "tts.dl.hf_mirror": "Pobieranie przez lustro hf-mirror.com...",
   "tts.dl.mb_progress": "{label} ({done:.1f} / {total:.1f} MB)",

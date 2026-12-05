@@ -762,6 +762,7 @@
   "tts.dl.preparing": "Préparation de l'installation...",
   "tts.dl.file_progress": "Téléchargement de {fname} ({idx}/{total})...",
   "tts.dl.teratts_dicts": "Téléchargement de TeraTTS et des dictionnaires...",
+  "tts.dl.qwen3_ruaccent": "Téléchargement des dictionnaires d'accentuation RUAccent...",
   "tts.dl.teratts_model": "Téléchargement du modèle TeraTTS/natasha-g2p-vits...",
   "tts.dl.hf_mirror": "Téléchargement via le miroir hf-mirror.com...",
   "tts.dl.mb_progress": "{label} ({done:.1f} / {total:.1f} Mo)",
