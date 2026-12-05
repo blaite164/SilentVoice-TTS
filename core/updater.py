@@ -28,7 +28,7 @@ from core.config import DATA_DIR, config
 from core.i18n import get_ui_language, tr
 from core.proxy_helper import get_active_api_proxies
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2.0"
 _INNO_SUPPORTED_LANGS = {
     "en", "uk", "ar", "bg", "ca", "co", "cs", "da", "de", "es",
     "fi", "fr", "he", "hu", "hy", "it", "ja", "ko", "nl", "no",
