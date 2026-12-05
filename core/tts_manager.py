@@ -1256,8 +1256,12 @@ class TTSEngineManager(
         return []
 
 
-    def get_voices_for_engine(self, engine_id: str) -> List[Dict[str, Any]]:
-        gender_filter = str(config.get("voice_gender_filter", "both")).strip().lower()
+    def get_voices_for_engine(self, engine_id: str, *, ignore_gender_filter: bool = False) -> List[Dict[str, Any]]:
+        gender_filter = (
+            "both"
+            if ignore_gender_filter
+            else str(config.get("voice_gender_filter", "both")).strip().lower()
+        )
         for entry in self.get_available_active_engines():
             if entry["id"] == engine_id:
                 voices = list(entry.get("voices", []))

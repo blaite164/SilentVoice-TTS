@@ -466,6 +466,34 @@ class TwitchClientLoopbackTests(unittest.TestCase):
         finally:
             tts_manager.stop_chat_tts()
 
+    def test_twitch_chat_voices_ignore_sidebar_gender_filter(self) -> None:
+        from unittest.mock import patch
+        from core.config import config
+        from core.tts_manager import tts_manager
+
+        fake_avail = [
+            {
+                "id": "online:edge",
+                "title": "Microsoft Edge-TTS",
+                "voices": [
+                    {"id": "uk-UA-PolinaNeural", "name": "Polina", "gender": "female"},
+                    {"id": "uk-UA-OstapNeural", "name": "Ostap", "gender": "male"},
+                ],
+            }
+        ]
+        orig_gender = config.get("voice_gender_filter", "both")
+        try:
+            config._data["voice_gender_filter"] = "female"
+            with patch.object(tts_manager, "get_available_active_engines", return_value=fake_avail):
+                # Default call respects gender filter
+                filtered = tts_manager.get_voices_for_engine("online:edge")
+                self.assertEqual([v["id"] for v in filtered], ["uk-UA-PolinaNeural"])
+                # Twitch Chat call ignores gender filter and exposes both male and female voices
+                all_voices = tts_manager.get_voices_for_engine("online:edge", ignore_gender_filter=True)
+                self.assertEqual([v["id"] for v in all_voices], ["uk-UA-PolinaNeural", "uk-UA-OstapNeural"])
+        finally:
+            config._data["voice_gender_filter"] = orig_gender
+
 
 if __name__ == "__main__":
     unittest.main()

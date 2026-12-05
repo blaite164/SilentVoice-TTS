@@ -5192,10 +5192,21 @@ class MainWindow(QMainWindow):
             return
         self.twitch_chat_prefix_row.setVisible(not self.twitch_chat_read_all_chk.isChecked())
 
-    def _populate_voice_combo_for_engine(self, combo: QComboBox, engine_id: str, selected_voice: str = "") -> str:
+    def _populate_voice_combo_for_engine(
+        self,
+        combo: QComboBox,
+        engine_id: str,
+        selected_voice: str = "",
+        *,
+        ignore_gender_filter: bool = False,
+    ) -> str:
         combo.blockSignals(True)
         combo.clear()
-        voices = tts_manager.get_voices_for_engine(engine_id) if engine_id else []
+        voices = (
+            tts_manager.get_voices_for_engine(engine_id, ignore_gender_filter=ignore_gender_filter)
+            if engine_id
+            else []
+        )
         chosen_idx = 0
         for i, v in enumerate(voices):
             combo.add_gender_item(v["name"], v["id"], str(v.get("gender", "")))
@@ -5238,7 +5249,9 @@ class MainWindow(QMainWindow):
         sel_eng = str(self.twitch_chat_engine_combo.currentData() or "")
         self.twitch_chat_engine_combo.blockSignals(False)
 
-        sel_voice = self._populate_voice_combo_for_engine(self.twitch_chat_voice_combo, sel_eng, cur_voice)
+        sel_voice = self._populate_voice_combo_for_engine(
+            self.twitch_chat_voice_combo, sel_eng, cur_voice, ignore_gender_filter=True
+        )
         self.twitch_chat_voice_lbl.setVisible(True)
         self.twitch_chat_voice_combo.setVisible(True)
         if sel_eng != cur_eng or sel_voice != cur_voice:
@@ -5250,7 +5263,10 @@ class MainWindow(QMainWindow):
     def _on_twitch_chat_engine_changed(self) -> None:
         sel_eng = str(self.twitch_chat_engine_combo.currentData() or "")
         self._populate_voice_combo_for_engine(
-            self.twitch_chat_voice_combo, sel_eng, str(config.get("twitch_chat_tts_voice", "") or "")
+            self.twitch_chat_voice_combo,
+            sel_eng,
+            str(config.get("twitch_chat_tts_voice", "") or ""),
+            ignore_gender_filter=True,
         )
         has_eng = bool(sel_eng)
         self.twitch_chat_voice_lbl.setVisible(has_eng)
@@ -5313,7 +5329,9 @@ class MainWindow(QMainWindow):
 
             voice_combo = QComboBox()
             sel_e = str(eng_combo.currentData() or "")
-            self._populate_voice_combo_for_engine(voice_combo, sel_e, str(rule.get("voice_id", "") or ""))
+            self._populate_voice_combo_for_engine(
+                voice_combo, sel_e, str(rule.get("voice_id", "") or ""), ignore_gender_filter=True
+            )
             r_lay.addWidget(voice_combo, 1)
 
             vol_spin = QSpinBox()
@@ -5337,7 +5355,7 @@ class MainWindow(QMainWindow):
             r_lay.addWidget(del_btn)
 
             def _on_rule_eng_change(_i: int, ec=eng_combo, vc=voice_combo) -> None:
-                self._populate_voice_combo_for_engine(vc, str(ec.currentData() or ""), "")
+                self._populate_voice_combo_for_engine(vc, str(ec.currentData() or ""), "", ignore_gender_filter=True)
                 self._commit_twitch_voice_rules()
 
             cmd_edit.editingFinished.connect(self._commit_twitch_voice_rules)
@@ -5370,7 +5388,7 @@ class MainWindow(QMainWindow):
         def_eng = str(config.get("twitch_chat_tts_engine", "") or config.get("active_engine", "")).strip()
         if not def_eng and available:
             def_eng = str(available[0]["id"])
-        voices = tts_manager.get_voices_for_engine(def_eng) if def_eng else []
+        voices = tts_manager.get_voices_for_engine(def_eng, ignore_gender_filter=True) if def_eng else []
         def_voice = str(voices[0]["id"]) if voices else ""
         rules.append(
             {
