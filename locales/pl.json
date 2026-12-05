@@ -1687,7 +1687,7 @@
   "vp.btn.active_tip": "Aktywny preset",
   "vp.btn.edit_tip": "Zmień nazwę i ustawienia DSP",
   "input.auto_close_chk": "⏱️ Automatycznie wyłączaj tryb wpisywania przy bezczynności",
-  "input.auto_close_tip": "Jeśli przypadkowo włączysz wpisywanie i nic nie piszesz, tryb wpisywania zamknie się automatycznie (jak po Esc) po podanym czasie.",
-  "input.auto_close_help": "<b>Ochrona przed przypadkowym uruchomieniem:</b><br>Jeśli przypadkowo aktywujesz tryb wpisywania i nie zauważysz wskaźnika, program automatycznie zamknie wpisywanie (<code>Esc</code>) po podanej liczbie sekund bez aktywności.<br><br>Każde naciśnięcie klawisza resetuje licznik, a jeśli wyżej włączono zapisywanie szkicu — niedokończony tekst zostanie zachowany.",
+  "input.auto_close_tip": "Jeśli przypadkowo włączysz wpisywanie, a pole jest puste (lub zawiera co najwyżej 1 znak), tryb wpisywania zamknie się automatycznie (jak po Esc) po podanym czasie.",
+  "input.auto_close_help": "<b>Ochrona przed przypadkowym uruchomieniem:</b><br>Jeśli przypadkowo aktywujesz tryb wpisywania i nie zauważysz wskaźnika, program automatycznie zamknie wpisywanie (<code>Esc</code>) po podanej liczbie sekund bezczynności.<br><br>Działa <b>tylko wtedy, gdy pole jest puste lub zawiera maksymalnie 1 znak</b> — gdy już piszesz zdanie (2+ znaki), automatyczne zamykanie nie będzie przeszkadzać.",
   "input.auto_close_sec_tip": "Po ilu sekundach bezczynności automatycznie wyłączać tryb wpisywania"
 }

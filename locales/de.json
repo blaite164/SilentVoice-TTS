@@ -1687,7 +1687,7 @@
   "vp.btn.active_tip": "Aktives Preset",
   "vp.btn.edit_tip": "Name und DSP-Einstellungen bearbeiten",
   "input.auto_close_chk": "⏱️ Eingabemodus bei Inaktivität automatisch beenden",
-  "input.auto_close_tip": "Wenn Sie den Eingabemodus versehentlich gestartet haben und nicht tippen, wird er nach der angegebenen Zeit automatisch geschlossen (wie Esc).",
-  "input.auto_close_help": "<b>Schutz vor versehentlichem Start:</b><br>Wenn Sie den Eingabemodus versehentlich aktiviert und den Hinweis übersehen haben, bricht die App die Eingabe nach der angegebenen Anzahl inaktiver Sekunden automatisch ab (<code>Esc</code>).<br><br>Jeder Tastendruck setzt den Timer zurück. Wenn oben das Speichern von Entwürfen aktiviert ist, bleibt unfertiger Text erhalten.",
+  "input.auto_close_tip": "Wenn der Eingabemodus versehentlich gestartet wurde und das Feld leer ist (oder höchstens 1 Zeichen enthält), wird er nach der angegebenen Zeit automatisch geschlossen (wie Esc).",
+  "input.auto_close_help": "<b>Schutz vor versehentlichem Start:</b><br>Wenn Sie den Eingabemodus versehentlich aktiviert und den Hinweis übersehen haben, bricht die App die Eingabe nach der angegebenen Anzahl inaktiver Sekunden automatisch ab (<code>Esc</code>).<br><br>Greift <b>nur bei leerem Feld oder höchstens 1 Zeichen</b> — sobald Sie tatsächlich schreiben (2+ Zeichen), unterbricht Sie das automatische Schließen nicht.",
   "input.auto_close_sec_tip": "Sekunden der Inaktivität bis zum automatischen Schließen der Eingabe"
 }

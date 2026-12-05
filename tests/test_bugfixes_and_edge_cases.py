@@ -2946,7 +2946,8 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
                     win._on_typing_mode_changed(True, "uk")
                     self.assertFalse(win._input_inactivity_timer.isActive())
 
-                    # Enable and set custom timeout (15s) -> arms timer for 15000 ms
+                    # Enable and set custom timeout (15s) -> arms timer for 15000 ms on empty buffer
+                    win.keyboard_hook._buffer = ""
                     win.chk_auto_close_input.setChecked(True)
                     win.spin_auto_close_input_sec.setValue(15)
                     self.assertTrue(win.spin_auto_close_input_sec.isEnabled())
@@ -2955,7 +2956,22 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
                     self.assertTrue(win._input_inactivity_timer.isActive())
                     self.assertEqual(win._input_inactivity_timer.interval(), 15000)
 
-                    # Timeout fires -> cleanly turns off typing mode (same as Esc)
+                    # 1 accidental character -> timer stays armed
+                    win.keyboard_hook._buffer = "w"
+                    win._on_typing_text_changed("w", "en")
+                    self.assertTrue(win._input_inactivity_timer.isActive())
+
+                    # 2+ characters (actually typing a phrase) -> timer stops and timeout does NOT cancel
+                    win.keyboard_hook._buffer = "При"
+                    win._on_typing_text_changed("При", "uk")
+                    self.assertFalse(win._input_inactivity_timer.isActive())
+                    win._on_input_inactivity_timeout()
+                    self.assertTrue(win.keyboard_hook.is_typing)
+
+                    # Cleared back to empty -> timer re-arms and timeout cleanly turns off typing mode (like Esc)
+                    win.keyboard_hook._buffer = ""
+                    win._on_typing_text_changed("", "uk")
+                    self.assertTrue(win._input_inactivity_timer.isActive())
                     win._on_input_inactivity_timeout()
                     self.assertFalse(win.keyboard_hook.is_typing)
                     self.assertFalse(win._input_inactivity_timer.isActive())

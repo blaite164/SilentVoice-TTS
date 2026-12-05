@@ -8834,7 +8834,7 @@ class MainWindow(QMainWindow):
         self.chk_auto_close_input.setToolTip(
             tr(
                 "input.auto_close_tip",
-                "Якщо випадково увімкнули набір і нічого не друкуєте, режим вводу автоматично закриється (як по Esc) через вказаний час.",
+                "Якщо випадково увімкнули набір і поле порожнє (або введено не більше 1 символу), режим вводу автоматично закриється (як по Esc) через вказаний час.",
             )
         )
         auto_close_row.addWidget(self.chk_auto_close_input)
@@ -8844,8 +8844,8 @@ class MainWindow(QMainWindow):
                 tr(
                     "input.auto_close_help",
                     "<b>Захист від випадкового запуску набору:</b><br>"
-                    "Якщо ви випадково активували режим вводу та не помітили індикатор, програма автоматично натисне закриття (<code>Esc</code>) після вказаної кількості секунд без натискань.<br><br>"
-                    "Кожне натискання клавіші скидає таймер, а якщо увімкнено збереження чернетки вище — недописаний текст збережеться.",
+                    "Якщо ви випадково активували режим вводу та не помітили індикатор, програма автоматично натисне закриття (<code>Esc</code>) після вказаної кількості секунд бездіяльності.<br><br>"
+                    "Спрацьовує <b>лише коли поле порожнє або введено не більше 1 символу</b> — якщо ви вже почали писати фразу (2+ символи), автозакриття не заважатиме.",
                 ),
             )
         )
@@ -12335,6 +12335,11 @@ class MainWindow(QMainWindow):
                 continuous=bool(config.get("continuous_chat_mode", False)),
             )
 
+    def _current_input_text(self) -> str:
+        if hasattr(self, "fallback_window") and self.fallback_window.isVisible():
+            return str(self.fallback_window.input_edit.text() or "")
+        return str(getattr(self.keyboard_hook, "_buffer", "") or "")
+
     def _arm_input_inactivity_timer(self) -> None:
         timer = getattr(self, "_input_inactivity_timer", None)
         if timer is None:
@@ -12347,6 +12352,10 @@ class MainWindow(QMainWindow):
             or (hasattr(self, "fallback_window") and self.fallback_window.isVisible())
         )
         if not is_active:
+            timer.stop()
+            return
+        # Працює лише коли нічого не написано або є щонайбільше 1 випадковий символ
+        if len(self._current_input_text().strip()) > 1:
             timer.stop()
             return
         try:
@@ -12362,6 +12371,8 @@ class MainWindow(QMainWindow):
 
     def _on_input_inactivity_timeout(self) -> None:
         if not bool(config.get("auto_close_input_enabled", False)):
+            return
+        if len(self._current_input_text().strip()) > 1:
             return
         if hasattr(self, "fallback_window") and self.fallback_window.isVisible():
             self.fallback_window.close_and_restore_focus(save_draft=True)
