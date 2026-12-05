@@ -2852,6 +2852,78 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         gc.collect()
         self.assertIsNone(ref())
 
+    def test_ctrl_shift_hotkey_sends_modifier_mask_key_to_prevent_layout_switch(self) -> None:
+        import ctypes
+        from core.win_api import (
+            KBDLLHOOKSTRUCT,
+            KeyboardHookManager,
+            VK_LSHIFT,
+            VK_SPACE,
+            WM_KEYDOWN,
+            WM_KEYUP,
+            _INPUT,
+            _LLKHF_INJECTED,
+            _VK_MODIFIER_MASK,
+        )
+
+        # Verify exact Win32 INPUT struct size (40 bytes on x64, 28 on x86)
+        expected_size = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
+        self.assertEqual(ctypes.sizeof(_INPUT), expected_size)
+
+        mgr = KeyboardHookManager()
+        mgr.update_from_config(
+            {
+                "hotkey_toggle_input": "Ctrl+Space",
+                "hotkey_conversation_mode": "Ctrl+Shift+Space",
+            }
+        )
+
+        mask_calls: list[bool] = []
+        next_hook_calls: list[int] = []
+
+        def _fake_next(_hook, _ncode, _wp, _lp):
+            next_hook_calls.append(_wp)
+            return 0
+
+        def _fire(vk_code: int, wparam: int, mods_set: set[str], flags: int = 0) -> int:
+            kb = KBDLLHOOKSTRUCT()
+            kb.vkCode = vk_code
+            kb.scanCode = 0
+            kb.flags = flags
+            with (
+                patch.object(mgr, "_get_pressed_modifiers", return_value=set(mods_set)),
+                patch("core.win_api.user32.CallNextHookEx", side_effect=_fake_next),
+                patch("core.win_api._send_modifier_mask_key", side_effect=lambda: mask_calls.append(True)),
+            ):
+                return mgr._low_level_keyboard_proc(0, wparam, ctypes.addressof(kb))
+
+        # 1. Ctrl+Shift+Space -> swallows Space AND sends modifier mask key once
+        res = _fire(VK_SPACE, WM_KEYDOWN, {"ctrl", "shift"})
+        self.assertEqual(res, 1)
+        self.assertEqual(len(mask_calls), 1)
+        _fire(VK_SPACE, WM_KEYUP, {"ctrl", "shift"})
+
+        # 2. Plain Ctrl+Shift alone (intentional layout switch) -> no mask key sent
+        mask_calls.clear()
+        _fire(VK_LSHIFT, WM_KEYDOWN, {"ctrl", "shift"})
+        _fire(VK_LSHIFT, WM_KEYUP, {"ctrl"})
+        self.assertEqual(mask_calls, [])
+
+        # 3. Plain Ctrl+Space -> no mask key needed
+        _fire(VK_SPACE, WM_KEYDOWN, {"ctrl"})
+        _fire(VK_SPACE, WM_KEYUP, {"ctrl"})
+        self.assertEqual(mask_calls, [])
+
+        # 4. Injected mask key (0xE8) passes straight through CallNextHookEx untouched
+        next_hook_calls.clear()
+        r_down = _fire(_VK_MODIFIER_MASK, WM_KEYDOWN, {"ctrl", "shift"}, flags=_LLKHF_INJECTED)
+        r_up = _fire(_VK_MODIFIER_MASK, WM_KEYUP, {"ctrl", "shift"}, flags=_LLKHF_INJECTED)
+        self.assertEqual(r_down, 0)
+        self.assertEqual(r_up, 0)
+        self.assertEqual(next_hook_calls, [WM_KEYDOWN, WM_KEYUP])
+        self.assertNotIn(_VK_MODIFIER_MASK, mgr._pressed_vks)
+        self.assertNotIn(_VK_MODIFIER_MASK, mgr._swallowed_vks)
+
 
 if __name__ == "__main__":
     unittest.main()

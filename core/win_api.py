@@ -310,6 +310,86 @@ user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
 user32.TranslateMessage.restype = wintypes.BOOL
 user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
 user32.DispatchMessageW.restype = LRESULT
+
+_INPUT_KEYBOARD = 1
+_KEYEVENTF_KEYUP = 0x0002
+_LLKHF_INJECTED = 0x00000010
+# Непризначений Win32 VK (як #MenuMaskKey в AutoHotkey): скасовує системне перемикання розкладки
+# (Ctrl+Shift / Alt+Shift) і активацію Alt-меню / Win-Start, коли хук перехоплює клавішу в комбінації.
+_VK_MODIFIER_MASK = 0xE8
+_MODIFIER_MASK_EXTRA_INFO = 0x53564D4B  # 'SVMK'
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
+class _INPUT_UNION(ctypes.Union):
+    _fields_ = [
+        ("mi", _MOUSEINPUT),
+        ("ki", _KEYBDINPUT),
+        ("hi", _HARDWAREINPUT),
+    ]
+
+
+class _INPUT(ctypes.Structure):
+    _anonymous_ = ("u",)
+    _fields_ = [
+        ("type", wintypes.DWORD),
+        ("u", _INPUT_UNION),
+    ]
+
+
+user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
+user32.SendInput.restype = wintypes.UINT
+
+
+def _send_modifier_mask_key() -> None:
+    """
+    Надсилає безпечну непризначену клавішу (0xE8 down+up), щоб Windows не сприйняла
+    відпускання Ctrl+Shift / Alt+Shift / Alt / Win як самостійне перемикання мови чи меню
+    після того, як наш хук поглинув основну клавішу комбінації (напр. Ctrl+Shift+Space).
+    """
+    try:
+        arr = (_INPUT * 2)()
+        arr[0].type = _INPUT_KEYBOARD
+        arr[0].ki = _KEYBDINPUT(wVk=_VK_MODIFIER_MASK, wScan=0, dwFlags=0, time=0, dwExtraInfo=_MODIFIER_MASK_EXTRA_INFO)
+        arr[1].type = _INPUT_KEYBOARD
+        arr[1].ki = _KEYBDINPUT(
+            wVk=_VK_MODIFIER_MASK,
+            wScan=0,
+            dwFlags=_KEYEVENTF_KEYUP,
+            time=0,
+            dwExtraInfo=_MODIFIER_MASK_EXTRA_INFO,
+        )
+        user32.SendInput(2, arr, ctypes.sizeof(_INPUT))
+    except Exception:
+        pass
 shell32.ShellExecuteW.argtypes = [
     wintypes.HWND,
     wintypes.LPCWSTR,
@@ -1685,19 +1765,32 @@ class KeyboardHookManager(QObject):
                 vk = int(kb.vkCode)
                 scan = int(kb.scanCode)
 
+                if vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED):
+                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
+
                 is_repeat = vk in self._pressed_vks
                 self._pressed_vks.add(vk)
 
                 mod_name = _vk_to_mod_name(vk)
                 is_modifier_vk = mod_name is not None
 
-                def _swallow_key() -> int:
-                    self._swallowed_vks.add(vk)
-                    return 1
-
                 mods = self._get_pressed_modifiers()
                 if mod_name:
                     mods.add(mod_name)
+
+                def _swallow_key() -> int:
+                    self._swallowed_vks.add(vk)
+                    if (
+                        not is_modifier_vk
+                        and not is_repeat
+                        and (
+                            ("shift" in mods and ("ctrl" in mods or "alt" in mods))
+                            or "alt" in mods
+                            or "win" in mods
+                        )
+                    ):
+                        _send_modifier_mask_key()
+                    return 1
 
                 # 1. Якщо активний діалог запису нового хоткею в налаштуваннях
                 if self._recording_hotkey:
@@ -2008,6 +2101,8 @@ class KeyboardHookManager(QObject):
             try:
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 vk = int(kb.vkCode)
+                if vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED):
+                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
                 self._pressed_vks.discard(vk)
                 was_swallowed = vk in self._swallowed_vks
                 if was_swallowed:
