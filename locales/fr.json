@@ -1685,5 +1685,9 @@
   "vp.edit_dlg.err_empty_name": "Veuillez saisir un nom de préréglage.",
   "vp.btn.apply_tip": "Appliquer le préréglage",
   "vp.btn.active_tip": "Préréglage actif",
-  "vp.btn.edit_tip": "Modifier le nom et les paramètres DSP"
+  "vp.btn.edit_tip": "Modifier le nom et les paramètres DSP",
+  "input.auto_close_chk": "⏱️ Désactiver automatiquement la saisie en cas d'inactivité",
+  "input.auto_close_tip": "Si vous avez activé la saisie par erreur sans rien taper, elle se fermera automatiquement (comme avec Échap) après le délai indiqué.",
+  "input.auto_close_help": "<b>Protection contre l'activation accidentelle :</b><br>Si vous avez lancé le mode saisie par mégarde sans remarquer l'indicateur, l'application annulera automatiquement la saisie (<code>Esc</code>) après le nombre de secondes d'inactivité défini.<br><br>Chaque frappe réinitialise le minuteur et, si la sauvegarde de brouillon est activée ci-dessus, le texte inachevé est conservé.",
+  "input.auto_close_sec_tip": "Nombre de secondes d'inactivité avant de fermer automatiquement la saisie"
 }

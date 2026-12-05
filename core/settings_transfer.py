@@ -51,6 +51,8 @@ CATEGORY_KEYS: Dict[str, tuple[str, ...]] = {
         "sound_feedback_volume",
         "save_draft_on_close",
         "draft_keep_ttl_sec",
+        "auto_close_input_enabled",
+        "auto_close_input_sec",
         "game_mode_enabled",
         "game_emergency_cancel",
         "game_mouse_sensitivity",

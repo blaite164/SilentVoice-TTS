@@ -355,6 +355,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "sound_feedback_volume": 100,
     "save_draft_on_close": True,
     "draft_keep_ttl_sec": 10,
+    "auto_close_input_enabled": False,
+    "auto_close_input_sec": 20,
     "game_mode_enabled": True,
     "game_emergency_cancel": True,
     "game_mouse_sensitivity": "low",

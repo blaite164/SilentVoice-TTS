@@ -8825,6 +8825,59 @@ class MainWindow(QMainWindow):
         self.spin_draft_keep_ttl.valueChanged.connect(lambda _v: _sync_general_draft_settings())
         self.spin_draft_keep_ttl.setEnabled(self.chk_save_draft_on_close.isChecked())
 
+        auto_close_row = QHBoxLayout()
+        auto_close_row.setSpacing(8)
+        self.chk_auto_close_input = WrappingCheckBox(
+            tr("input.auto_close_chk", "⏱️ Автоматично вимикати режим вводу при бездіяльності")
+        )
+        self.chk_auto_close_input.setChecked(bool(config.get("auto_close_input_enabled", False)))
+        self.chk_auto_close_input.setToolTip(
+            tr(
+                "input.auto_close_tip",
+                "Якщо випадково увімкнули набір і нічого не друкуєте, режим вводу автоматично закриється (як по Esc) через вказаний час.",
+            )
+        )
+        auto_close_row.addWidget(self.chk_auto_close_input)
+        auto_close_row.addWidget(
+            HelpButton(
+                tr("input.auto_close_chk", "⏱️ Автоматично вимикати режим вводу при бездіяльності"),
+                tr(
+                    "input.auto_close_help",
+                    "<b>Захист від випадкового запуску набору:</b><br>"
+                    "Якщо ви випадково активували режим вводу та не помітили індикатор, програма автоматично натисне закриття (<code>Esc</code>) після вказаної кількості секунд без натискань.<br><br>"
+                    "Кожне натискання клавіші скидає таймер, а якщо увімкнено збереження чернетки вище — недописаний текст збережеться.",
+                ),
+            )
+        )
+        self.spin_auto_close_input_sec = QtSpinBox()
+        self.spin_auto_close_input_sec.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.spin_auto_close_input_sec.setRange(5, 300)
+        self.spin_auto_close_input_sec.setSuffix(tr("input.game_draft_ttl_suffix", " с"))
+        self.spin_auto_close_input_sec.setFixedWidth(76)
+        self.spin_auto_close_input_sec.setToolTip(
+            tr("input.auto_close_sec_tip", "Через скільки секунд бездіяльності автоматично вимикати режим вводу")
+        )
+        self.spin_auto_close_input_sec.setValue(max(5, min(300, int(config.get("auto_close_input_sec", 20) or 20))))
+        auto_close_row.addWidget(self.spin_auto_close_input_sec)
+        auto_close_row.addStretch(1)
+        ex_col.addLayout(auto_close_row)
+
+        def _sync_auto_close_input_settings() -> None:
+            on = self.chk_auto_close_input.isChecked()
+            self.spin_auto_close_input_sec.setEnabled(on)
+            config.update({
+                "auto_close_input_enabled": on,
+                "auto_close_input_sec": int(self.spin_auto_close_input_sec.value()),
+            })
+            if on:
+                self._arm_input_inactivity_timer()
+            else:
+                self._stop_input_inactivity_timer()
+
+        self.chk_auto_close_input.toggled.connect(lambda _v: _sync_auto_close_input_settings())
+        self.spin_auto_close_input_sec.valueChanged.connect(lambda _v: _sync_auto_close_input_settings())
+        self.spin_auto_close_input_sec.setEnabled(self.chk_auto_close_input.isChecked())
+
         lay.addWidget(extra_card)
 
         # Інтеграція з чатом Twitch (без реєстрації на dev.twitch.tv)
@@ -12196,6 +12249,11 @@ class MainWindow(QMainWindow):
         self.fallback_window.stop_requested.connect(tts_manager.stop_current)
         self.fallback_window.repeat_requested.connect(tts_manager.repeat_last)
         self.fallback_window.live_text_changed.connect(obs_server.broadcast_live_typing)
+        self.fallback_window.input_edit.textChanged.connect(lambda _t: self._arm_input_inactivity_timer())
+
+        self._input_inactivity_timer = QTimer(self)
+        self._input_inactivity_timer.setSingleShot(True)
+        self._input_inactivity_timer.timeout.connect(self._on_input_inactivity_timeout)
 
         tts_manager.speech_started.connect(self._on_speech_started)
         tts_manager.history_updated.connect(self._refresh_history_list)
@@ -12277,13 +12335,50 @@ class MainWindow(QMainWindow):
                 continuous=bool(config.get("continuous_chat_mode", False)),
             )
 
+    def _arm_input_inactivity_timer(self) -> None:
+        timer = getattr(self, "_input_inactivity_timer", None)
+        if timer is None:
+            return
+        if not bool(config.get("auto_close_input_enabled", False)):
+            timer.stop()
+            return
+        is_active = bool(
+            getattr(self.keyboard_hook, "is_typing", False)
+            or (hasattr(self, "fallback_window") and self.fallback_window.isVisible())
+        )
+        if not is_active:
+            timer.stop()
+            return
+        try:
+            sec = max(5, min(300, int(config.get("auto_close_input_sec", 20) or 20)))
+        except (TypeError, ValueError):
+            sec = 20
+        timer.start(sec * 1000)
+
+    def _stop_input_inactivity_timer(self) -> None:
+        timer = getattr(self, "_input_inactivity_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+
+    def _on_input_inactivity_timeout(self) -> None:
+        if not bool(config.get("auto_close_input_enabled", False)):
+            return
+        if hasattr(self, "fallback_window") and self.fallback_window.isVisible():
+            self.fallback_window.close_and_restore_focus(save_draft=True)
+            self._on_fallback_cancelled()
+            return
+        if getattr(self.keyboard_hook, "is_typing", False):
+            self.keyboard_hook.set_typing_mode(False)
+
     def _on_typing_mode_changed(self, is_typing: bool, lang_code: str) -> None:
         if self.keyboard_hook.uses_popup_window:
             if is_typing:
                 audio_router.play_feedback_beep("start")
                 self.fallback_window.open_and_focus(continuous=self.keyboard_hook.is_continuous_active)
                 self._update_typing_sidebar_btn(True)
+                self._arm_input_inactivity_timer()
             else:
+                self._stop_input_inactivity_timer()
                 self.fallback_window.close_and_restore_focus()
                 obs_server.broadcast_clear_live_typing()
                 self._update_typing_sidebar_btn(False)
@@ -12293,7 +12388,9 @@ class MainWindow(QMainWindow):
             audio_router.play_feedback_beep("start")
             self.overlay.show_typing("", lang_code)
             self._update_typing_sidebar_btn(True)
+            self._arm_input_inactivity_timer()
         else:
+            self._stop_input_inactivity_timer()
             self.overlay.hide_overlay()
             obs_server.broadcast_clear_live_typing()
             self._update_typing_sidebar_btn(False)
@@ -12301,13 +12398,16 @@ class MainWindow(QMainWindow):
     def _on_typing_text_changed(self, text: str, lang_code: str) -> None:
         self.overlay.show_typing(text, lang_code)
         obs_server.broadcast_live_typing(text)
+        self._arm_input_inactivity_timer()
 
     def _on_hook_send_triggered(self, text: str) -> None:
         if self.keyboard_hook.is_typing:
             # У режимі постійного спілкування (діалогу) набір залишається активним!
             self.overlay.show_typing("", self.keyboard_hook.get_current_lang_code())
             self._update_typing_sidebar_btn(True)
+            self._arm_input_inactivity_timer()
         else:
+            self._stop_input_inactivity_timer()
             self.overlay.hide_overlay()
             self._update_typing_sidebar_btn(False)
         if bool(config.get("obs_show_live_typing", False)) and str(config.get("obs_live_typing_mode", "typing_and_enter")) == "typing_only":
@@ -12315,6 +12415,7 @@ class MainWindow(QMainWindow):
         self._trigger_speak(text)
 
     def _on_hook_cancel_triggered(self) -> None:
+        self._stop_input_inactivity_timer()
         audio_router.play_feedback_beep("cancel")
         self.overlay.hide_overlay()
         obs_server.broadcast_clear_live_typing()
@@ -12323,6 +12424,10 @@ class MainWindow(QMainWindow):
     def _on_fallback_submitted(self, text: str) -> None:
         still_open = self.fallback_window.isVisible()
         self.keyboard_hook._is_typing = still_open
+        if still_open:
+            self._arm_input_inactivity_timer()
+        else:
+            self._stop_input_inactivity_timer()
         self.overlay.hide_overlay()
         self._update_typing_sidebar_btn(still_open)
         if bool(config.get("obs_show_live_typing", False)) and str(config.get("obs_live_typing_mode", "typing_and_enter")) == "typing_only":
@@ -12330,6 +12435,7 @@ class MainWindow(QMainWindow):
         self._trigger_speak(text)
 
     def _on_fallback_cancelled(self) -> None:
+        self._stop_input_inactivity_timer()
         self.keyboard_hook._is_typing = False
         self.keyboard_hook._session_continuous = False
         self.overlay.hide_overlay()

@@ -1685,5 +1685,9 @@
   "vp.edit_dlg.err_empty_name": "Please enter a preset name.",
   "vp.btn.apply_tip": "Apply preset",
   "vp.btn.active_tip": "Active preset",
-  "vp.btn.edit_tip": "Edit name and DSP settings"
+  "vp.btn.edit_tip": "Edit name and DSP settings",
+  "input.auto_close_chk": "⏱️ Automatically turn off input mode on inactivity",
+  "input.auto_close_tip": "If you accidentally opened typing mode and stop typing, input will close automatically (same as pressing Esc) after the specified time.",
+  "input.auto_close_help": "<b>Protection against accidental activation:</b><br>If you accidentally activated typing mode and did not notice the indicator, the app will automatically cancel input (<code>Esc</code>) after the specified number of idle seconds.<br><br>Every keystroke resets the timer, and if draft saving is enabled above, your unfinished text will be saved.",
+  "input.auto_close_sec_tip": "Seconds of inactivity before automatically turning off input mode"
 }

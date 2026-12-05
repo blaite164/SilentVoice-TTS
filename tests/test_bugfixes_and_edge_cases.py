@@ -2924,6 +2924,48 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         self.assertNotIn(_VK_MODIFIER_MASK, mgr._pressed_vks)
         self.assertNotIn(_VK_MODIFIER_MASK, mgr._swallowed_vks)
 
+    def test_auto_close_input_inactivity_timer_cancels_typing_like_esc(self) -> None:
+        import copy
+        from PySide6.QtWidgets import QApplication
+        from ui.main_window import MainWindow
+
+        _app = QApplication.instance() or QApplication([])
+        orig_data = copy.deepcopy(config._data)
+        try:
+            config._data["auto_close_input_enabled"] = False
+            config._data["auto_close_input_sec"] = 20
+            with patch.object(config, "save", return_value=None):
+                win = MainWindow()
+                try:
+                    self.assertFalse(win.chk_auto_close_input.isChecked())
+                    self.assertFalse(win.spin_auto_close_input_sec.isEnabled())
+                    self.assertEqual(win.spin_auto_close_input_sec.value(), 20)
+
+                    # Disabled: typing does not arm inactivity timer
+                    win.keyboard_hook._is_typing = True
+                    win._on_typing_mode_changed(True, "uk")
+                    self.assertFalse(win._input_inactivity_timer.isActive())
+
+                    # Enable and set custom timeout (15s) -> arms timer for 15000 ms
+                    win.chk_auto_close_input.setChecked(True)
+                    win.spin_auto_close_input_sec.setValue(15)
+                    self.assertTrue(win.spin_auto_close_input_sec.isEnabled())
+                    self.assertTrue(config.get("auto_close_input_enabled"))
+                    self.assertEqual(config.get("auto_close_input_sec"), 15)
+                    self.assertTrue(win._input_inactivity_timer.isActive())
+                    self.assertEqual(win._input_inactivity_timer.interval(), 15000)
+
+                    # Timeout fires -> cleanly turns off typing mode (same as Esc)
+                    win._on_input_inactivity_timeout()
+                    self.assertFalse(win.keyboard_hook.is_typing)
+                    self.assertFalse(win._input_inactivity_timer.isActive())
+                finally:
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            config._data = orig_data
+
 
 if __name__ == "__main__":
     unittest.main()

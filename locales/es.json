@@ -1685,5 +1685,9 @@
   "vp.edit_dlg.err_empty_name": "Introduce un nombre para el preajuste.",
   "vp.btn.apply_tip": "Aplicar preajuste",
   "vp.btn.active_tip": "Preajuste activo",
-  "vp.btn.edit_tip": "Editar nombre y ajustes de DSP"
+  "vp.btn.edit_tip": "Editar nombre y ajustes de DSP",
+  "input.auto_close_chk": "⏱️ Desactivar el modo de entrada automáticamente por inactividad",
+  "input.auto_close_tip": "Si activaste el modo de escritura por accidente y no escribes nada, se cerrará automáticamente (igual que pulsar Esc) tras el tiempo indicado.",
+  "input.auto_close_help": "<b>Protección contra activación accidental:</b><br>Si activaste el modo de entrada sin darte cuenta del indicador, la aplicación cancelará la escritura automáticamente (<code>Esc</code>) tras los segundos de inactividad indicados.<br><br>Cada pulsación reinicia el temporizador y, si el guardado de borradores está activado arriba, se conservará el texto sin terminar.",
+  "input.auto_close_sec_tip": "Segundos de inactividad antes de cerrar automáticamente el modo de entrada"
 }
