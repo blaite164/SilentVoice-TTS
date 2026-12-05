@@ -127,6 +127,48 @@ def apply_volume_and_limiter(samples: np.ndarray, volume_percent: int) -> np.nda
     return np.clip(scaled, -1.0, 1.0).astype(np.float32)
 
 
+_SOUND_MAPPER_TOKENS: Tuple[str, ...] = (
+    "sound mapper",
+    "soundmapper",
+    "переназначение звуков",
+    "засіб зіставлення звуку",
+    "перепризначення звуков",
+    "asignador de sonido",
+    "mappeur de sons",
+    "mapowanie dźwięku",
+)
+
+_PRIMARY_SOUND_DRIVER_TOKENS: Tuple[str, ...] = (
+    "primary sound",
+    "первичный звуковой драйвер",
+    "первичный драйвер записи",
+    "основний звуковий драйвер",
+    "первинний звуковий драйвер",
+    "основний драйвер запису",
+    "primärer soundtreiber",
+    "primärer soundaufnahmetreiber",
+    "controlador primario de sonido",
+    "controlador primario de captura",
+    "périphérique audio principal",
+    "pilote de capture audio principal",
+    "podstawowy sterownik dźwięku",
+    "główny sterownik dźwięku",
+    "podstawowy sterownik przechwytywania",
+)
+
+
+def _is_sound_mapper_name(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    return bool(low) and any(tok in low for tok in _SOUND_MAPPER_TOKENS)
+
+
+def _is_virtual_default_device_name(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    if not low:
+        return True
+    return any(tok in low for tok in _SOUND_MAPPER_TOKENS) or any(tok in low for tok in _PRIMARY_SOUND_DRIVER_TOKENS)
+
+
 def get_output_devices() -> List[Dict[str, object]]:
     """
     Повертає чистий список пристроїв виводу звуку без дублікатів між драйверами.
@@ -157,7 +199,7 @@ def get_output_devices() -> List[Dict[str, object]]:
                     continue
                 full_name = str(dev.get("name", "")).strip()
                 low_full = full_name.lower()
-                if not full_name or "sound mapper" in low_full or "primary sound" in low_full:
+                if _is_virtual_default_device_name(full_name):
                     continue
                 exact_full_map.setdefault(low_full, full_name)
                 prefix31_map.setdefault(low_full[:31], full_name)
@@ -175,7 +217,7 @@ def get_output_devices() -> List[Dict[str, object]]:
                 continue
             raw_name = str(dev.get("name", "")).strip()
             low_raw = raw_name.lower()
-            if not raw_name or "sound mapper" in low_raw or "primary sound" in low_raw:
+            if _is_virtual_default_device_name(raw_name):
                 continue
             if low_raw in seen_mme_raw:
                 continue
@@ -236,8 +278,7 @@ def get_input_devices() -> List[Dict[str, object]]:
                 if h_name != api_target:
                     continue
                 full_name = str(dev.get("name", "")).strip()
-                low = full_name.lower()
-                if full_name and "sound mapper" not in low and "primary sound" not in low:
+                if not _is_virtual_default_device_name(full_name):
                     prefix = full_name[:26].lower()
                     if prefix not in full_names_map:
                         full_names_map[prefix] = full_name
@@ -252,9 +293,7 @@ def get_input_devices() -> List[Dict[str, object]]:
             raw_name = str(dev.get("name", "")).strip()
             low_raw = raw_name.lower()
             if (
-                not raw_name
-                or "sound mapper" in low_raw
-                or "primary sound" in low_raw
+                _is_virtual_default_device_name(raw_name)
                 or "cable" in low_raw
                 or "vb-audio" in low_raw
             ):
@@ -499,7 +538,7 @@ def _get_sound_mapper_output_index() -> Optional[int]:
                 continue
             h_idx = int(dev.get("hostapi", -1))
             h_name = hostapis[h_idx]["name"] if 0 <= h_idx < len(hostapis) else ""
-            if h_name == "MME" and "sound mapper" in str(dev.get("name", "")).lower():
+            if h_name == "MME" and _is_sound_mapper_name(str(dev.get("name", ""))):
                 return idx
     except Exception:
         pass

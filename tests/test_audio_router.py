@@ -1148,6 +1148,30 @@ class LiveVolumeTests(unittest.TestCase):
         player._callback(out5, 512, None, None)
         self.assertAlmostEqual(float(out5[-1, 0]), 0.0, places=3)
 
+    def test_localized_sound_mapper_and_primary_driver_filtered_out(self) -> None:
+        fake_hostapis = [
+            {"name": "MME"},
+            {"name": "Windows DirectSound"},
+            {"name": "Windows WASAPI"},
+        ]
+        fake_devices = [
+            {"name": "Переназначение звуковых устр. - Input", "hostapi": 0, "max_input_channels": 2, "max_output_channels": 0, "default_samplerate": 44100},
+            {"name": "Переназначение звуковых устр. - Output", "hostapi": 0, "max_input_channels": 0, "max_output_channels": 2, "default_samplerate": 44100},
+            {"name": "Первичный звуковой драйвер", "hostapi": 1, "max_input_channels": 0, "max_output_channels": 2, "default_samplerate": 44100},
+            {"name": "Засіб зіставлення звуку - Output", "hostapi": 0, "max_input_channels": 0, "max_output_channels": 2, "default_samplerate": 44100},
+            {"name": "Speakers (Realtek(R) Audio)", "hostapi": 0, "max_input_channels": 0, "max_output_channels": 2, "default_samplerate": 48000},
+            {"name": "Microphone (USB Audio)", "hostapi": 0, "max_input_channels": 1, "max_output_channels": 0, "default_samplerate": 48000},
+        ]
+        with (
+            patch.object(audio_router_mod.sd, "query_hostapis", return_value=fake_hostapis),
+            patch.object(audio_router_mod.sd, "query_devices", return_value=fake_devices),
+        ):
+            outs = audio_router_mod.get_output_devices()
+            ins = audio_router_mod.get_input_devices()
+            self.assertEqual([d["name"] for d in outs], ["Speakers (Realtek(R) Audio)"])
+            self.assertEqual([d["name"] for d in ins], ["Microphone (USB Audio)"])
+            self.assertEqual(audio_router_mod._get_sound_mapper_output_index(), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
