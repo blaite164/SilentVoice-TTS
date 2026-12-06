@@ -7495,7 +7495,7 @@ class MainWindow(QMainWindow):
                 if vp is not None:
                     vp.update()
         self._restore_vp_scroll_pos(scroll_area, saved_scroll)
-        tts_manager.schedule_smart_warmup(1.2, "voice_preset_changed")
+        tts_manager.schedule_smart_warmup(0.25, "voice_preset_changed")
         if from_hotkey and preset:
             self._on_status_changed(
                 tr("vp.status.switched", "Пресет голосу: {name}", name=str(preset.get("name", "")))

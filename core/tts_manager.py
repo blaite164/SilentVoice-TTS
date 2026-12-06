@@ -641,11 +641,20 @@ class TTSEngineManager(
             return
         from core.win_api import set_current_thread_low_priority
 
+        prev_switch = sys.getswitchinterval()
+        try:
+            sys.setswitchinterval(0.001)
+        except Exception:
+            pass
         set_current_thread_low_priority(True)
         try:
             self._run_smart_warmup_locked(reason, retry)
         finally:
             set_current_thread_low_priority(False)
+            try:
+                sys.setswitchinterval(prev_switch)
+            except Exception:
+                pass
             self._warmup_exec_lock.release()
 
 
