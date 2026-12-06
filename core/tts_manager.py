@@ -602,6 +602,16 @@ class TTSEngineManager(
         self._warmed_models = {item for item in self._warmed_models if item[0] != engine_id}
 
 
+    def notify_ui_interaction(self) -> None:
+        """Фіксує час останньої активної дії користувача в GUI, щоб фоновий прогрів не заважав клікам/повзункам."""
+        self._last_ui_interaction_ts = time.monotonic()
+
+    def _is_ui_recently_active(self, idle_sec: float = 2.5) -> bool:
+        last_ts = float(getattr(self, "_last_ui_interaction_ts", 0.0) or 0.0)
+        if last_ts <= 0.0:
+            return False
+        return (time.monotonic() - last_ts) < idle_sec
+
     def schedule_smart_warmup(self, delay_sec: float = 2.5, reason: str = "startup", _retry: int = 0) -> None:
         """
         Планує розумний фоновий прогрів TTS-рушіїв (локальних та онлайн) і DSP-бібліотек
@@ -701,6 +711,11 @@ class TTSEngineManager(
                 self.schedule_smart_warmup(delay_sec=5.0, reason=f"{reason}:busy", _retry=retry + 1)
             return
 
+        if self._is_ui_recently_active(2.5):
+            if retry < 20:
+                self.schedule_smart_warmup(delay_sec=2.5, reason=f"{reason}:ui_active", _retry=retry + 1)
+            return
+
         avail_mb, low_power, cpu_pct = self._get_system_resources_for_warmup()
         if cpu_pct > 92.0:
             if retry < 6:
@@ -745,6 +760,10 @@ class TTSEngineManager(
                 time.sleep(0.04)
 
             for engine_id, voice_id, cache_key, role in pending_targets:
+                if self._is_ui_recently_active(2.0):
+                    if retry < 20:
+                        self.schedule_smart_warmup(delay_sec=2.5, reason=f"{reason}:ui_active", _retry=retry + 1)
+                    return
                 if (
                     not self._running
                     or self._is_synthesizing

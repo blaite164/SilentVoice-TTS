@@ -1392,7 +1392,7 @@ class MainWindow(QMainWindow):
 
         QTimer.singleShot(150, self._apply_window_capture_protection)
         QTimer.singleShot(160, self._apply_native_win_icon)
-        QTimer.singleShot(1200, lambda: tts_manager.schedule_smart_warmup(0.3, "startup"))
+        QTimer.singleShot(2200, lambda: tts_manager.schedule_smart_warmup(0.5, "startup"))
         self.startup_update_found.connect(self._on_startup_update_found)
         QTimer.singleShot(700, self._check_post_update_notice)
         QTimer.singleShot(4500, self._auto_check_for_updates_on_startup)
@@ -1401,6 +1401,8 @@ class MainWindow(QMainWindow):
         """Знімає фокус із текстових та числових полів при натисканні Esc або при кліку поза полем вводу."""
         try:
             ev_type = event.type()
+            if ev_type in (QEvent.Type.MouseButtonPress, QEvent.Type.Wheel, QEvent.Type.KeyPress):
+                tts_manager.notify_ui_interaction()
             if ev_type == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
                 fw = QApplication.focusWidget()
                 if fw is not None and fw.window() is self:

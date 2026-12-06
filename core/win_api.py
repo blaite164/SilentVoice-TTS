@@ -2345,15 +2345,16 @@ def is_running_as_admin() -> bool:
 
 def set_current_thread_low_priority(low: bool = True) -> bool:
     """
-    Знижує (THREAD_PRIORITY_LOWEST = -2) або повертає (THREAD_PRIORITY_NORMAL = 0)
-    пріоритет поточного фонового потоку Windows, щоб важкий прогрів моделей не лагав GUI.
+    Знижує (THREAD_PRIORITY_BELOW_NORMAL = -1) або повертає (THREAD_PRIORITY_NORMAL = 0)
+    пріоритет поточного фонового потоку Windows, щоб важкий прогрів моделей не лагав GUI
+    (без priority inversion на Python GIL).
     """
     try:
         kernel32.GetCurrentThread.restype = wintypes.HANDLE
         kernel32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
         kernel32.SetThreadPriority.restype = wintypes.BOOL
         handle = kernel32.GetCurrentThread()
-        prio = -2 if low else 0
+        prio = -1 if low else 0
         return bool(kernel32.SetThreadPriority(handle, prio))
     except Exception:
         return False
