@@ -7849,6 +7849,7 @@ class MainWindow(QMainWindow):
                     "gate_db": float(sl_gate.value()),
                 },
                 voice_id,
+                deferred=True,
             )
 
         def _reset_current_dsp() -> None:

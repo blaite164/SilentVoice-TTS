@@ -111,17 +111,28 @@ def get_engine_dsp_settings(engine_id: str, voice_id: str = "") -> Dict[str, Any
     return merged
 
 
-def save_engine_dsp_settings(engine_id: str, settings: Dict[str, Any], voice_id: str = "") -> None:
+def save_engine_dsp_settings(
+    engine_id: str,
+    settings: Dict[str, Any],
+    voice_id: str = "",
+    *,
+    deferred: bool = False,
+) -> None:
     """Зберігає словник налаштувань DSP для вказаного TTS-движка (та/або конкретного голосу)."""
     if not engine_id:
         return
+    cfg = (tm_ns() or sys.modules[__name__]).config
     key, merged = _resolve_dsp_key_and_defaults(engine_id, voice_id)
-    all_dsp = dict((tm_ns() or sys.modules[__name__]).config.get("engine_dsp_settings", {}) or {})
+    all_dsp = dict(cfg.get("engine_dsp_settings", {}) or {})
     if isinstance(all_dsp.get(key), dict):
         merged.update(all_dsp[key])
     merged.update(settings)
     all_dsp[key] = merged
-    (tm_ns() or sys.modules[__name__]).config.set("engine_dsp_settings", all_dsp)
+    if deferred:
+        cfg.set("engine_dsp_settings", all_dsp, auto_save=False)
+        cfg.schedule_save(0.22)
+    else:
+        cfg.set("engine_dsp_settings", all_dsp)
 
 
 def _fx_highpass(x: np.ndarray, sr: int, cutoff: float = 80.0, order: int = 2) -> np.ndarray:
