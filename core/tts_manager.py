@@ -629,9 +629,13 @@ class TTSEngineManager(
             if retry < 6 and self._running:
                 self.schedule_smart_warmup(delay_sec=3.0, reason=f"{reason}:overlap", _retry=retry + 1)
             return
+        from core.win_api import set_current_thread_low_priority
+
+        set_current_thread_low_priority(True)
         try:
             self._run_smart_warmup_locked(reason, retry)
         finally:
+            set_current_thread_low_priority(False)
             self._warmup_exec_lock.release()
 
 
@@ -713,6 +717,7 @@ class TTSEngineManager(
                 if not self._running or self._is_synthesizing or self._active_downloads > 0 or not self._queue.empty():
                     break
                 self._prewarm_dsp_libs(engine_id, voice_id)
+                time.sleep(0.04)
 
             for engine_id, voice_id, provider, role in pending_online:
                 if (
@@ -737,6 +742,7 @@ class TTSEngineManager(
                     print(f"[TTSWarmup] Онлайн-рушій {provider} ({voice_id}) [{role}] прогрітий за {dt_ms} мс [{reason}]", flush=True)
                 except Exception as exc:
                     print(f"[TTSWarmup] Попередній прогрів {provider} пропущено: {exc}", file=sys.stderr, flush=True)
+                time.sleep(0.04)
 
             for engine_id, voice_id, cache_key, role in pending_targets:
                 if (
@@ -770,6 +776,7 @@ class TTSEngineManager(
                     self.status_changed.emit(tr("tts.status.warming_up", "⏳ Підготовка голосу ({title})...", title=title))
 
                 t0 = time.perf_counter()
+                time.sleep(0.05)
                 try:
                     voices = ENGINE_SPECS.get(engine_id, {}).get("voices", [])
                     v_entry = next((v for v in voices if str(v.get("id")) == voice_id), None)
@@ -777,7 +784,7 @@ class TTSEngineManager(
                     warmed_ok = True
                     if engine_id == "qwen3_tts":
                         from core.llama_tts import warmup_qwen3_tts
-                        warmed_ok = bool(warmup_qwen3_tts())
+                        warmed_ok = bool(warmup_qwen3_tts(lang=v_lang))
                     elif engine_id == "omnivoice":
                         from core.omnivoice_tts import warmup_omnivoice_tts
                         warmed_ok = bool(warmup_omnivoice_tts(lang=v_lang))

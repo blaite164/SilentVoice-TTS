@@ -146,7 +146,10 @@ def estimate_qwen3_n_predict(
 
 
 def _hidden_process_kwargs() -> Dict[str, Any]:
-    return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+    if os.name != "nt":
+        return {}
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
+    return {"creationflags": flags}
 
 
 def is_runtime_installed() -> bool:
