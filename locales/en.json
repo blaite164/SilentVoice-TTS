@@ -1695,6 +1695,5 @@
   "vp.edit_dlg.apply_to_all_tip": "<b>On:</b> the preset <b>does not change</b> your current voice or TTS service — it only applies volume, speed, pitch, and audio filters to whichever voice is active right now.<br><i>Great for reusable effects like \"Quiet\", \"Fast\", or \"Deeper voice\".</i><br><br><b>Off:</b> selecting this preset switches to the specific service and voice chosen below, together with these effects.",
   "vp.edit_dlg.engine_lbl": "Service / engine:",
   "vp.edit_dlg.voice_lbl": "Voice:",
-  "vp.row.all_voices": "All voices",
-  "vp.edit_dlg.apply_to_all_help_title": "How \"Apply to all voices\" works"
+  "vp.row.all_voices": "All voices"
 }

@@ -1695,6 +1695,5 @@
   "vp.edit_dlg.apply_to_all_tip": "<b>Activado:</b> el preajuste <b>no cambia</b> tu voz ni el servicio TTS actual — solo aplica el volumen, la velocidad, el tono y los filtros a la voz que tengas activa en ese momento.<br><i>Útil para efectos universales como «Suave», «Rápido» o «Voz más grave».</i><br><br><b>Desactivado:</b> al activar este preajuste, el programa cambia al servicio y la voz elegidos abajo junto con estos efectos.",
   "vp.edit_dlg.engine_lbl": "Servicio / motor:",
   "vp.edit_dlg.voice_lbl": "Voz:",
-  "vp.row.all_voices": "Todas las voces",
-  "vp.edit_dlg.apply_to_all_help_title": "Cómo funciona «Aplicar a todas las voces»"
+  "vp.row.all_voices": "Todas las voces"
 }

@@ -1695,6 +1695,5 @@
   "vp.edit_dlg.apply_to_all_tip": "<b>Activé :</b> la présélection <b>ne change pas</b> votre voix ni votre service TTS actuel — elle applique uniquement le volume, la vitesse, la hauteur et les filtres à la voix active.<br><i>Pratique pour des effets universels comme « Doux », « Rapide » ou « Voix plus grave ».</i><br><br><b>Désactivé :</b> le programme bascule vers le service et la voix choisis ci-dessous, avec ces effets.",
   "vp.edit_dlg.engine_lbl": "Service / moteur :",
   "vp.edit_dlg.voice_lbl": "Voix :",
-  "vp.row.all_voices": "Toutes les voix",
-  "vp.edit_dlg.apply_to_all_help_title": "Fonctionnement de « Appliquer à toutes les voix »"
+  "vp.row.all_voices": "Toutes les voix"
 }

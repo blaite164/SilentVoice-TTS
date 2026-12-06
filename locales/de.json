@@ -1695,6 +1695,5 @@
   "vp.edit_dlg.apply_to_all_tip": "<b>Ein:</b> das Preset <b>ändert nicht</b> deine aktuelle Stimme oder den TTS-Dienst — es wendet nur Lautstärke, Geschwindigkeit, Tonhöhe und Filter auf die gerade aktive Stimme an.<br><i>Praktisch für universelle Effekte wie „Leise“, „Schnell“ oder „Tiefere Stimme“.</i><br><br><b>Aus:</b> beim Aktivieren wechselt das Programm zu dem unten gewählten Dienst und der Stimme samt diesen Effekten.",
   "vp.edit_dlg.engine_lbl": "Dienst / Engine:",
   "vp.edit_dlg.voice_lbl": "Stimme:",
-  "vp.row.all_voices": "Alle Stimmen",
-  "vp.edit_dlg.apply_to_all_help_title": "So funktioniert „Auf alle Stimmen anwenden“"
+  "vp.row.all_voices": "Alle Stimmen"
 }

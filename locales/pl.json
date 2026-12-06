@@ -1695,6 +1695,5 @@
   "vp.edit_dlg.apply_to_all_tip": "<b>Włączone:</b> preset <b>nie zmienia</b> bieżącego głosu ani usługi TTS — stosuje tylko głośność, szybkość, ton i filtry do aktualnie wybranego głosu.<br><i>Wygodne dla uniwersalnych efektów, np. „Cicho”, „Szybko” albo „Niższy głos”.</i><br><br><b>Wyłączone:</b> wybranie presetu przełącza program na konkretną usługę i głos wskazane poniżej razem z tymi efektami.",
   "vp.edit_dlg.engine_lbl": "Usługa / silnik:",
   "vp.edit_dlg.voice_lbl": "Głos:",
-  "vp.row.all_voices": "Wszystkie głosy",
-  "vp.edit_dlg.apply_to_all_help_title": "Jak działa „Zastosuj do wszystkich głosów”"
+  "vp.row.all_voices": "Wszystkie głosy"
 }
