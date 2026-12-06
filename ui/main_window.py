@@ -7469,19 +7469,29 @@ class MainWindow(QMainWindow):
             self._restore_vp_scroll_pos(scroll_area, saved_scroll)
             return
 
+        is_apply_all = bool((preset or {}).get("apply_to_all", True))
+        target_eng = str((preset or {}).get("engine", "") or "")
         if scroll_area is not None:
             scroll_area.setUpdatesEnabled(False)
         try:
-            self._sync_tts_page_selectors()
-            self._rebuild_dsp_settings_cards()
-            self._rebuild_online_cards()
-            for clone_eid in ("omnivoice", "qwen3_tts", "zonos3_mini"):
-                self._refresh_clone_card_ui(clone_eid)
-            self._refresh_status_banners()
-            self._rebuild_voice_presets_ui()
+            if is_apply_all:
+                self._rebuild_dsp_settings_cards()
+                self._rebuild_voice_presets_ui()
+            else:
+                self._sync_tts_page_selectors()
+                self._rebuild_dsp_settings_cards()
+                if target_eng.startswith("online:"):
+                    self._rebuild_online_cards()
+                if target_eng in ("omnivoice", "qwen3_tts", "zonos3_mini"):
+                    self._refresh_clone_card_ui(target_eng)
+                self._refresh_status_banners()
+                self._rebuild_voice_presets_ui()
         finally:
             if scroll_area is not None:
                 scroll_area.setUpdatesEnabled(True)
+                vp = scroll_area.viewport()
+                if vp is not None:
+                    vp.update()
         self._restore_vp_scroll_pos(scroll_area, saved_scroll)
         tts_manager.schedule_smart_warmup(0.25, "voice_preset_changed")
         if from_hotkey and preset:

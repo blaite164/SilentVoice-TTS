@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -832,13 +833,19 @@ class VoicePresetEditDialog(QDialog):
         hdr.setObjectName("dialogTitle")
         lay.addWidget(hdr)
 
-        # Картка назви та гарячої клавіші
+        # Картка назви, гарячої клавіші та режиму застосування
         meta_card = QFrame()
-        meta_card.setStyleSheet("QFrame { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
-        meta_form = QFormLayout(meta_card)
-        meta_form.setContentsMargins(14, 12, 14, 12)
+        meta_card.setObjectName("vpMetaCard")
+        meta_card.setStyleSheet("QFrame#vpMetaCard { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }")
+        meta_vlay = QVBoxLayout(meta_card)
+        meta_vlay.setContentsMargins(14, 12, 14, 12)
+        meta_vlay.setSpacing(8)
+
+        meta_form = QFormLayout()
+        meta_form.setContentsMargins(0, 0, 0, 0)
         meta_form.setHorizontalSpacing(12)
         meta_form.setVerticalSpacing(8)
+        meta_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         def _form_lbl(txt: str) -> QLabel:
             lb = QLabel(txt)
@@ -867,6 +874,7 @@ class VoicePresetEditDialog(QDialog):
         hk_row.addWidget(self.hk_clear_btn)
         meta_form.addRow(_form_lbl(tr("vp.edit_dlg.hotkey_lbl", "Гаряча клавіша:")), hk_row)
         self._sync_hotkey_ui()
+        meta_vlay.addLayout(meta_form)
 
         self.chk_apply_to_all = QCheckBox(
             tr("vp.edit_dlg.apply_to_all", "Застосовувати до всіх голосів (тільки звукові ефекти)")
@@ -879,20 +887,26 @@ class VoicePresetEditDialog(QDialog):
                 "Коли вимкнено — також перемикає програму на обраний нижче рушій та голос.",
             )
         )
-        meta_form.addRow("", self.chk_apply_to_all)
+        meta_vlay.addWidget(self.chk_apply_to_all)
 
         self.target_box = QWidget()
-        self.target_box.setStyleSheet("background: transparent; border: none;")
+        self.target_box.setObjectName("vpTargetBox")
+        self.target_box.setStyleSheet("QWidget#vpTargetBox { background: transparent; border: none; }")
         target_form = QFormLayout(self.target_box)
         target_form.setContentsMargins(0, 4, 0, 0)
         target_form.setHorizontalSpacing(12)
         target_form.setVerticalSpacing(8)
+        target_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         self.engine_combo = DialogComboBox()
+        self.engine_combo.setMinimumHeight(34)
+        self.engine_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.voice_combo = DialogComboBox()
+        self.voice_combo.setMinimumHeight(34)
+        self.voice_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         target_form.addRow(_form_lbl(tr("vp.edit_dlg.engine_lbl", "Сервіс / рушій:")), self.engine_combo)
         target_form.addRow(_form_lbl(tr("vp.edit_dlg.voice_lbl", "Голос:")), self.voice_combo)
-        meta_form.addRow(self.target_box)
+        meta_vlay.addWidget(self.target_box)
 
         self._populate_engine_and_voice_combos()
         self.engine_combo.currentIndexChanged.connect(self._on_engine_combo_changed)
@@ -1196,6 +1210,14 @@ class VoicePresetEditDialog(QDialog):
         show_target = not self.chk_apply_to_all.isChecked()
         self.target_box.setVisible(show_target)
         self._update_dsp_header()
+        lay = self.layout()
+        if lay is not None:
+            lay.activate()
+        hint_h = max(480, self.sizeHint().height())
+        if self.isVisible():
+            self.resize(max(self.width(), 620), hint_h)
+        else:
+            self.resize(620, hint_h)
 
     def get_result(self) -> Dict[str, Any]:
         return {
