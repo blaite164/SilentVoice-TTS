@@ -876,18 +876,29 @@ class VoicePresetEditDialog(QDialog):
         self._sync_hotkey_ui()
         meta_vlay.addLayout(meta_form)
 
+        apply_all_row = QHBoxLayout()
+        apply_all_row.setContentsMargins(0, 0, 0, 0)
+        apply_all_row.setSpacing(6)
         self.chk_apply_to_all = QCheckBox(
             tr("vp.edit_dlg.apply_to_all", "Застосовувати до всіх голосів (тільки звукові ефекти)")
         )
         self.chk_apply_to_all.setChecked(self._init_apply_to_all)
-        self.chk_apply_to_all.setToolTip(
-            tr(
-                "vp.edit_dlg.apply_to_all_tip",
-                "Коли увімкнено, пресет змінює лише звукові ефекти (DSP) для поточного обраного TTS та голосу.\n"
-                "Коли вимкнено — також перемикає програму на обраний нижче рушій та голос.",
+        apply_all_help_html = tr(
+            "vp.edit_dlg.apply_to_all_tip",
+            "<b>Увімкнено:</b> пресет <b>не змінює</b> ваш поточний голос і сервіс озвучення — застосовуються лише гучність, швидкість, тон і фільтри до того голосу, який зараз обраний.<br>"
+            "<i>Зручно для універсальних ефектів: наприклад, «Тихо», «Швидко» або «Нижчий голос».</i><br><br>"
+            "<b>Вимкнено:</b> при виборі пресету програма перемикається на конкретний сервіс і голос, задані нижче, разом із цими ефектами.",
+        )
+        self.chk_apply_to_all.setToolTip(apply_all_help_html)
+        apply_all_row.addWidget(self.chk_apply_to_all)
+        apply_all_row.addWidget(
+            HelpButton(
+                tr("vp.edit_dlg.apply_to_all_help_title", "Як працює «Застосовувати до всіх голосів»"),
+                apply_all_help_html,
             )
         )
-        meta_vlay.addWidget(self.chk_apply_to_all)
+        apply_all_row.addStretch(1)
+        meta_vlay.addLayout(apply_all_row)
 
         self.target_box = QWidget()
         self.target_box.setObjectName("vpTargetBox")

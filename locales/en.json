@@ -1692,8 +1692,9 @@
   "input.auto_close_help": "<b>Protection against accidental activation:</b><br>If you accidentally activated typing mode and did not notice the indicator, the app will automatically cancel input (<code>Esc</code>) after the specified number of idle seconds.<br><br>Triggers <b>only when the input is empty or has at most 1 character</b> — once you start typing a phrase (2+ characters), auto-close will not interrupt you.",
   "input.auto_close_sec_tip": "Seconds of inactivity before automatically turning off input mode",
   "vp.edit_dlg.apply_to_all": "Apply to all voices (audio effects only)",
-  "vp.edit_dlg.apply_to_all_tip": "When enabled, this preset only applies audio effects (DSP) to your currently selected TTS and voice.\nWhen disabled, it also switches to the engine and voice selected below.",
+  "vp.edit_dlg.apply_to_all_tip": "<b>On:</b> the preset <b>does not change</b> your current voice or TTS service — it only applies volume, speed, pitch, and audio filters to whichever voice is active right now.<br><i>Great for reusable effects like \"Quiet\", \"Fast\", or \"Deeper voice\".</i><br><br><b>Off:</b> selecting this preset switches to the specific service and voice chosen below, together with these effects.",
   "vp.edit_dlg.engine_lbl": "Service / engine:",
   "vp.edit_dlg.voice_lbl": "Voice:",
-  "vp.row.all_voices": "All voices"
+  "vp.row.all_voices": "All voices",
+  "vp.edit_dlg.apply_to_all_help_title": "How \"Apply to all voices\" works"
 }

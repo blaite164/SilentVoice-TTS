@@ -1692,8 +1692,9 @@
   "input.auto_close_help": "<b>Ochrona przed przypadkowym uruchomieniem:</b><br>Jeśli przypadkowo aktywujesz tryb wpisywania i nie zauważysz wskaźnika, program automatycznie zamknie wpisywanie (<code>Esc</code>) po podanej liczbie sekund bezczynności.<br><br>Działa <b>tylko wtedy, gdy pole jest puste lub zawiera maksymalnie 1 znak</b> — gdy już piszesz zdanie (2+ znaki), automatyczne zamykanie nie będzie przeszkadzać.",
   "input.auto_close_sec_tip": "Po ilu sekundach bezczynności automatycznie wyłączać tryb wpisywania",
   "vp.edit_dlg.apply_to_all": "Zastosuj do wszystkich głosów (tylko efekty dźwiękowe)",
-  "vp.edit_dlg.apply_to_all_tip": "Gdy włączone, preset zmienia tylko efekty dźwiękowe (DSP) dla bieżącego silnika TTS i głosu.\nGdy wyłączone, przełącza także program na wybrany poniżej silnik i głos.",
+  "vp.edit_dlg.apply_to_all_tip": "<b>Włączone:</b> preset <b>nie zmienia</b> bieżącego głosu ani usługi TTS — stosuje tylko głośność, szybkość, ton i filtry do aktualnie wybranego głosu.<br><i>Wygodne dla uniwersalnych efektów, np. „Cicho”, „Szybko” albo „Niższy głos”.</i><br><br><b>Wyłączone:</b> wybranie presetu przełącza program na konkretną usługę i głos wskazane poniżej razem z tymi efektami.",
   "vp.edit_dlg.engine_lbl": "Usługa / silnik:",
   "vp.edit_dlg.voice_lbl": "Głos:",
-  "vp.row.all_voices": "Wszystkie głosy"
+  "vp.row.all_voices": "Wszystkie głosy",
+  "vp.edit_dlg.apply_to_all_help_title": "Jak działa „Zastosuj do wszystkich głosów”"
 }

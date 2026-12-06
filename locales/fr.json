@@ -1692,8 +1692,9 @@
   "input.auto_close_help": "<b>Protection contre l'activation accidentelle :</b><br>Si vous avez lancé le mode saisie par mégarde sans remarquer l'indicateur, l'application annulera automatiquement la saisie (<code>Esc</code>) après le nombre de secondes d'inactivité défini.<br><br>Ne se déclenche <b>que lorsque le champ est vide ou contient au plus 1 caractère</b> — dès que vous tapez une phrase (2+ caractères), la fermeture automatique ne vous dérangera pas.",
   "input.auto_close_sec_tip": "Nombre de secondes d'inactivité avant de fermer automatiquement la saisie",
   "vp.edit_dlg.apply_to_all": "Appliquer à toutes les voix (effets audio uniquement)",
-  "vp.edit_dlg.apply_to_all_tip": "Lorsqu'elle est activée, cette présélection applique uniquement les effets audio (DSP) au moteur TTS et à la voix actifs.\nLorsqu'elle est désactivée, elle bascule aussi vers le moteur et la voix choisis ci-dessous.",
+  "vp.edit_dlg.apply_to_all_tip": "<b>Activé :</b> la présélection <b>ne change pas</b> votre voix ni votre service TTS actuel — elle applique uniquement le volume, la vitesse, la hauteur et les filtres à la voix active.<br><i>Pratique pour des effets universels comme « Doux », « Rapide » ou « Voix plus grave ».</i><br><br><b>Désactivé :</b> le programme bascule vers le service et la voix choisis ci-dessous, avec ces effets.",
   "vp.edit_dlg.engine_lbl": "Service / moteur :",
   "vp.edit_dlg.voice_lbl": "Voix :",
-  "vp.row.all_voices": "Toutes les voix"
+  "vp.row.all_voices": "Toutes les voix",
+  "vp.edit_dlg.apply_to_all_help_title": "Fonctionnement de « Appliquer à toutes les voix »"
 }
