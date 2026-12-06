@@ -793,6 +793,7 @@ class VoicePresetEditDialog(QDialog):
         preset: Dict[str, Any],
         *,
         engine_title: str = "",
+        available_engines: Optional[List[Dict[str, Any]]] = None,
         keyboard_hook: Any = None,
         parent: Optional[QWidget] = None,
     ) -> None:
@@ -802,8 +803,11 @@ class VoicePresetEditDialog(QDialog):
         self._preset = copy.deepcopy(preset)
         self._engine_id = str(preset.get("engine", "") or "").strip()
         self._voice_id = str(preset.get("voice", "") or "").strip()
+        self._engine_title_fallback = str(engine_title or "").strip()
+        self._available_engines: List[Dict[str, Any]] = list(available_engines or [])
         self._hook = keyboard_hook
         self._hotkey = str(preset.get("hotkey", "") or "").strip()
+        self._init_apply_to_all = bool(preset.get("apply_to_all", True))
         _, default_dsp = _resolve_dsp_key_and_defaults(self._engine_id, self._voice_id)
         self._default_dsp = dict(default_dsp)
         raw_dsp = preset.get("dsp") if isinstance(preset.get("dsp"), dict) else {}
@@ -864,6 +868,36 @@ class VoicePresetEditDialog(QDialog):
         meta_form.addRow(_form_lbl(tr("vp.edit_dlg.hotkey_lbl", "Гаряча клавіша:")), hk_row)
         self._sync_hotkey_ui()
 
+        self.chk_apply_to_all = QCheckBox(
+            tr("vp.edit_dlg.apply_to_all", "Застосовувати до всіх голосів (тільки звукові ефекти)")
+        )
+        self.chk_apply_to_all.setChecked(self._init_apply_to_all)
+        self.chk_apply_to_all.setToolTip(
+            tr(
+                "vp.edit_dlg.apply_to_all_tip",
+                "Коли увімкнено, пресет змінює лише звукові ефекти (DSP) для поточного обраного TTS та голосу.\n"
+                "Коли вимкнено — також перемикає програму на обраний нижче рушій та голос.",
+            )
+        )
+        meta_form.addRow("", self.chk_apply_to_all)
+
+        self.target_box = QWidget()
+        self.target_box.setStyleSheet("background: transparent; border: none;")
+        target_form = QFormLayout(self.target_box)
+        target_form.setContentsMargins(0, 4, 0, 0)
+        target_form.setHorizontalSpacing(12)
+        target_form.setVerticalSpacing(8)
+
+        self.engine_combo = DialogComboBox()
+        self.voice_combo = DialogComboBox()
+        target_form.addRow(_form_lbl(tr("vp.edit_dlg.engine_lbl", "Сервіс / рушій:")), self.engine_combo)
+        target_form.addRow(_form_lbl(tr("vp.edit_dlg.voice_lbl", "Голос:")), self.voice_combo)
+        meta_form.addRow(self.target_box)
+
+        self._populate_engine_and_voice_combos()
+        self.engine_combo.currentIndexChanged.connect(self._on_engine_combo_changed)
+        self.chk_apply_to_all.toggled.connect(self._sync_target_visibility)
+
         lay.addWidget(meta_card)
 
         # Картка DSP — ідентичний блок «Налаштування звучання (DSP)»
@@ -874,12 +908,9 @@ class VoicePresetEditDialog(QDialog):
         c_lay.setSpacing(10)
 
         dsp_hdr_row = QHBoxLayout()
-        dsp_title_txt = tr("vp.edit_dlg.dsp_header", "Налаштування звучання (DSP)")
-        if engine_title:
-            dsp_title_txt = f"{dsp_title_txt} — {engine_title}"
-        dsp_hdr_lbl = QLabel(dsp_title_txt)
-        dsp_hdr_lbl.setStyleSheet("border: none; background: transparent; color: #F1F5F9; font-size: 13.5px; font-weight: 700;")
-        dsp_hdr_row.addWidget(dsp_hdr_lbl)
+        self._dsp_hdr_lbl = QLabel(tr("vp.edit_dlg.dsp_header", "Налаштування звучання (DSP)"))
+        self._dsp_hdr_lbl.setStyleSheet("border: none; background: transparent; color: #F1F5F9; font-size: 13.5px; font-weight: 700;")
+        dsp_hdr_row.addWidget(self._dsp_hdr_lbl)
         dsp_hdr_row.addWidget(
             HelpButton(
                 tr("ui_232", "Пояснення налаштувань звучання простими словами"),
@@ -982,6 +1013,7 @@ class VoicePresetEditDialog(QDialog):
         self.sl_deess.valueChanged.connect(lambda v: self.lbl_deess.setText(f"{v / 10.0:.1f} dB"))
         self.sl_gate.valueChanged.connect(lambda v: self.lbl_gate.setText(f"{v} dB"))
         self._load_dsp_into_controls(init_dsp)
+        self._sync_target_visibility()
 
         lay.addStretch(1)
 
@@ -1095,9 +1127,82 @@ class VoicePresetEditDialog(QDialog):
             return
         self.accept()
 
+    def _populate_engine_and_voice_combos(self) -> None:
+        self.engine_combo.blockSignals(True)
+        self.engine_combo.clear()
+        found_saved = False
+        for eng in self._available_engines:
+            eid = str(eng.get("id", "") or "").strip()
+            etitle = str(eng.get("title", "") or eid).strip()
+            if not eid:
+                continue
+            self.engine_combo.addItem(etitle, eid)
+            if eid == self._engine_id:
+                found_saved = True
+        if self._engine_id and not found_saved:
+            self.engine_combo.addItem(self._engine_title_fallback or self._engine_id, self._engine_id)
+        idx = self.engine_combo.findData(self._engine_id)
+        if idx >= 0:
+            self.engine_combo.setCurrentIndex(idx)
+        elif self.engine_combo.count() > 0:
+            self.engine_combo.setCurrentIndex(0)
+        self.engine_combo.blockSignals(False)
+        self._populate_voice_combo_for_engine(
+            str(self.engine_combo.currentData() or self._engine_id or "").strip(),
+            preferred_voice=self._voice_id,
+        )
+
+    def _populate_voice_combo_for_engine(self, engine_id: str, preferred_voice: str = "") -> None:
+        self.voice_combo.blockSignals(True)
+        self.voice_combo.clear()
+        eng_entry = next(
+            (e for e in self._available_engines if str(e.get("id", "") or "").strip() == engine_id),
+            None,
+        )
+        voices = list((eng_entry or {}).get("voices") or [])
+        found_pref = False
+        for v in voices:
+            vid = str(v.get("id", "") or "").strip()
+            vname = str(v.get("name", "") or vid).strip()
+            if not vid:
+                continue
+            self.voice_combo.addItem(vname, vid)
+            if vid == preferred_voice:
+                found_pref = True
+        if preferred_voice and not found_pref:
+            self.voice_combo.addItem(preferred_voice, preferred_voice)
+        idx = self.voice_combo.findData(preferred_voice)
+        if idx >= 0:
+            self.voice_combo.setCurrentIndex(idx)
+        elif self.voice_combo.count() > 0:
+            self.voice_combo.setCurrentIndex(0)
+        self.voice_combo.blockSignals(False)
+
+    def _on_engine_combo_changed(self, _idx: int) -> None:
+        cur_eng = str(self.engine_combo.currentData() or "").strip()
+        pref = self._voice_id if cur_eng == self._engine_id else ""
+        self._populate_voice_combo_for_engine(cur_eng, preferred_voice=pref)
+        self._update_dsp_header()
+
+    def _update_dsp_header(self) -> None:
+        base_title = tr("vp.edit_dlg.dsp_header", "Налаштування звучання (DSP)")
+        if self.chk_apply_to_all.isChecked():
+            self._dsp_hdr_lbl.setText(base_title)
+        else:
+            eng_txt = self.engine_combo.currentText().strip()
+            self._dsp_hdr_lbl.setText(f"{base_title} — {eng_txt}" if eng_txt else base_title)
+
+    def _sync_target_visibility(self, _checked: Optional[bool] = None) -> None:
+        show_target = not self.chk_apply_to_all.isChecked()
+        self.target_box.setVisible(show_target)
+        self._update_dsp_header()
+
     def get_result(self) -> Dict[str, Any]:
         return {
             "name": self.name_edit.text().strip(),
             "hotkey": self._hotkey,
+            "apply_to_all": self.chk_apply_to_all.isChecked(),
+            "engine": str(self.engine_combo.currentData() or self._engine_id or "").strip(),
+            "voice": str(self.voice_combo.currentData() or self._voice_id or "").strip(),
             "dsp": self._collect_dsp(),
         }

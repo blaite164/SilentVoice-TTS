@@ -1690,5 +1690,10 @@
   "input.auto_close_chk": "⏱️ Eingabemodus bei Inaktivität automatisch beenden",
   "input.auto_close_tip": "Wenn der Eingabemodus versehentlich gestartet wurde und das Feld leer ist (oder höchstens 1 Zeichen enthält), wird er nach der angegebenen Zeit automatisch geschlossen (wie Esc).",
   "input.auto_close_help": "<b>Schutz vor versehentlichem Start:</b><br>Wenn Sie den Eingabemodus versehentlich aktiviert und den Hinweis übersehen haben, bricht die App die Eingabe nach der angegebenen Anzahl inaktiver Sekunden automatisch ab (<code>Esc</code>).<br><br>Greift <b>nur bei leerem Feld oder höchstens 1 Zeichen</b> — sobald Sie tatsächlich schreiben (2+ Zeichen), unterbricht Sie das automatische Schließen nicht.",
-  "input.auto_close_sec_tip": "Sekunden der Inaktivität bis zum automatischen Schließen der Eingabe"
+  "input.auto_close_sec_tip": "Sekunden der Inaktivität bis zum automatischen Schließen der Eingabe",
+  "vp.edit_dlg.apply_to_all": "Auf alle Stimmen anwenden (nur Audioeffekte)",
+  "vp.edit_dlg.apply_to_all_tip": "Wenn aktiviert, wendet dieses Preset nur Audioeffekte (DSP) auf die aktuell gewählte TTS-Engine und Stimme an.\nWenn deaktiviert, wechselt es zusätzlich zu Engine und Stimme unten.",
+  "vp.edit_dlg.engine_lbl": "Dienst / Engine:",
+  "vp.edit_dlg.voice_lbl": "Stimme:",
+  "vp.row.all_voices": "Alle Stimmen"
 }

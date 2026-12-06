@@ -121,7 +121,7 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
         config._data["active_voice"] = "en-US-JennyNeural"
         config._data["engine_dsp_settings"] = {"online:az1": {"volume": 135, "enabled": True}}
 
-        p1 = save_new_voice_preset("Весела Дженні")
+        p1 = save_new_voice_preset("Весела Дженні", apply_to_all=False)
         self.assertIsNotNone(p1)
         pid = p1["id"]
 
@@ -459,10 +459,10 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
         config._data["active_engine"] = "online:az1"
         config._data["active_voice"] = "en-US-JennyNeural"
 
-        p_styled = save_new_voice_preset("Styled")
+        p_styled = save_new_voice_preset("Styled", apply_to_all=False)
         # Simulate legacy/fresh Azure item without explicit style/pitch keys
         config._data["online_items"] = [{"id": "az1", "provider": "azure", "api_key": "k"}]
-        p_plain = save_new_voice_preset("Plain")
+        p_plain = save_new_voice_preset("Plain", apply_to_all=False)
         self.assertIsNotNone(p_styled)
         self.assertIsNotNone(p_plain)
         assert p_styled is not None and p_plain is not None
@@ -480,6 +480,76 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
         self.assertEqual(config.get("online_items")[0]["style_degree"], 1.0)
         self.assertEqual(config.get("online_items")[0]["role"], "")
         self.assertEqual(config.get("online_items")[0]["pitch_pct"], 0)
+
+    def test_voice_preset_apply_to_all_default_and_edit_dialog_target_visibility(self) -> None:
+        from core.voice_presets import update_voice_preset_details
+        from ui.dialogs.voice_tools import VoicePresetEditDialog
+
+        config._data["active_engine"] = "online:edge"
+        config._data["active_voice"] = "en-US-JennyNeural"
+        config._data["engine_dsp_settings"] = {"online:edge": {"volume": 140, "enabled": True, "pitch_enabled": True, "pitch_steps": 2.5}}
+
+        # За замовчуванням apply_to_all == True
+        p = save_new_voice_preset("Рація")
+        assert p is not None
+        self.assertTrue(p["apply_to_all"])
+
+        # Перемикаємось на інший TTS і голос -> застосування пресету НЕ змінює рушій/голос, а застосовує DSP до поточного
+        config._data["active_engine"] = "piper"
+        config._data["active_voice"] = "piper_en_amy"
+        config._data["engine_dsp_settings"]["piper"] = {"volume": 100, "enabled": False}
+
+        ok, _, reason = apply_voice_preset(p["id"], available_engines=[])
+        self.assertTrue(ok, reason)
+        self.assertEqual(config.get("active_engine"), "piper")
+        self.assertEqual(config.get("active_voice"), "piper_en_amy")
+        self.assertEqual(config.get("engine_dsp_settings")["piper"]["volume"], 140)
+        self.assertEqual(config.get("engine_dsp_settings")["piper"]["pitch_steps"], 2.5)
+
+        # Вікно редагування: коли apply_to_all=True — поля рушія/голосу приховані; при знятті галочки — з'являються
+        avail = [
+            {"id": "piper", "title": "Piper TTS", "voices": [{"id": "piper_en_amy", "name": "Amy"}, {"id": "piper_en_ryan", "name": "Ryan"}]},
+            {"id": "online:edge", "title": "Edge TTS", "voices": [{"id": "en-US-JennyNeural", "name": "Jenny"}]},
+        ]
+        dlg = VoicePresetEditDialog(p, available_engines=avail)
+        try:
+            self.assertTrue(dlg.chk_apply_to_all.isChecked())
+            self.assertTrue(dlg.target_box.isHidden())
+
+            dlg.chk_apply_to_all.setChecked(False)
+            self.assertFalse(dlg.target_box.isHidden())
+
+            # Обираємо Piper -> Ryan
+            idx_piper = dlg.engine_combo.findData("piper")
+            self.assertGreaterEqual(idx_piper, 0)
+            dlg.engine_combo.setCurrentIndex(idx_piper)
+            idx_ryan = dlg.voice_combo.findData("piper_en_ryan")
+            self.assertGreaterEqual(idx_ryan, 0)
+            dlg.voice_combo.setCurrentIndex(idx_ryan)
+
+            res = dlg.get_result()
+            self.assertFalse(res["apply_to_all"])
+            self.assertEqual(res["engine"], "piper")
+            self.assertEqual(res["voice"], "piper_en_ryan")
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+        # Збереження деталей із apply_to_all=False і новим рушієм/голосом працює
+        self.assertTrue(
+            update_voice_preset_details(
+                p["id"],
+                apply_to_all=False,
+                engine="piper",
+                voice="piper_en_ryan",
+            )
+        )
+        config._data["active_engine"] = "online:edge"
+        config._data["active_voice"] = "en-US-JennyNeural"
+        ok2, _, reason2 = apply_voice_preset(p["id"], available_engines=avail)
+        self.assertTrue(ok2, reason2)
+        self.assertEqual(config.get("active_engine"), "piper")
+        self.assertEqual(config.get("active_voice"), "piper_en_ryan")
 
 
 if __name__ == "__main__":

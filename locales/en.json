@@ -1690,5 +1690,10 @@
   "input.auto_close_chk": "⏱️ Automatically turn off input mode on inactivity",
   "input.auto_close_tip": "If you accidentally opened typing mode and the field is empty (or has at most 1 character), input will close automatically (same as Esc) after the specified time.",
   "input.auto_close_help": "<b>Protection against accidental activation:</b><br>If you accidentally activated typing mode and did not notice the indicator, the app will automatically cancel input (<code>Esc</code>) after the specified number of idle seconds.<br><br>Triggers <b>only when the input is empty or has at most 1 character</b> — once you start typing a phrase (2+ characters), auto-close will not interrupt you.",
-  "input.auto_close_sec_tip": "Seconds of inactivity before automatically turning off input mode"
+  "input.auto_close_sec_tip": "Seconds of inactivity before automatically turning off input mode",
+  "vp.edit_dlg.apply_to_all": "Apply to all voices (audio effects only)",
+  "vp.edit_dlg.apply_to_all_tip": "When enabled, this preset only applies audio effects (DSP) to your currently selected TTS and voice.\nWhen disabled, it also switches to the engine and voice selected below.",
+  "vp.edit_dlg.engine_lbl": "Service / engine:",
+  "vp.edit_dlg.voice_lbl": "Voice:",
+  "vp.row.all_voices": "All voices"
 }

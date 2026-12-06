@@ -1690,5 +1690,10 @@
   "input.auto_close_chk": "⏱️ Desactivar el modo de entrada automáticamente por inactividad",
   "input.auto_close_tip": "Si activaste la escritura por accidente y el campo está vacío (o tiene como máximo 1 carácter), se cerrará automáticamente (como Esc) tras el tiempo indicado.",
   "input.auto_close_help": "<b>Protección contra activación accidental:</b><br>Si activaste el modo de entrada sin darte cuenta del indicador, la aplicación cancelará la escritura automáticamente (<code>Esc</code>) tras los segundos de inactividad indicados.<br><br>Se activa <b>solo cuando el campo está vacío o tiene como máximo 1 carácter</b>: si ya estás escribiendo una frase (2+ caracteres), no te interrumpirá.",
-  "input.auto_close_sec_tip": "Segundos de inactividad antes de cerrar automáticamente el modo de entrada"
+  "input.auto_close_sec_tip": "Segundos de inactividad antes de cerrar automáticamente el modo de entrada",
+  "vp.edit_dlg.apply_to_all": "Aplicar a todas las voces (solo efectos de audio)",
+  "vp.edit_dlg.apply_to_all_tip": "Cuando está activado, el preajuste solo aplica efectos de audio (DSP) al motor TTS y voz actuales.\nCuando está desactivado, también cambia al motor y voz elegidos abajo.",
+  "vp.edit_dlg.engine_lbl": "Servicio / motor:",
+  "vp.edit_dlg.voice_lbl": "Voz:",
+  "vp.row.all_voices": "Todas las voces"
 }

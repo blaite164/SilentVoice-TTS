@@ -7206,7 +7206,16 @@ class MainWindow(QMainWindow):
 
         presets = list_voice_presets()
         active_pid = str(config.get("active_voice_preset_id", "") or "").strip()
-        avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in tts_manager.get_available_active_engines()}
+        avail_list = tts_manager.get_available_active_engines()
+        avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in avail_list}
+        avail_voice_names: Dict[tuple, str] = {}
+        for a in avail_list:
+            aid = str(a.get("id", ""))
+            for v in (a.get("voices") or []):
+                avail_voice_names[(aid, str(v.get("id", "")))] = str(v.get("name", "") or v.get("id", ""))
+        for sid, spec in ENGINE_SPECS.items():
+            for v in (spec.get("voices") or []):
+                avail_voice_names.setdefault((sid, str(v.get("id", ""))), str(v.get("name", "") or v.get("id", "")))
 
         self.vp_list.clear()
         has_presets = bool(presets)
@@ -7218,9 +7227,19 @@ class MainWindow(QMainWindow):
             pid = str(p.get("id", ""))
             pname = str(p.get("name", ""))
             eng = str(p.get("engine", ""))
+            voice_id = str(p.get("voice", "") or "")
+            apply_to_all = bool(p.get("apply_to_all", True))
             hk_str = str(p.get("hotkey", "") or "").strip()
             is_active = bool(active_pid and pid == active_pid)
-            eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
+            if apply_to_all:
+                subtitle_txt = tr("vp.row.all_voices", "Усі голоси")
+            else:
+                eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
+                voice_name = avail_voice_names.get((eng, voice_id), "")
+                if eng_title and voice_name:
+                    subtitle_txt = f"{eng_title} · {voice_name}"
+                else:
+                    subtitle_txt = eng_title or voice_name
 
             li = QListWidgetItem()
             li.setData(Qt.ItemDataRole.UserRole, pid)
@@ -7253,16 +7272,16 @@ class MainWindow(QMainWindow):
             text_lbl.setMinimumWidth(0)
             text_lbl.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             safe_name = _html.escape(pname)
-            safe_eng = _html.escape(eng_title)
+            safe_sub = _html.escape(subtitle_txt)
             name_col = "#FFFFFF" if is_active else "#E2E8F0"
-            if safe_eng:
+            if safe_sub:
                 text_lbl.setText(
                     f"<span style='color:{name_col}; font-weight:700;'>{safe_name}</span> "
-                    f"<span style='color:#94A3B8; font-size:12px;'>— {safe_eng}</span>"
+                    f"<span style='color:#94A3B8; font-size:12px;'>— {safe_sub}</span>"
                 )
             else:
                 text_lbl.setText(f"<span style='color:{name_col}; font-weight:700;'>{safe_name}</span>")
-            tip_txt = f"{pname} — {eng_title}" if eng_title else pname
+            tip_txt = f"{pname} — {subtitle_txt}" if subtitle_txt else pname
             if hk_str:
                 tip_txt += f"  [{hk_str}]"
             text_lbl.setToolTip(tip_txt)
@@ -7544,13 +7563,15 @@ class MainWindow(QMainWindow):
         cur_p = next((p for p in list_voice_presets() if str(p.get("id", "")) == clean_pid), None)
         if not cur_p:
             return
-        avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in tts_manager.get_available_active_engines()}
+        avail_engines = tts_manager.get_available_active_engines()
+        avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in avail_engines}
         eng = str(cur_p.get("engine", "") or "")
         eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
 
         dlg = VoicePresetEditDialog(
             cur_p,
             engine_title=eng_title,
+            available_engines=avail_engines,
             keyboard_hook=self.keyboard_hook,
             parent=self,
         )
@@ -7563,10 +7584,16 @@ class MainWindow(QMainWindow):
             clean_pid,
             name=res["name"],
             hotkey=res["hotkey"],
+            apply_to_all=res["apply_to_all"],
+            engine=res["engine"],
+            voice=res["voice"],
             dsp=res["dsp"],
         )
         self.keyboard_hook.update_from_config(config.data)
         if str(config.get("active_voice_preset_id", "") or "").strip() == clean_pid:
+            if not res["apply_to_all"]:
+                self._apply_voice_preset_by_id(clean_pid, from_hotkey=False)
+                return
             self._rebuild_dsp_settings_cards()
         self._rebuild_voice_presets_ui()
         self._restore_vp_scroll_pos(scroll_area, saved_scroll)
