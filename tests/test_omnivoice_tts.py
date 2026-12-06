@@ -693,9 +693,11 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
         # 2) _run_smart_warmup must NOT mark failed warmup as warmed, and must NOT evict primary llama server with fallback llama server
         old_warmed = set(tts_manager._warmed_models)
         old_running = tts_manager._running
+        old_ui_ts = getattr(tts_manager, "_last_ui_interaction_ts", 0.0)
         try:
             tts_manager._warmed_models.clear()
             tts_manager._running = True
+            tts_manager._last_ui_interaction_ts = 0.0
             warmed_calls: list[str] = []
             with (
                 mock.patch.object(
@@ -720,6 +722,7 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
         finally:
             tts_manager._warmed_models = old_warmed
             tts_manager._running = old_running
+            tts_manager._last_ui_interaction_ts = old_ui_ts
 
     def test_clone_mode_whisper_switches_to_gender_matched_voice_design_and_1d_resample(self) -> None:
         import sys

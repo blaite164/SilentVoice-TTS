@@ -1200,6 +1200,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         try:
             tts_manager._warmed_models.clear()
             tts_manager._is_synthesizing = False
+            tts_manager._last_ui_interaction_ts = 0.0
             with tempfile.TemporaryDirectory() as tmp:
                 eng_dir = Path(tmp)
                 (eng_dir / "silero").mkdir(parents=True)
@@ -1213,6 +1214,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ):
                     targets = tts_manager._resolve_local_warmup_targets()
                     self.assertEqual([(t[0], t[1], t[3]) for t in targets], [("silero", "silero_ua_tetiana", "fallback")])
+                    tts_manager._last_ui_interaction_ts = 0.0
                     tts_manager._run_smart_warmup("test", 0)
                     self.assertEqual(synth_calls, [("silero", "silero_ua_tetiana")])
         finally:
@@ -1238,6 +1240,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         try:
             tts_manager._warmed_models.clear()
             tts_manager._is_synthesizing = False
+            tts_manager._last_ui_interaction_ts = 0.0
             with (
                 patch.object(config, "get", side_effect=lambda k, d=None: state.get(k, d)),
                 patch.object(tts_manager, "_get_system_resources_for_warmup", return_value=(8192, False, 5.0)),
