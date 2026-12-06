@@ -709,7 +709,7 @@ class OmniVoiceIntegrationTests(unittest.TestCase):
                 mock.patch.object(tts_manager, "_resolve_online_warmup_targets", return_value=[]),
                 mock.patch.object(tts_manager, "_get_system_resources_for_warmup", return_value=(16000, False, 10.0)),
                 mock.patch("core.llama_tts.resolve_kokoro_device", return_value="gpu"),
-                mock.patch("core.llama_tts.warmup_qwen3_tts", side_effect=lambda: (warmed_calls.append("qwen3_tts") or True)),
+                mock.patch("core.llama_tts.warmup_qwen3_tts", side_effect=lambda **k: (warmed_calls.append("qwen3_tts") or True)),
                 mock.patch("core.llama_tts.warmup_llama_tts", side_effect=lambda eid, **k: (warmed_calls.append(eid) or True)),
                 mock.patch("core.omnivoice_tts.is_omnivoice_server_running", return_value=False),
             ):
