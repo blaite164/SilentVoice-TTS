@@ -7721,6 +7721,7 @@ class MainWindow(QMainWindow):
         hdr_row.addStretch(1)
 
         reset_btn = QPushButton(tr("ui_234", "↺ Скинути"))
+        reset_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         hdr_row.addWidget(reset_btn)
         c_lay.addLayout(hdr_row)
@@ -7851,9 +7852,27 @@ class MainWindow(QMainWindow):
             )
 
         def _reset_current_dsp() -> None:
+            scroll_area = self._get_vp_scroll_area()
+            saved_scroll = scroll_area.verticalScrollBar().value() if scroll_area is not None else 0
+            fw = QApplication.focusWidget()
+            if fw is not None:
+                try:
+                    fw.clearFocus()
+                except RuntimeError:
+                    pass
             _, default_dsp = _resolve_dsp_key_and_defaults(raw_eng_id, voice_id)
             save_engine_dsp_settings(raw_eng_id, dict(default_dsp), voice_id)
-            self._rebuild_dsp_settings_cards()
+            if scroll_area is not None:
+                scroll_area.setUpdatesEnabled(False)
+            try:
+                self._rebuild_dsp_settings_cards()
+            finally:
+                if scroll_area is not None:
+                    scroll_area.setUpdatesEnabled(True)
+                    vp = scroll_area.viewport()
+                    if vp is not None:
+                        vp.update()
+            self._restore_vp_scroll_pos(scroll_area, saved_scroll)
 
         def _on_speed_or_pitch_toggled(checked: bool) -> None:
             _save_current_dsp()
