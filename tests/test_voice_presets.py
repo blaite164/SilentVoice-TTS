@@ -489,8 +489,13 @@ class VoicePresetsAndQueueTests(unittest.TestCase):
         config._data["active_voice"] = "en-US-JennyNeural"
         config._data["engine_dsp_settings"] = {"online:edge": {"volume": 140, "enabled": True, "pitch_enabled": True, "pitch_steps": 2.5}}
 
-        # За замовчуванням apply_to_all == True
-        p = save_new_voice_preset("Рація")
+        # За замовчуванням apply_to_all == False
+        p_def = save_new_voice_preset("Конкретний")
+        assert p_def is not None
+        self.assertFalse(p_def["apply_to_all"])
+
+        # Явно створений із apply_to_all=True НЕ змінює рушій/голос, а застосовує DSP до поточного
+        p = save_new_voice_preset("Рація", apply_to_all=True)
         assert p is not None
         self.assertTrue(p["apply_to_all"])
 

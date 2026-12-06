@@ -52,7 +52,7 @@ def capture_current_voice_preset(
     name: str,
     preset_id: Optional[str] = None,
     hotkey: str = "",
-    apply_to_all: bool = True,
+    apply_to_all: bool = False,
 ) -> Dict[str, Any]:
     """Формує об'єкт пресета з поточного Головного TTS, голосу, DSP та опцій рушія."""
     engine_id = str(config.get("active_engine", "") or "").strip()
@@ -106,7 +106,7 @@ def save_new_voice_preset(
     name: str,
     hotkey: str = "",
     *,
-    apply_to_all: bool = True,
+    apply_to_all: bool = False,
 ) -> Optional[Dict[str, Any]]:
     clean_name = str(name or "").strip()
     if not clean_name:
@@ -132,7 +132,7 @@ def update_voice_preset_from_current(preset_id: str) -> Optional[Dict[str, Any]]
                 str(p.get("name", "")),
                 preset_id=pid,
                 hotkey=str(p.get("hotkey", "") or ""),
-                apply_to_all=bool(p.get("apply_to_all", True)),
+                apply_to_all=bool(p.get("apply_to_all", False)),
             )
             presets[idx] = updated
             config.update({
@@ -230,7 +230,7 @@ def update_voice_preset_details(
                 p["dsp"] = copy.deepcopy(dsp)
             config.set("voice_presets", presets)
             if isinstance(dsp, dict) and str(config.get("active_voice_preset_id", "") or "").strip() == pid:
-                if bool(p.get("apply_to_all", True)):
+                if bool(p.get("apply_to_all", False)):
                     cur_eng = str(config.get("active_engine", "") or "").strip()
                     cur_voice = str(config.get("active_voice", "") or "").strip()
                     if cur_eng:
@@ -272,7 +272,7 @@ def apply_voice_preset(
     if not preset:
         return False, None, "not_found"
 
-    if bool(preset.get("apply_to_all", True)):
+    if bool(preset.get("apply_to_all", False)):
         cur_eng = str(config.get("active_engine", "") or "").strip()
         cur_voice = str(config.get("active_voice", "") or "").strip()
         if not cur_eng:

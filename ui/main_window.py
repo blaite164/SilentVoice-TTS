@@ -7230,7 +7230,7 @@ class MainWindow(QMainWindow):
             pname = str(p.get("name", ""))
             eng = str(p.get("engine", ""))
             voice_id = str(p.get("voice", "") or "")
-            apply_to_all = bool(p.get("apply_to_all", True))
+            apply_to_all = bool(p.get("apply_to_all", False))
             hk_str = str(p.get("hotkey", "") or "").strip()
             is_active = bool(active_pid and pid == active_pid)
             if apply_to_all:
@@ -7471,7 +7471,7 @@ class MainWindow(QMainWindow):
             self._restore_vp_scroll_pos(scroll_area, saved_scroll)
             return
 
-        is_apply_all = bool((preset or {}).get("apply_to_all", True))
+        is_apply_all = bool((preset or {}).get("apply_to_all", False))
         target_eng = str((preset or {}).get("engine", "") or "")
         if scroll_area is not None:
             scroll_area.setUpdatesEnabled(False)

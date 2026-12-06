@@ -808,7 +808,7 @@ class VoicePresetEditDialog(QDialog):
         self._available_engines: List[Dict[str, Any]] = list(available_engines or [])
         self._hook = keyboard_hook
         self._hotkey = str(preset.get("hotkey", "") or "").strip()
-        self._init_apply_to_all = bool(preset.get("apply_to_all", True))
+        self._init_apply_to_all = bool(preset.get("apply_to_all", False))
         _, default_dsp = _resolve_dsp_key_and_defaults(self._engine_id, self._voice_id)
         self._default_dsp = dict(default_dsp)
         raw_dsp = preset.get("dsp") if isinstance(preset.get("dsp"), dict) else {}
