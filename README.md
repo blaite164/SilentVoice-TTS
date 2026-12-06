@@ -1,17 +1,17 @@
 <div align="center">
 
-# 🎙️ SilentVoice
+# SilentVoice
 
-**Type to speak — naturally, instantly, and without touching a microphone.**
+Type to speak in voice calls, multiplayer games, and live streams without a microphone.
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#-system-requirements)
-[![TTS](https://img.shields.io/badge/TTS-Local%20%26%20Cloud%20AI-8A2BE2?style=for-the-badge)](#%EF%B8%8F-voice--tts-engine)
-[![OBS Ready](https://img.shields.io/badge/OBS-Lip--Sync%20Subtitles-302E31?style=for-the-badge&logo=obsstudio&logoColor=white)](#-obs-subtitles-with-lip-sync)
-[![Audio](https://img.shields.io/badge/Audio-Virtual%20Cable%20%26%20VBAN-2EA44F?style=for-the-badge)](#-audio-routing--system)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#system-requirements)
+[![TTS](https://img.shields.io/badge/TTS-Local%20%26%20Cloud%20AI-8A2BE2?style=for-the-badge)](#voice-and-tts-engine)
+[![OBS Ready](https://img.shields.io/badge/OBS-Lip--Sync%20Subtitles-302E31?style=for-the-badge&logo=obsstudio&logoColor=white)](#obs-subtitles-with-lip-sync)
+[![Audio](https://img.shields.io/badge/Audio-Virtual%20Cable%20%26%20VBAN-2EA44F?style=for-the-badge)](#audio-routing-and-system)
 
-🌐 **Language:** **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
+Language: **English** | [Українська](README.uk.md) | [Русский](README.ru.md)
 
-📚 **Docs:** [FAQ & Troubleshooting](docs/FAQ.md) · [Privacy & Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+Docs: [FAQ & Troubleshooting](docs/FAQ.md) · [Privacy & Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 <p align="center">
   <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
@@ -21,121 +21,105 @@
 
 </div>
 
-> **Озвучка тексту для німих людей у реальному часі** | **Бесплатная озвучка текста для немых людей**
+> Озвучка тексту для німих людей у реальному часі | Бесплатная озвучка текста для немых людей
 
----
+If you cannot or prefer not to use a microphone, SilentVoice speaks what you type in voice calls, multiplayer games, and live streams. Built for non-verbal people, people with speech difficulties, VTubers, and gamers who communicate by text, it works over fullscreen and borderless games without stealing window focus or interrupting gameplay. It pairs game-safe typing and combat panic-cancel with one-click local neural and voice-cloning engines (OmniVoice, Qwen3-TTS, ZONOS3-Mini, HolosTTS, Piper), 7 UI languages, and lip-synced OBS subtitles.
 
-**Can't or don't want to speak into a microphone? Just type, and SilentVoice will speak for you — in voice calls, multiplayer games, or live streams.**
+## Video overview
 
-Built specifically for **non-verbal individuals**, people with speech difficulties, VTubers, and gamers who prefer text communication, **SilentVoice** turns your keyboard into a real-time expressive voice without ever minimizing or breaking your game. Unlike generic TTS tools, it combines zero-focus game-safe typing with combat panic-cancel, one-click local neural/cloning engines (**OmniVoice**, **Qwen3-TTS**, **ZONOS3-Mini**, **HolosTTS**, **Piper**), 7 UI languages, and lip-synced OBS subtitles.
-
-## 🎬 Video Overview
-
-Watch the overview covering installation, local & cloud TTS models, AI typo correction, Twitch chat integration, and animated OBS subtitles:
+This walkthrough covers installation, local and cloud TTS models, AI typo correction, Twitch chat integration, and animated OBS subtitles:
 
 <div align="center">
 
-[![SilentVoice — Video Overview](https://img.youtube.com/vi/Bnoijm_mtqk/maxresdefault.jpg)](https://youtu.be/Bnoijm_mtqk)
+[![SilentVoice video overview](https://img.youtube.com/vi/Bnoijm_mtqk/maxresdefault.jpg)](https://youtu.be/Bnoijm_mtqk)
+
 *Click the preview above to watch the overview on YouTube*
 
 </div>
 
----
+## Features
 
-## ✨ Key Features
+### Voice and TTS engine
 
-### 🗣️ Voice & TTS Engine
-- **One-Click Local TTS Installer:** Download and set up offline TTS models in a single click with progress tracking, automatic mirrors, and proxy fallback.
-  - **Language-Tailored Model Library:** Includes fast local CPU models with instant voice previews plus GPU voice-cloning models (**OmniVoice**, **Qwen3-TTS**, **ZONOS3-Mini**) tailored to each language.
-  - **Voice Cloning & Voice Design:** GPU-accelerated voice cloning with curated starter voice packs (EN / UK / RU), custom audio sample support, plus native **OmniVoice** Voice Design (gender, age, pitch, accent, whisper).
-- **Cloud TTS via API (6+ Providers):** One-click **Edge TTS** installation plus support for 6+ online TTS services with built-in step-by-step API key setup guides.
-- **Primary & Fallback Failover + DSP:** Configure a backup TTS engine that takes over automatically if your primary engine fails, and enhance your voice with real-time **DSP audio filters**.
-- **Smart Speech Caching:** Caches up to ~1,000 recent generations for instant zero-latency replay and permanently saves frequently repeated phrases.
-- **Instant Filtering:** Filter available voices by language and speaker gender directly from the sidebar.
+- Local offline TTS models install in one click inside the app, with progress tracking, automatic mirrors, and proxy fallback.
+  - Each language comes with fast local CPU models (with voice previews) and GPU voice-cloning models (OmniVoice, Qwen3-TTS, ZONOS3-Mini).
+  - GPU voice cloning supports starter voice packs (EN / UK / RU), custom audio samples, and built-in OmniVoice Voice Design (gender, age, pitch, accent, and whisper).
+- Edge TTS installs in one click, and 6+ cloud TTS services connect via API with step-by-step in-app guides for getting API keys.
+- You can set a primary and fallback TTS engine (the app switches over automatically if the primary fails) and apply real-time DSP audio filters.
+- The speech cache stores up to ~1,000 recent generations for playback without regenerating, and keeps frequently repeated phrases permanently.
+- Available voices can be filtered by language and speaker gender directly from the sidebar.
 
-### 🧠 AI Orthography (Real-Time Typo & Grammar Fixer)
-- **Type Fast, Sound Clean:** Automatically corrects spelling mistakes, missing punctuation, and typos via an LLM *before* your text is sent to the TTS engine.
-- **Cloud & Local LLM Support:** Connect **7+ cloud AI providers** (with built-in API guides) or run 100% offline using **Ollama**, **LM Studio**, or **llama.cpp**.
-- **Customizable Pipeline:** Configure primary and fallback LLMs and edit the correction system prompt to match your speaking style.
+### AI orthography (typo and grammar fixer)
 
-### 💬 Twitch Chat Integration
-- **1-Click Token Setup:** Connect your Twitch channel in seconds with guided in-app instructions.
-- **Command-Based Multi-Voice Reading:** Assign specific TTS engines and voices to custom chat commands (e.g., `!t`), configure what gets read aloud, or enable auto-voicing for your own chat messages.
-- **Separate VBAN Routing:** Route your own voice and Twitch chat TTS to separate audio channels/PCs.
+Before text reaches the TTS engine, an LLM fixes spelling mistakes, typos, and missing punctuation. You can connect 7+ cloud AI providers (with built-in API guides) or run completely offline via Ollama, LM Studio, or llama.cpp. The app supports primary and fallback LLMs and lets you edit the correction system prompt to match your speaking style.
 
-### ⚡ Quick Phrases & Soundboard
-- **Instant Hotkey Triggers:** Bind frequently used text phrases to any keyboard shortcut, pre-render them to `.wav` for instant playback, or load custom `.mp3`/audio files as a soundboard.
-- **Spoken History:** Browse previously spoken phrases, replay them in one click, save them directly to **Quick Phrases**, or export them as permanent audio clips.
+### Twitch chat integration
 
-### ⌨️ Game-Safe Hotkeys & Input Modes
-- **Zero-Interference Overlay Input:** Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (customizable) to start typing right over your screen without stealing window focus or breaking fullscreen/borderless games.
-- **Conversation Mode:** Stay in active typing mode automatically after pressing <kbd>Enter</kbd>—have natural back-and-forth conversations without repeatedly pressing your activation hotkey (disabled by default; toggle in settings or via <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>).
-- **Audio Feedback:** Optional subtle sound cues when opening and closing text input with adjustable volume (`0–200%`) and quick preview.
-- **Smart Game Mode (Panic-Cancel & Draft Recovery):** Automatically detects active games (stays standard in browsers, players, and Discord) and can be toggled anytime via <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd>. If you shoot (LMB/RMB) or make a sharp mouse flick while typing, capture immediately stops so movement keys (`WASD`) are never hijacked—and your unfinished text is kept for **20 seconds** (configurable) to resume after combat.
+Connect your Twitch channel via token auth using the guided in-app instructions. You can assign specific TTS engines and voices to custom chat commands (such as `!t`), choose what gets read aloud, enable auto-voicing for your own chat messages, and route your own speech and Twitch chat TTS to separate audio channels or PCs over VBAN.
 
-### 🖥️ On-Screen Text & Chat Mirroring
-- **Flexible Overlay Styles:** Choose between minimalist floating text (with a discreet purple oval indicator), text on a dark bordered frame, or a **resizable multi-line interactive input window** with persistent dimensions and compact Repeat/Stop/Speak controls.
-- **Full Visual Customization & Accidental-Close Draft:** Optional **mouse-drag toggle** (works for plain text, framed box, or interactive window), custom colors, outlines, live preview, an **OBS Visibility Toggle**, and **Accidental-Close Draft Recovery** (**5 s** default, configurable) so closing input accidentally never loses unfinished text.
-- **Mirror to Twitch Chat:** Automatically post your spoken messages into your Twitch chat so viewers feel like they're chatting directly with you.
+### Quick phrases and soundboard
 
-### 🎬 OBS Subtitles with Lip-Sync
-- **Browser Source Ready:** Connect animated subtitles to OBS via a local port in seconds.
-- **Dynamic Lip-Sync Animation:** The default letter-by-letter reveal automatically adapts its speed to match the exact duration of the spoken TTS audio.
-- **Rich Animations & Custom CSS:** Combine entrance and idle animations, pick from 4 blinking cursor styles, enable live typing preview, or edit `index.html` and `style.css` directly.
-- **Interactive Browser Customizer:** Launch a built-in web configurator in your browser to tweak animations, preview results live, and save settings straight back into SilentVoice.
+Bind frequently used text phrases to any keyboard shortcut, pre-render them to `.wav` for playback without delay, or load custom `.mp3` and audio files as a soundboard. You can also browse previously spoken phrases, replay them in one click, save them to Quick Phrases, or export them as permanent audio clips.
 
-### 🔊 Audio Routing & System
-- **One-Click Dependencies:** Install **Virtual Audio Cable** and **FFmpeg** directly from the app.
-- **3-Channel Audio Mixer & Live Headphone Hot-Plug:** Independent volume sliders for Virtual Cable output (Discord, games, OBS), local headphone monitoring (automatically adapts if you plug/unplug headphones mid-playback), and **Microphone Mixing** (blend your real mic and SilentVoice into a single virtual mic).
-- **VBAN Network Audio:** Stream TTS audio over your local network to a dedicated streaming PC.
-- **Accessible & Multilingual UI:** Auto-detects your OS language. If your language isn't built in yet, an auto-translated welcome window lets you translate the entire UI via AI or add your own language file. Includes contextual `!` help buttons, hover tooltips, system tray controls, Windows autostart, and modular settings import/export.
+### Game-safe hotkeys and input modes
 
----
+- Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> (customizable) to type directly over fullscreen or borderless games without stealing window focus or minimizing the game.
+- Conversation Mode keeps input active after pressing <kbd>Enter</kbd>, so you can carry on a back-and-forth conversation without pressing the hotkey every time (disabled by default; toggle in settings or with <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>).
+- Optional sound cues mark the start and end of text input, with adjustable volume (`0–200%`) and a preview button.
+- Game Mode detects active games automatically (leaving browsers, media players, and Discord untouched) and toggles anytime via <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd>. Clicking LMB/RMB or making a sharp mouse flick while typing stops capture immediately so `WASD` movement keys stay responsive, and saves your unfinished text for 20 seconds (configurable) so you can finish typing after combat.
 
-## 🚀 Quick Start
+### On-screen text and chat mirroring
 
-1. **Download & Install:** Run the SilentVoice installer and launch the app (follow the 3-step welcome guide on first launch).
-2. **Install a Voice:** Open **Voice & TTS**, click to install a local TTS engine or **Edge TTS** in one click, and pick your preferred voice.
-3. **Set Up Audio & Speak:** Install **Virtual Audio Cable** under **Audio & System**, select it as your input device in Discord/games, press <kbd>Ctrl</kbd> + <kbd>Space</kbd>, type, and hit <kbd>Enter</kbd>!
+- Pick from three overlay styles: floating transparent text with a subtle purple oval indicator, text inside a dark bordered frame, or a resizable multi-line input window that remembers its dimensions and includes compact Repeat, Stop, and Speak buttons.
+- Every style supports optional mouse dragging, custom colors and outlines, live preview, an OBS visibility toggle, and accidental-close draft recovery (5 s default, configurable) so closing input by mistake keeps your unfinished text.
+- Spoken messages can be mirrored automatically to your Twitch chat.
 
----
+### OBS subtitles with lip-sync
 
-## 💻 System Requirements
+Connect animated subtitles to OBS through Browser Source on a local port. The default letter-by-letter reveal adjusts its speed to match the exact duration of the spoken TTS audio. You can combine entrance and idle animations, pick from 4 blinking cursor styles, enable live typing preview, or edit `index.html` and `style.css` directly. A built-in web configurator opens in your browser so you can tweak animations, preview them live, and save settings back to SilentVoice.
+
+### Audio routing and system
+
+- Virtual Audio Cable and FFmpeg install in one click directly from the app.
+- The 3-channel audio mixer gives you separate sliders for Virtual Cable output (Discord, games, OBS), local headphone monitoring (switches automatically if you plug or unplug headphones mid-playback), and microphone mixing (combines your real mic and SilentVoice into one virtual mic).
+- VBAN streams TTS audio over your local network to a second streaming PC.
+- The app detects your OS language automatically. If your language is not built in yet, an auto-translated welcome window lets you translate the whole UI via AI or add your own language file. The interface also includes contextual `!` help buttons, hover tooltips, system tray controls, Windows autostart, and selective settings import/export.
+
+## Quick start
+
+1. Run the SilentVoice installer and launch the app. A 3-step welcome guide appears on first launch.
+2. Open Voice & TTS, install a local TTS engine or Edge TTS in one click, and pick a voice.
+3. Install Virtual Audio Cable under Audio & System, select it as your microphone in Discord or a game, press <kbd>Ctrl</kbd> + <kbd>Space</kbd>, type, and press <kbd>Enter</kbd>.
+
+## System requirements
 
 | Component | Minimum | Recommended |
 | :--- | :--- | :--- |
-| **OS** | Windows 10 (64-bit) | Windows 10 / 11 (64-bit) |
-| **CPU** | Dual-core x64 (for Cloud & CPU TTS) | Quad-core+ x64 |
-| **GPU** | Integrated graphics | NVIDIA GPU with CUDA (for Voice Cloning & local LLMs) |
-| **RAM** | 4 GB | 8 GB – 16 GB |
-| **Audio** | Any sound card | Virtual Audio Cable (1-click install inside app) |
+| OS | Windows 10 (64-bit) | Windows 10 / 11 (64-bit) |
+| CPU | Dual-core x64 (for Cloud & CPU TTS) | Quad-core+ x64 |
+| GPU | Integrated graphics | NVIDIA GPU with CUDA (for Voice Cloning & local LLMs) |
+| RAM | 4 GB | 8-16 GB |
+| Audio | Any sound card | Virtual Audio Cable (1-click install inside app) |
 
----
+## The story behind SilentVoice
 
-## 💡 The Story Behind SilentVoice
+The idea started while watching VTuber podcasts and live streams, where non-verbal creators and gamers who rely on text-to-speech often had to choose between clunky, robotic free tools and expensive, overly complex setups. Later, a non-verbal viewer reached out asking for a way to have an AI speak for her on stream. That led to building a multilingual desktop app that anyone, even without technical experience, can install in minutes and use daily in games, calls, and streams.
 
-SilentVoice started with a simple realization while watching VTuber podcasts and live streams: non-verbal creators and gamers who rely on text-to-speech often face an unfair choice between clunky, robotic free tools and expensive, overly complex setups. When a non-verbal viewer reached out asking for a way to have an AI speak for her on stream, it sparked the mission to build a tool that *anyone*—even without technical expertise—could install in minutes and rely on daily.
+## Support the project
 
-What began as an effort to help one non-verbal streamer grew into a multilingual, accessible desktop companion designed so that anyone who cannot or prefers not to speak out loud can still have a clear, expressive voice in games, calls, and communities.
+If SilentVoice helps you communicate, stream, or game more comfortably, you can support its development:
 
----
+- Star this repository to help others find SilentVoice.
+- Report bugs or suggest features in [Issues](https://github.com/blaite164/SilentVoice-TTS/issues).
+- Support the developer financially:
+  - Bank card (Visa / Mastercard): [Donatello](https://donatello.to/B1M)
+  - PayPal (International): [Ko-fi](https://ko-fi.com/b1m164/tip)
+  - Cryptocurrency (Worldwide): [Crypto wallets](https://b1m164.notion.site/Donate-via-cryptocurrency-3f6eff284d6780289505cfaa2b43f748)
 
-## 💖 Support the Project
+## License
 
-If SilentVoice helps you communicate, stream, or game more comfortably, consider supporting further development:
+This project is licensed under the [GNU General Public License v3.0](LICENSE).
 
-- ⭐ **Star this repository** to help others discover SilentVoice
-- 🐛 **Report bugs or suggest features** via [Issues](https://github.com/blaite164/SilentVoice-TTS/issues)
-- ☕ **Support the developer:**
-  - 💳 **Bank Card (Visa / Mastercard):** [Donatello](https://donatello.to/B1M)
-  - 🅿️ **PayPal (International):** [Ko-fi](https://ko-fi.com/b1m164/tip)
-  - 🪙 **Cryptocurrency (Worldwide):** [Crypto wallets](https://b1m164.notion.site/Donate-via-cryptocurrency-3f6eff284d6780289505cfaa2b43f748)
-
----
-
-## 📄 License
-
-This project is licensed under the [GNU General Public License v3.0](LICENSE) — see the `LICENSE` file for details.
 <p align="center">
   <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
     <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2EA44F&logo=windows&logoColor=white">
