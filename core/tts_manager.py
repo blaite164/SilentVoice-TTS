@@ -212,6 +212,7 @@ class TTSEngineManager(
         self._warmup_timer: Optional[threading.Timer] = None
         self._is_synthesizing: bool = False
         self._current_is_viewer_chat: bool = False
+        self._current_is_selection_reader: bool = False
         self._current_chat_user: str = ""
         self._current_chat_msg_id: str = ""
         self._active_downloads: int = 0
@@ -449,6 +450,15 @@ class TTSEngineManager(
                 targets.append((tw[0], tw[1], tw[2], "twitch"))
                 seen.add((tw[0], tw[2]))
 
+        if bool(config.get("selection_reader_enabled", False)):
+            sr_eng = str(config.get("selection_reader_tts_engine", "") or "").strip()
+            sr_voice = str(config.get("selection_reader_tts_voice", "") or "").strip()
+            if sr_eng:
+                sr_tgt = self._resolve_local_target_for(sr_eng, sr_voice)
+                if sr_tgt is not None and (sr_tgt[0], sr_tgt[2]) not in seen:
+                    targets.append((sr_tgt[0], sr_tgt[1], sr_tgt[2], "selection_reader"))
+                    seen.add((sr_tgt[0], sr_tgt[2]))
+
         return targets
 
 
@@ -543,6 +553,15 @@ class TTSEngineManager(
             if tw is not None and (tw[0], tw[1]) not in seen:
                 targets.append((tw[0], tw[1], tw[2], "twitch"))
                 seen.add((tw[0], tw[1]))
+
+        if bool(config.get("selection_reader_enabled", False)):
+            sr_eng = str(config.get("selection_reader_tts_engine", "") or "").strip()
+            sr_voice = str(config.get("selection_reader_tts_voice", "") or "").strip()
+            if sr_eng:
+                sr_tgt = self._resolve_online_target_for(sr_eng, sr_voice)
+                if sr_tgt is not None and (sr_tgt[0], sr_tgt[1]) not in seen:
+                    targets.append((sr_tgt[0], sr_tgt[1], sr_tgt[2], "selection_reader"))
+                    seen.add((sr_tgt[0], sr_tgt[1]))
 
         return targets
 
@@ -1325,6 +1344,10 @@ class TTSEngineManager(
         volume_override: Optional[int] = None,
         chat_user: str = "",
         chat_msg_id: str = "",
+        speed_override: Optional[float] = None,
+        broadcast_obs: bool = True,
+        update_last_spoken: bool = True,
+        is_selection_reader: bool = False,
     ) -> None:
         """Додає текст або готовий аудіофайл швидкої фрази у чергу на озвучення."""
         clean = text.strip()
@@ -1332,7 +1355,7 @@ class TTSEngineManager(
             return
         # Якщо аудіофайл не передано напряму, перевіряємо, чи є серед швидких фраз записаний файл для цього тексту
         resolved_audio = audio_file.strip()
-        if not resolved_audio and clean:
+        if not resolved_audio and clean and not is_selection_reader:
             for qp in config.get("quick_phrases", []):
                 if str(qp.get("text", "")).strip() == clean and qp.get("audio_file"):
                     cand = Path(str(qp["audio_file"]))
@@ -1342,7 +1365,7 @@ class TTSEngineManager(
                         resolved_audio = str(cand)
                         break
 
-        if not is_viewer_chat:
+        if not is_viewer_chat and update_last_spoken:
             self._last_spoken_text = clean or Path(resolved_audio).stem
             self._last_spoken_audio_file = resolved_audio
             self._last_spoken_skip_spellcheck = bool(skip_spellcheck)
@@ -1353,6 +1376,9 @@ class TTSEngineManager(
         queue_snapshot = self._capture_queue_snapshot(
             engine_override=str(engine_override or "").strip(),
             voice_override=str(voice_override or "").strip(),
+            speed_override=speed_override,
+            broadcast_obs=broadcast_obs,
+            is_selection_reader=is_selection_reader,
         )
         payload = (
             f"__FILE__{resolved_audio}||{clean}" if resolved_audio else clean,
@@ -1370,11 +1396,29 @@ class TTSEngineManager(
         self.status_changed.emit(tr("tts.status.queued", "⏳ У черзі на озвучення..."))
         self._queue.put(payload)
 
-    def _capture_queue_snapshot(self, engine_override: str = "", voice_override: str = "") -> Dict[str, Any]:
+    def _capture_queue_snapshot(
+        self,
+        engine_override: str = "",
+        voice_override: str = "",
+        speed_override: Optional[float] = None,
+        broadcast_obs: bool = True,
+        is_selection_reader: bool = False,
+    ) -> Dict[str, Any]:
         """Знімає копію активних налаштувань TTS/DSP для фрази в момент постановки в чергу."""
         snap_eng = str(engine_override or config.get("active_engine", "") or "").strip()
         snap_voice = str(voice_override or ("" if engine_override else config.get("active_voice", "")) or "").strip()
         snap_dsp = copy.deepcopy(get_engine_dsp_settings(snap_eng, snap_voice)) if snap_eng else None
+        if speed_override is not None:
+            spd = max(0.5, min(2.0, float(speed_override)))
+            if abs(spd - 1.0) > 0.01:
+                if not isinstance(snap_dsp, dict):
+                    snap_dsp = copy.deepcopy(DEFAULT_DSP_SETTINGS)
+                if bool(snap_dsp.get("speed_enabled", False)):
+                    base_rate = float(snap_dsp.get("speed_rate", 1.0) or 1.0)
+                    snap_dsp["speed_rate"] = round(max(0.5, min(2.5, base_rate * spd)), 2)
+                else:
+                    snap_dsp["speed_enabled"] = True
+                    snap_dsp["speed_rate"] = round(spd, 2)
         online_item_snap: Optional[Dict[str, Any]] = None
         if snap_eng.startswith("online:"):
             tag = snap_eng.split(":", 1)[1] if ":" in snap_eng else "edge"
@@ -1397,6 +1441,8 @@ class TTSEngineManager(
             "word_replacements": copy.deepcopy(config.get("word_replacements", []) or []),
             "dsp": snap_dsp,
             "online_item": online_item_snap,
+            "broadcast_obs": bool(broadcast_obs),
+            "is_selection_reader": bool(is_selection_reader),
         }
 
     def _prepare_tts_synth_text(self, text: str, snap: Optional[Dict[str, Any]] = None) -> str:
@@ -1852,7 +1898,7 @@ class TTSEngineManager(
         self.status_changed.emit(tr("tts.status.stopped", "Зупинено"))
 
 
-    def _cancel_active_chat_playback(self, status_text: str) -> None:
+    def _cancel_active_chat_playback(self, status_text: str, *, clear_obs: bool = True) -> None:
         self._cancel_batch = True
         try:
             from core.telegram_silero import telegram_silero
@@ -1873,7 +1919,8 @@ class TTSEngineManager(
         except Exception:
             pass
         audio_router.stop()
-        obs_server.broadcast_clear()
+        if clear_obs:
+            obs_server.broadcast_clear()
         self.status_changed.emit(status_text)
 
 
@@ -1899,6 +1946,20 @@ class TTSEngineManager(
         self._prune_queue(lambda q: bool(q[4]) if isinstance(q, tuple) and len(q) >= 5 else False)
         if self._current_is_viewer_chat:
             self._cancel_active_chat_playback(tr("tts.status.chat_stopped", "Озвучку чату зупинено"))
+
+    def stop_selection_tts(self) -> None:
+        """Зупиняє озвучку виділеного тексту / буфера та прибирає лише її задачі з черги."""
+        def _is_sel(q: Any) -> bool:
+            if not (isinstance(q, tuple) and len(q) >= 11 and isinstance(q[10], dict)):
+                return False
+            return bool(q[10].get("is_selection_reader", False))
+
+        self._prune_queue(_is_sel)
+        if self._current_is_selection_reader:
+            self._cancel_active_chat_playback(
+                tr("tts.status.selection_stopped", "Читання тексту зупинено"),
+                clear_obs=False,
+            )
 
 
     def cancel_chat_by_moderation(self, event_type: str, target_user: str = "", target_msg_id: str = "") -> int:
@@ -2166,6 +2227,7 @@ class TTSEngineManager(
         send_primary: bool,
         vban_stream_override: Optional[str],
         extra_gain_pct: int,
+        broadcast_obs: bool = True,
         on_ready_for_next: Optional[Callable[[], None]] = None,
     ) -> bool:
         """
@@ -2222,7 +2284,7 @@ class TTSEngineManager(
                 self.phrase_spoken.emit(spoken_disp)
             est_dur = max(len(first_samples) / float(max(1, sr)), len(clean_chunk_text) / 13.0)
             self.speech_started.emit(clean_chunk_text, est_dur)
-            if clean_chunk_text:
+            if broadcast_obs and clean_chunk_text:
                 n_chars = len(clean_chunk_text)
                 base_ms = max(85.0, float(lat_ms))
                 step_ms = (est_dur * 1000.0) / float(max(1, n_chars))
@@ -2318,10 +2380,16 @@ class TTSEngineManager(
                     extra_gain_pct = max(0, min(200, int(vol_ovr)))
                 else:
                     extra_gain_pct = max(0, min(200, int(config.get("twitch_chat_volume", 100))))
+            elif vol_ovr is not None:
+                extra_gain_pct = max(0, min(200, int(vol_ovr)))
+
+            broadcast_obs = bool(snapshot.get("broadcast_obs", True)) if isinstance(snapshot, dict) else True
+            is_selection_reader = bool(snapshot.get("is_selection_reader", False)) if isinstance(snapshot, dict) else False
 
             self._cancel_batch = False
             self._is_synthesizing = True
             self._current_is_viewer_chat = bool(is_viewer_chat)
+            self._current_is_selection_reader = is_selection_reader
             self._current_chat_user = str(chat_user or "").lower()
             self._current_chat_msg_id = str(chat_msg_id or "")
             try:
@@ -2381,11 +2449,15 @@ class TTSEngineManager(
                     if (isinstance(snapshot, dict) and "split_sentences_enabled" in snapshot)
                     else bool(config.get("split_sentences_enabled", True))
                 )
-                active_rc_specs = build_active_reaction_specs(
-                    config.data,
-                    engine_id=eff_eng_id,
-                    ui_lang=ui_lang_cur,
-                    base_dir=BASE_DIR,
+                active_rc_specs = (
+                    []
+                    if is_selection_reader
+                    else build_active_reaction_specs(
+                        config.data,
+                        engine_id=eff_eng_id,
+                        ui_lang=ui_lang_cur,
+                        base_dir=BASE_DIR,
+                    )
                 )
                 rc_segments = (
                     split_text_for_reaction_playback(
@@ -2541,6 +2613,7 @@ class TTSEngineManager(
                                 send_primary=send_primary,
                                 vban_stream_override=vban_stream_override,
                                 extra_gain_pct=extra_gain_pct,
+                                broadcast_obs=broadcast_obs,
                                 on_ready_for_next=_start_chunk1_prefetch,
                             )
                             if streamed_first:
@@ -2580,7 +2653,7 @@ class TTSEngineManager(
                                 self._play_with_synced_obs(
                                     samples,
                                     sr,
-                                    subtitle_text=clean_chunk,
+                                    subtitle_text=clean_chunk if broadcast_obs else "",
                                     duration=duration,
                                     monitor_only=monitor_only,
                                     send_primary=send_primary,
@@ -2615,6 +2688,7 @@ class TTSEngineManager(
                                 send_primary=send_primary,
                                 vban_stream_override=vban_stream_override,
                                 extra_gain_pct=extra_gain_pct,
+                                broadcast_obs=broadcast_obs,
                             ):
                                 if not self._cancel_batch and self._queue.empty():
                                     self.status_changed.emit(tr("ui_113", "Система готова"))
@@ -2642,7 +2716,7 @@ class TTSEngineManager(
                             self._play_with_synced_obs(
                                 samples,
                                 sr,
-                                subtitle_text=clean_chunk,
+                                subtitle_text=clean_chunk if broadcast_obs else "",
                                 duration=duration,
                                 monitor_only=monitor_only,
                                 send_primary=send_primary,
@@ -2680,6 +2754,7 @@ class TTSEngineManager(
             finally:
                 self._is_synthesizing = False
                 self._current_is_viewer_chat = False
+                self._current_is_selection_reader = False
                 self._current_chat_user = ""
                 self._current_chat_msg_id = ""
                 self._queue.task_done()
@@ -2704,6 +2779,8 @@ class TTSEngineManager(
         }
         if bool(config.get("twitch_read_viewers", False)):
             keep_ids.add(str(config.get("twitch_chat_tts_engine", "") or "").strip())
+        if bool(config.get("selection_reader_enabled", False)):
+            keep_ids.add(str(config.get("selection_reader_tts_engine", "") or "").strip())
         unloaded = 0
         for eid in ("piper", "silero", "holos", "teratts"):
             if eid in keep_ids:

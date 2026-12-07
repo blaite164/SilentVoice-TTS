@@ -42,7 +42,7 @@ CATEGORY_KEYS: Dict[str, tuple[str, ...]] = {
         "omnivoice_design_gender", "omnivoice_design_age",
         "omnivoice_design_pitch", "omnivoice_design_accent",
         "omnivoice_design_seed",
-    ),
+    ) + tuple(k for k in DEFAULT_CONFIG if k.startswith("selection_reader_")),
     "input": (
         "input_mode",
         "continuous_chat_mode",

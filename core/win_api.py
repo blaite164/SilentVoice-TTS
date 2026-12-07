@@ -318,6 +318,7 @@ _LLKHF_INJECTED = 0x00000010
 # (Ctrl+Shift / Alt+Shift) і активацію Alt-меню / Win-Start, коли хук перехоплює клавішу в комбінації.
 _VK_MODIFIER_MASK = 0xE8
 _MODIFIER_MASK_EXTRA_INFO = 0x53564D4B  # 'SVMK'
+_SELECTION_COPY_EXTRA_INFO = 0x53564350  # 'SVCP'
 
 
 class _MOUSEINPUT(ctypes.Structure):
@@ -1123,6 +1124,7 @@ class KeyboardHookManager(QObject):
     toggle_game_mode_triggered = Signal()
     stop_chat_tts_triggered = Signal()
     toggle_chat_tts_triggered = Signal()
+    read_selection_triggered = Signal()
     slash_selection_changed = Signal(int)
     reaction_hotkey_triggered = Signal(str)      # (canonical_tag для вставки у вікно вводу)
     quick_phrase_triggered = Signal(str)         # (phrase_text)
@@ -1211,7 +1213,9 @@ class KeyboardHookManager(QObject):
         self._hk_toggle_game_mode: Optional[HotkeySpec] = parse_hotkey_string("Ctrl+Shift+G")
         self._hk_stop_chat: Optional[HotkeySpec] = None
         self._hk_toggle_chat: Optional[HotkeySpec] = None
+        self._hk_read_selection: Optional[HotkeySpec] = parse_hotkey_string("Ctrl+Shift+X")
         self._chat_tts_enabled: bool = False
+        self._selection_reader_enabled: bool = False
         self._omnivoice_active: bool = False
         self._quick_hotkeys: List[Tuple[HotkeySpec, str]] = []
         self._voice_preset_hotkeys: List[Tuple[HotkeySpec, str]] = []
@@ -1239,7 +1243,9 @@ class KeyboardHookManager(QObject):
         self._hk_toggle_game_mode = parse_hotkey_string(cfg_data.get("hotkey_toggle_game_mode", "Ctrl+Shift+G"))
         self._hk_stop_chat = parse_hotkey_string(cfg_data.get("hotkey_stop_chat_tts", ""))
         self._hk_toggle_chat = parse_hotkey_string(cfg_data.get("hotkey_toggle_chat_tts", ""))
+        self._hk_read_selection = parse_hotkey_string(cfg_data.get("hotkey_read_selection", "Ctrl+Shift+X"))
         self._chat_tts_enabled = bool(cfg_data.get("twitch_read_viewers", False))
+        self._selection_reader_enabled = bool(cfg_data.get("selection_reader_enabled", False))
         self._omnivoice_active = str(cfg_data.get("active_engine", "") or "").strip() == "omnivoice"
         self._ui_lang = str(cfg_data.get("app_language") or cfg_data.get("ui_language") or "uk").strip().lower() or "uk"
         self._reaction_specs = build_active_reaction_specs(cfg_data)
@@ -1765,7 +1771,10 @@ class KeyboardHookManager(QObject):
                 vk = int(kb.vkCode)
                 scan = int(kb.scanCode)
 
-                if vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED):
+                if (
+                    (vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED))
+                    or (int(kb.flags) & _LLKHF_INJECTED and int(kb.dwExtraInfo) == _SELECTION_COPY_EXTRA_INFO)
+                ):
                     return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
 
                 is_repeat = vk in self._pressed_vks
@@ -1847,6 +1856,11 @@ class KeyboardHookManager(QObject):
 
                     if self._matches_hotkey(self._hk_toggle_chat, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.toggle_chat_tts_triggered.emit()
+                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+
+                if self._selection_reader_enabled and not self._is_typing:
+                    if self._matches_hotkey(self._hk_read_selection, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
+                        self.read_selection_triggered.emit()
                         return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
 
                 # 3a. Режим постійного спілкування (діалогу)
@@ -2101,7 +2115,10 @@ class KeyboardHookManager(QObject):
             try:
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 vk = int(kb.vkCode)
-                if vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED):
+                if (
+                    (vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED))
+                    or (int(kb.flags) & _LLKHF_INJECTED and int(kb.dwExtraInfo) == _SELECTION_COPY_EXTRA_INFO)
+                ):
                     return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
                 self._pressed_vks.discard(vk)
                 was_swallowed = vk in self._swallowed_vks

@@ -307,6 +307,18 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "twitch_token": "",
     "twitch_channel": "",
 
+    # Читання виділеного тексту та буфера обміну
+    "selection_reader_enabled": False,
+    "selection_reader_clipboard_fallback": True,
+    "selection_reader_interrupt_previous": True,
+    "selection_reader_tts_engine": "",
+    "selection_reader_tts_voice": "",
+    "selection_reader_speed": 1.0,
+    "selection_reader_volume": 100,
+    "selection_reader_strip_urls": True,
+    "selection_reader_max_chars": 1500,
+    "selection_reader_save_history": False,
+
     # 3. Субтитри OBS
     "obs_enabled": True,
     "obs_port": 8765,
@@ -348,6 +360,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "hotkey_stop_tts": "Ctrl+Shift+S",
     "hotkey_repeat_last": "Ctrl+Shift+R",
     "hotkey_toggle_game_mode": "Ctrl+Shift+G",
+    "hotkey_read_selection": "Ctrl+Shift+X",
     "hotkey_stop_chat_tts": "",
     "hotkey_toggle_chat_tts": "",
     "sound_feedback": True,

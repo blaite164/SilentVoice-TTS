@@ -1,0 +1,278 @@
+"""Unit and headless Qt tests for selected text & clipboard reader."""
+
+from __future__ import annotations
+
+import queue
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
+from core.selection_reader import (
+    capture_selected_or_clipboard_text,
+    clean_selection_text,
+    is_foreground_terminal,
+)
+
+
+class CleanSelectionTextTests(unittest.TestCase):
+    def test_strips_urls_and_normalizes_whitespace_and_control_chars(self) -> None:
+        raw = "Check\u200b this   link:\x07 https://example.com/a?b=1 and www.test.org/page\nNext line"
+        out = clean_selection_text(raw, strip_urls=True)
+        self.assertEqual(out, "Check this link: and. Next line")
+
+    def test_keeps_urls_when_strip_urls_disabled(self) -> None:
+        raw = "Visit https://example.com/page please"
+        out = clean_selection_text(raw, strip_urls=False)
+        self.assertEqual(out, "Visit https://example.com/page please")
+
+    def test_joins_multiline_paragraphs_with_natural_punctuation(self) -> None:
+        raw = "Заголовок розділу\r\nПерше речення!\nДруге речення?\n  Третій рядок  "
+        out = clean_selection_text(raw, strip_urls=True)
+        self.assertEqual(out, "Заголовок розділу. Перше речення! Друге речення? Третій рядок")
+
+    def test_smart_max_chars_truncation_and_unlimited_zero(self) -> None:
+        raw = "Один два три чотири п'ять шість сім вісім дев'ять десять"
+        self.assertEqual(clean_selection_text(raw, max_chars=0), raw)
+        trunc = clean_selection_text(raw, max_chars=24)
+        self.assertLessEqual(len(trunc), 24)
+        self.assertEqual(trunc, "Один два три чотири")
+
+
+class CaptureSelectionTests(unittest.TestCase):
+    def test_uia_selection_skips_clipboard_snapshot_and_copy(self) -> None:
+        with (
+            patch("core.selection_reader.get_selected_text_uia", return_value="Selected via UIA"),
+            patch("core.selection_reader.snapshot_clipboard") as snap_mock,
+            patch("core.selection_reader._send_copy_shortcut") as copy_mock,
+        ):
+            text, source = capture_selected_or_clipboard_text(allow_clipboard_fallback=True)
+        self.assertEqual((text, source), ("Selected via UIA", "selection"))
+        snap_mock.assert_not_called()
+        copy_mock.assert_not_called()
+
+    def test_copy_fallback_restores_clipboard_when_sequence_changes(self) -> None:
+        fake_user32 = SimpleNamespace(GetClipboardSequenceNumber=MagicMock(side_effect=[10, 11]))
+        snap_data = [(13, b"o\x00l\x00d\x00\x00\x00")]
+        with (
+            patch("core.selection_reader.get_selected_text_uia", return_value=""),
+            patch("core.selection_reader._ensure_win32_protos", return_value=True),
+            patch("core.selection_reader._user32", fake_user32),
+            patch("core.selection_reader.snapshot_clipboard", return_value=snap_data),
+            patch("core.selection_reader.read_clipboard_text", side_effect=["previous clip", "fresh selection"]),
+            patch("core.selection_reader.is_foreground_terminal", return_value=False),
+            patch("core.selection_reader._send_copy_shortcut") as send_copy_mock,
+            patch("core.selection_reader.restore_clipboard", return_value=True) as restore_mock,
+        ):
+            text, source = capture_selected_or_clipboard_text(allow_clipboard_fallback=True, wait_timeout_sec=0.1)
+        self.assertEqual((text, source), ("fresh selection", "selection"))
+        send_copy_mock.assert_called_once_with(use_ctrl_insert=False)
+        restore_mock.assert_called_once_with(snap_data)
+
+    def test_falls_back_to_clipboard_only_when_allowed(self) -> None:
+        fake_user32 = SimpleNamespace(GetClipboardSequenceNumber=MagicMock(return_value=42))
+        with (
+            patch("core.selection_reader.get_selected_text_uia", return_value=""),
+            patch("core.selection_reader._ensure_win32_protos", return_value=True),
+            patch("core.selection_reader._user32", fake_user32),
+            patch("core.selection_reader.snapshot_clipboard", return_value=[(13, b"x\x00\x00\x00")]),
+            patch("core.selection_reader.read_clipboard_text", return_value="copied earlier"),
+            patch("core.selection_reader.is_foreground_terminal", return_value=True),
+            patch("core.selection_reader._send_copy_shortcut") as send_copy_mock,
+            patch("core.selection_reader.restore_clipboard") as restore_mock,
+            patch("core.selection_reader.time.sleep"),
+        ):
+            t1, s1 = capture_selected_or_clipboard_text(allow_clipboard_fallback=True, wait_timeout_sec=0.04)
+            t2, s2 = capture_selected_or_clipboard_text(allow_clipboard_fallback=False, wait_timeout_sec=0.04)
+        self.assertEqual((t1, s1), ("copied earlier", "clipboard"))
+        self.assertEqual((t2, s2), ("", ""))
+        self.assertEqual(send_copy_mock.call_count, 2)
+        send_copy_mock.assert_called_with(use_ctrl_insert=True)
+        restore_mock.assert_not_called()
+
+    def test_terminal_exe_detection(self) -> None:
+        for exe in ("windowsterminal.exe", "powershell.exe", "cmd.exe", "pwsh.exe"):
+            self.assertTrue(is_foreground_terminal(exe))
+        for exe in ("chrome.exe", "notepad.exe", "discord.exe"):
+            self.assertFalse(is_foreground_terminal(exe))
+
+
+class TTSManagerSelectionReaderTests(unittest.TestCase):
+    def test_speak_selection_reader_preserves_last_spoken_and_prunes_cleanly(self) -> None:
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        mgr._queue = queue.Queue()
+        mgr._last_spoken_text = "Original spoken phrase"
+        mgr._last_spoken_audio_file = ""
+        mgr._last_spoken_skip_spellcheck = False
+        mgr._last_spoken_mirror_twitch = True
+        mgr._current_is_viewer_chat = False
+        mgr._current_is_selection_reader = False
+        mgr.status_changed = MagicMock()
+        mgr.history_updated = MagicMock()
+
+        cfg_data = {
+            "active_engine": "piper",
+            "active_voice": "uk_voice",
+            "app_language": "uk",
+            "normalize_numbers_enabled": True,
+            "split_sentences_enabled": True,
+            "word_replacements_enabled": True,
+            "word_replacements": [],
+            "engine_dsp_settings": {},
+            "online_items": [],
+            "quick_phrases": [{"title": "Hi", "text": "Selected text", "audio_file": "missing.wav"}],
+        }
+        with patch("core.tts_manager.config") as cfg_mock:
+            cfg_mock.get.side_effect = lambda k, d=None: cfg_data.get(k, d)
+            mgr.speak("Regular phrase", save_history=False)
+            mgr.speak(
+                "Selected text",
+                save_history=False,
+                skip_spellcheck=True,
+                mirror_twitch=False,
+                broadcast_obs=False,
+                update_last_spoken=False,
+                is_selection_reader=True,
+                volume_override=125,
+                speed_override=1.35,
+            )
+            mgr.speak("Chat message", save_history=False, is_viewer_chat=True)
+
+        self.assertEqual(mgr._last_spoken_text, "Regular phrase")
+        items = list(mgr._queue.queue)
+        self.assertEqual(len(items), 3)
+        sel_item = items[1]
+        self.assertFalse(sel_item[0].startswith("__FILE__"))
+        self.assertFalse(sel_item[3])  # mirror_twitch
+        self.assertEqual(sel_item[7], 125)  # volume_override
+        snap = sel_item[10]
+        self.assertFalse(snap["broadcast_obs"])
+        self.assertTrue(snap["is_selection_reader"])
+        self.assertTrue(snap["dsp"]["speed_enabled"])
+        self.assertAlmostEqual(snap["dsp"]["speed_rate"], 1.35, places=2)
+
+        mgr.stop_selection_tts()
+        remaining = [q[0] for q in list(mgr._queue.queue)]
+        self.assertEqual(remaining, ["Regular phrase", "Chat message"])
+
+
+class KeyboardHookSelectionReaderTests(unittest.TestCase):
+    def test_update_from_config_parses_read_selection_hotkey(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from core.win_api import KeyboardHookManager
+
+        _app = QApplication.instance() or QApplication([])
+        mgr = KeyboardHookManager()
+        with patch.object(mgr, "_sync_game_guard"):
+            mgr.update_from_config({
+                "selection_reader_enabled": True,
+                "hotkey_read_selection": "Ctrl+Alt+R",
+            })
+        self.assertTrue(mgr._selection_reader_enabled)
+        self.assertIsNotNone(mgr._hk_read_selection)
+        assert mgr._hk_read_selection is not None
+        self.assertEqual(mgr._hk_read_selection.mods, frozenset({"ctrl", "alt"}))
+        self.assertEqual(mgr._hk_read_selection.vk, ord("R"))
+
+
+class SelectionReaderUITests(unittest.TestCase):
+    def test_scrollable_tab_widget_styles_scroll_buttons(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QToolButton, QWidget
+        from ui.main_window import ScrollableTabWidget
+
+        _app = QApplication.instance() or QApplication([])
+        tw = ScrollableTabWidget()
+        for i in range(6):
+            tw.addTab(QWidget(), f"Long Tab Title {i}")
+        tw.resize(360, 200)
+        tw.show()
+        _app.processEvents()
+
+        btns = tw.tabBar().findChildren(QToolButton)
+        self.assertEqual(len(btns), 2)
+        self.assertEqual(set(btns), set(tw._scroll_buttons))
+        pix = tw.grab()
+        self.assertFalse(pix.isNull())
+        left_btn = next(b for b in btns if b.arrowType() == Qt.ArrowType.LeftArrow)
+        right_btn = next(b for b in btns if b.arrowType() == Qt.ArrowType.RightArrow)
+        self.assertTrue(bool(left_btn.toolTip()))
+        self.assertTrue(bool(right_btn.toolTip()))
+        self.assertFalse(left_btn.isEnabled())
+        self.assertTrue(right_btn.isEnabled())
+        right_btn.click()
+        _app.processEvents()
+        self.assertTrue(left_btn.isEnabled())
+
+    def test_selection_reader_tab_builds_and_updates_config(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ui.main_window import MainWindow
+
+        _app = QApplication.instance() or QApplication([])
+        win = MainWindow.__new__(MainWindow)
+        win._selection_hotkey_widgets = []
+
+        state = {
+            "selection_reader_enabled": False,
+            "hotkey_read_selection": "Ctrl+Shift+X",
+            "selection_reader_clipboard_fallback": True,
+            "selection_reader_interrupt_previous": True,
+            "selection_reader_tts_engine": "",
+            "selection_reader_tts_voice": "",
+            "selection_reader_speed": 1.0,
+            "selection_reader_volume": 100,
+            "selection_reader_strip_urls": True,
+            "selection_reader_max_chars": 1500,
+            "selection_reader_save_history": False,
+            "hotkey_stop_tts": "Ctrl+Shift+S",
+        }
+        fake_engines = [{"id": "piper", "title": "Piper", "voices": [{"id": "uk_1", "name": "Natalia", "gender": "female"}]}]
+        win.keyboard_hook = SimpleNamespace(update_from_config=MagicMock())
+
+        with (
+            patch("ui.main_window.config") as cfg_mock,
+            patch("ui.main_window.tts_manager") as tm_mock,
+        ):
+            cfg_mock.get.side_effect = lambda k, d=None: state.get(k, d)
+            cfg_mock.update.side_effect = lambda upd: state.update(upd)
+            cfg_mock.data = state
+            tm_mock.get_available_active_engines.return_value = fake_engines
+            tm_mock.get_voices_for_engine.return_value = fake_engines[0]["voices"]
+
+            page = win._build_tts_tab_selection_reader()
+            self.assertIsNotNone(page)
+            self.assertEqual(win.selection_reader_engine_combo.itemData(0), "")
+            self.assertEqual(win.selection_reader_engine_combo.itemData(1), "piper")
+            self.assertTrue(win.selection_reader_voice_combo.isHidden())
+
+            win.selection_reader_enable_chk.setChecked(True)
+            win.selection_reader_speed_slider.setValue(130)
+            win.selection_reader_vol_slider.setValue(140)
+            win.selection_reader_strip_urls_chk.setChecked(False)
+            win.selection_reader_max_chars_spin.setValue(800)
+
+            self.assertTrue(state["selection_reader_enabled"])
+            self.assertAlmostEqual(state["selection_reader_speed"], 1.30, places=2)
+            self.assertEqual(state["selection_reader_volume"], 140)
+            self.assertFalse(state["selection_reader_strip_urls"])
+            self.assertEqual(state["selection_reader_max_chars"], 800)
+            self.assertEqual(win.selection_reader_speed_lbl.text(), "1.30x")
+
+            win.selection_reader_engine_combo.setCurrentIndex(1)
+            self.assertFalse(win.selection_reader_voice_combo.isHidden())
+            self.assertEqual(state["selection_reader_tts_engine"], "piper")
+
+            win._append_selection_reader_feed("selection", "Привіт, світе!")
+            self.assertEqual(win.selection_reader_feed.count(), 1)
+            win.selection_reader_feed.clear()
+            self.assertEqual(win.selection_reader_feed.count(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

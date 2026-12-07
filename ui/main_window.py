@@ -447,6 +447,30 @@ QTabBar::tab:selected {
     color: #FFFFFF;
     border-color: #827BFF;
 }
+QTabBar::scroller {
+    width: 68px;
+}
+QTabBar QToolButton {
+    background-color: #2E354B;
+    color: #F8FAFC;
+    border: 1px solid #4A5578;
+    border-radius: 7px;
+    margin: 2px 2px 3px 2px;
+    padding: 0px;
+}
+QTabBar QToolButton:hover {
+    background-color: #635BFF;
+    border-color: #8A84FF;
+    color: #FFFFFF;
+}
+QTabBar QToolButton:pressed {
+    background-color: #5249F5;
+}
+QTabBar QToolButton:disabled {
+    background-color: #1F2434;
+    border-color: #2D344A;
+    color: #4E5875;
+}
 QProgressBar {
     background-color: #1B1F2D;
     border: 1px solid #38415E;
@@ -871,6 +895,78 @@ QSpinBox = ModernSpinBox
 QDoubleSpinBox = ModernDoubleSpinBox
 
 
+class ScrollableTabWidget(QTabWidget):
+    """QTabWidget зі стильними темними кнопками прокрутки вкладок вліво/вправо."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        tb = self.tabBar()
+        tb.setUsesScrollButtons(True)
+        tb.setElideMode(Qt.TextElideMode.ElideNone)
+        tb.setExpanding(False)
+        self._scroll_buttons: List[QToolButton] = list(tb.findChildren(QToolButton))
+        for btn in self._scroll_buttons:
+            btn.installEventFilter(self)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _sync_scroll_button_tooltip(self, btn: QToolButton) -> None:
+        arrow = btn.arrowType()
+        if arrow == Qt.ArrowType.LeftArrow:
+            tip = tr("ui.tabs.scroll_left", "Прокрутити вкладки вліво")
+        elif arrow == Qt.ArrowType.RightArrow:
+            tip = tr("ui.tabs.scroll_right", "Прокрутити вкладки вправо")
+        else:
+            return
+        if btn.toolTip() != tip:
+            btn.setToolTip(tip)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if isinstance(obj, QToolButton) and obj in self._scroll_buttons:
+            et = event.type()
+            if et == QEvent.Type.Show:
+                self._sync_scroll_button_tooltip(obj)
+            elif et == QEvent.Type.Paint:
+                self._sync_scroll_button_tooltip(obj)
+                painter = QPainter(obj)
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                rect = obj.rect().adjusted(2, 2, -2, -3)
+                is_enabled = obj.isEnabled()
+                is_down = obj.isDown()
+                is_hover = obj.underMouse() and is_enabled
+                if not is_enabled:
+                    bg, border, fg = QColor("#1F2434"), QColor("#2D344A"), QColor("#4E5875")
+                elif is_down:
+                    bg, border, fg = QColor("#5249F5"), QColor("#8A84FF"), QColor("#FFFFFF")
+                elif is_hover:
+                    bg, border, fg = QColor("#635BFF"), QColor("#8A84FF"), QColor("#FFFFFF")
+                else:
+                    bg, border, fg = QColor("#2E354B"), QColor("#4A5578"), QColor("#F8FAFC")
+
+                painter.setBrush(bg)
+                painter.setPen(QPen(border, 1.0))
+                painter.drawRoundedRect(rect, 7, 7)
+
+                cx = rect.center().x() + 0.5
+                cy = rect.center().y() + 0.5
+                path = QPainterPath()
+                if obj.arrowType() == Qt.ArrowType.LeftArrow:
+                    path.moveTo(cx + 2.2, cy - 3.6)
+                    path.lineTo(cx - 2.0, cy)
+                    path.lineTo(cx + 2.2, cy + 3.6)
+                else:
+                    path.moveTo(cx - 2.2, cy - 3.6)
+                    path.lineTo(cx + 2.0, cy)
+                    path.lineTo(cx - 2.2, cy + 3.6)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(
+                    QPen(fg, 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+                )
+                painter.drawPath(path)
+                painter.end()
+                return True
+        return super().eventFilter(obj, event)
+
+
 class _NativeSpinBoxModernizer(QObject):
     """Перетворює вбудовані Qt-спінбокси (наприклад, у QColorDialog) на сучасні з векторними стрілками."""
 
@@ -1236,6 +1332,7 @@ class MainWindow(QMainWindow):
     twitch_chat_event_received = Signal(object)
     twitch_moderation_received = Signal(str, str, str)
     twitch_test_finished = Signal(bool, str)
+    selection_reader_captured = Signal(str, str)
     startup_update_found = Signal(object)
     vbcable_progress = Signal(int)
     vbcable_finished = Signal(bool, str)
@@ -1303,6 +1400,8 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(MAIN_STYLESHEET)
 
         self._force_quit = False
+        self._selection_capture_lock = threading.Lock()
+        self._selection_capture_busy = False
         self._engine_cards_ui: Dict[str, Dict[str, QWidget]] = {}
         self._ffmpeg_ui_bars: List[Dict[str, Any]] = []
         self._ffmpeg_prompt_open = False
@@ -2101,12 +2200,13 @@ class MainWindow(QMainWindow):
 
         lay.addWidget(active_card)
 
-        # Нижня частина: 5 вкладок (Локальні-голоси / Онлайн-голоси / Усі налаштування / AI Орфографія / Чат Twitch)
-        self.tts_tabs = QTabWidget()
+        # Нижня частина: 6 вкладок (Локальні-голоси / Онлайн-голоси / Усі налаштування / AI Орфографія / Читання тексту / Чат Twitch)
+        self.tts_tabs = ScrollableTabWidget()
         self.tts_tabs.addTab(self._build_tts_tab_models(), tr("ui_123", "💻 Локальні-голоси"))
         self.tts_tabs.addTab(self._build_tts_tab_online(), tr("ui_124", "🌐 Онлайн-голоси"))
         self.tts_tabs.addTab(self._build_tts_tab_all_settings(), tr("ui_125", "⚙️ Усі налаштування"))
         self.tts_tabs.addTab(self._build_tts_tab_ai_spellcheck(), tr("ui_126", "🪄 AI Орфографія"))
+        self.tts_tabs.addTab(self._build_tts_tab_selection_reader(), tr("ui_tts_tab_reader", "📖 Читання тексту"))
         self.tts_tabs.addTab(self._build_tts_tab_twitch_chat(), tr("ui_tts_tab_twitch", "💬 Чат Twitch"))
         lay.addWidget(self.tts_tabs, 1)
 
@@ -4767,6 +4867,482 @@ class MainWindow(QMainWindow):
         self._refresh_ai_status_banner()
         scroll.setWidget(content)
         return scroll
+
+    def _build_tts_tab_selection_reader(self) -> QWidget:
+        """Вкладка налаштувань озвучення виділеного тексту в будь-якій програмі та з буфера обміну."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content.setObjectName("scrollContent")
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(10)
+
+        # 1. Основні налаштування та гаряча клавіша
+        enable_card = QFrame()
+        enable_card.setProperty("class", "card")
+        en_lay = QVBoxLayout(enable_card)
+        en_lay.setContentsMargins(14, 12, 14, 12)
+        en_lay.setSpacing(8)
+
+        en_hdr = QHBoxLayout()
+        en_title = QLabel(tr("reader.card.title", "📖 Озвучення виділеного тексту та буфера"))
+        en_title.setProperty("class", "cardHeader")
+        en_hdr.addWidget(en_title)
+        en_hdr.addWidget(
+            HelpButton(
+                tr("reader.help.title", "Як працює озвучення виділеного тексту?"),
+                tr(
+                    "reader.help.body",
+                    "<b>Озвучення тексту в будь-якій програмі:</b> у браузері, документах, месенджерах чи редакторах.<br><br>"
+                    "1. Виділіть текст мишкою й натисніть призначену комбінацію клавіш.<br>"
+                    "2. Програма зчитає виділення <b>без перезапису вашого буфера обміну</b> (існуючі дані та скопійовані файли не втратяться).<br>"
+                    "3. Якщо нічого не виділено — озвучиться останній текст із буфера обміну (можна вимкнути нижче).<br><br>"
+                    "<i>Озвучення не змінює OBS-субтитри, не проганяється через AI-орфографію та миттєво зупиняється клавішею стоп.</i>",
+                ),
+            )
+        )
+        en_hdr.addStretch(1)
+
+        self.selection_reader_status_lbl = QLabel()
+        self.selection_reader_status_lbl.setStyleSheet("font-size: 12px; color: #AAB4C8;")
+        en_hdr.addWidget(self.selection_reader_status_lbl)
+        en_lay.addLayout(en_hdr)
+
+        self.selection_reader_enable_chk = QCheckBox(
+            tr("reader.enable_chk", "Увімкнути озвучення виділеного тексту та буфера за клавішею")
+        )
+        self.selection_reader_enable_chk.setChecked(bool(config.get("selection_reader_enabled", False)))
+        en_lay.addWidget(self.selection_reader_enable_chk)
+
+        hk_row = QHBoxLayout()
+        hk_row.setContentsMargins(24, 2, 0, 2)
+        hk_row.setSpacing(8)
+        hk_lbl_text = tr("reader.hotkey_lbl", "Гаряча клавіша читання:")
+        hk_row.addWidget(QLabel(hk_lbl_text))
+        hk_row.addStretch(1)
+
+        sr_rst_btn = QPushButton("↺")
+        sr_rst_btn.setFixedSize(32, 32)
+        sr_rst_btn.setStyleSheet("padding: 0px; font-size: 15px; font-weight: 700;")
+        sr_rst_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        sr_rst_btn.clicked.connect(lambda: self._reset_single_hotkey("hotkey_read_selection", "Ctrl+Shift+X"))
+        hk_row.addWidget(sr_rst_btn)
+
+        self.selection_reader_hk_edit = QLineEdit(str(config.get("hotkey_read_selection", "Ctrl+Shift+X")))
+        self.selection_reader_hk_edit.setReadOnly(True)
+        self.selection_reader_hk_edit.setFixedWidth(150)
+        self.selection_reader_hk_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.selection_reader_hk_edit.setPlaceholderText(tr("hk.not_set", "Не призначено"))
+        self.selection_reader_hk_edit.setStyleSheet("font-weight: 700; color: #C7D2FE;")
+        hk_row.addWidget(self.selection_reader_hk_edit)
+
+        sr_rec_btn = QPushButton(tr("ui_287", "Змінити клавішу"))
+        sr_rec_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        sr_rec_btn.clicked.connect(
+            lambda: self._record_config_hotkey("hotkey_read_selection", hk_lbl_text, from_reader_tab=True)
+        )
+        hk_row.addWidget(sr_rec_btn)
+        en_lay.addLayout(hk_row)
+
+        self.selection_reader_clip_fallback_chk = QCheckBox(
+            tr("reader.clip_fallback_chk", "Якщо нічого не виділено — озвучувати останнє скопійоване з буфера обміну")
+        )
+        self.selection_reader_clip_fallback_chk.setChecked(bool(config.get("selection_reader_clipboard_fallback", True)))
+        en_lay.addWidget(self.selection_reader_clip_fallback_chk)
+
+        self.selection_reader_interrupt_chk = QCheckBox(
+            tr("reader.interrupt_chk", "Переривати попереднє читання при повторному натисканні")
+        )
+        self.selection_reader_interrupt_chk.setChecked(bool(config.get("selection_reader_interrupt_previous", True)))
+        en_lay.addWidget(self.selection_reader_interrupt_chk)
+        lay.addWidget(enable_card)
+
+        # 2. Голос, швидкість та гучність
+        voice_card = QFrame()
+        voice_card.setProperty("class", "card")
+        vc_lay = QVBoxLayout(voice_card)
+        vc_lay.setContentsMargins(14, 12, 14, 12)
+        vc_lay.setSpacing(8)
+
+        vc_title = QLabel(tr("reader.voice_card_title", "🎙️ Голос, швидкість і гучність"))
+        vc_title.setProperty("class", "cardHeader")
+        vc_lay.addWidget(vc_title)
+
+        vc_grid = QGridLayout()
+        vc_grid.setColumnStretch(1, 1)
+        vc_grid.setSpacing(8)
+
+        vc_grid.addWidget(QLabel(tr("reader.tts_engine_lbl", "TTS для читання:")), 0, 0)
+        self.selection_reader_engine_combo = QComboBox()
+        vc_grid.addWidget(self.selection_reader_engine_combo, 0, 1)
+
+        self.selection_reader_voice_lbl = QLabel(tr("reader.tts_voice_lbl", "Голос для читання:"))
+        self.selection_reader_voice_combo = QComboBox()
+        vc_grid.addWidget(self.selection_reader_voice_lbl, 1, 0)
+        vc_grid.addWidget(self.selection_reader_voice_combo, 1, 1)
+
+        vc_grid.addWidget(QLabel(tr("reader.speed_lbl", "Швидкість читання:")), 2, 0)
+        spd_wrap = QWidget()
+        spd_h = QHBoxLayout(spd_wrap)
+        spd_h.setContentsMargins(0, 0, 0, 0)
+        spd_h.setSpacing(6)
+        self.selection_reader_speed_slider = QSlider(Qt.Orientation.Horizontal)
+        self.selection_reader_speed_slider.setRange(50, 200)
+        self.selection_reader_speed_slider.setSingleStep(5)
+        self.selection_reader_speed_slider.setPageStep(10)
+        try:
+            spd_pct = max(50, min(200, int(round(float(config.get("selection_reader_speed", 1.0) or 1.0) * 100))))
+        except Exception:
+            spd_pct = 100
+        self.selection_reader_speed_slider.setValue(spd_pct)
+        self.selection_reader_speed_lbl = QLabel(f"{spd_pct / 100.0:.2f}x")
+        self.selection_reader_speed_lbl.setFixedWidth(48)
+        self.selection_reader_speed_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        spd_rst_btn = QPushButton("↺")
+        spd_rst_btn.setFixedSize(26, 26)
+        spd_rst_btn.setStyleSheet("padding: 0px; font-size: 13px; font-weight: 700;")
+        spd_rst_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        spd_rst_btn.setToolTip(tr("reader.speed_reset_tip", "Скинути швидкість читання до 1.00x"))
+        spd_rst_btn.clicked.connect(lambda: self.selection_reader_speed_slider.setValue(100))
+        spd_h.addWidget(self.selection_reader_speed_slider, 1)
+        spd_h.addWidget(self.selection_reader_speed_lbl)
+        spd_h.addWidget(spd_rst_btn)
+        vc_grid.addWidget(spd_wrap, 2, 1)
+
+        vc_grid.addWidget(QLabel(tr("reader.volume_lbl", "Гучність читання:")), 3, 0)
+        self.selection_reader_vol_slider = self._make_slider_row(
+            vc_grid,
+            3,
+            1,
+            0,
+            200,
+            int(config.get("selection_reader_volume", 100)),
+            " %",
+            self._save_selection_reader_settings,
+        )
+        vc_lay.addLayout(vc_grid)
+        lay.addWidget(voice_card)
+
+        # 3. Обробка та фільтри тексту
+        filter_card = QFrame()
+        filter_card.setProperty("class", "card")
+        flt_lay = QVBoxLayout(filter_card)
+        flt_lay.setContentsMargins(14, 12, 14, 12)
+        flt_lay.setSpacing(8)
+
+        flt_title = QLabel(tr("reader.filter_card_title", "🧹 Обробка тексту"))
+        flt_title.setProperty("class", "cardHeader")
+        flt_lay.addWidget(flt_title)
+
+        self.selection_reader_strip_urls_chk = QCheckBox(
+            tr("reader.strip_urls_chk", "Видаляти посилання (http / www) перед озвученням")
+        )
+        self.selection_reader_strip_urls_chk.setChecked(bool(config.get("selection_reader_strip_urls", True)))
+        flt_lay.addWidget(self.selection_reader_strip_urls_chk)
+
+        flt_grid = QGridLayout()
+        flt_grid.setColumnStretch(1, 1)
+        flt_grid.setSpacing(8)
+        flt_grid.addWidget(QLabel(tr("reader.max_chars_lbl", "Макс. символів (0 = без ліміту):")), 0, 0)
+        self.selection_reader_max_chars_spin = QSpinBox()
+        self.selection_reader_max_chars_spin.setRange(0, 10000)
+        self.selection_reader_max_chars_spin.setSingleStep(100)
+        self.selection_reader_max_chars_spin.setValue(max(0, int(config.get("selection_reader_max_chars", 1500) or 0)))
+        _disable_wheel_scroll(self.selection_reader_max_chars_spin)
+        flt_grid.addWidget(self.selection_reader_max_chars_spin, 0, 1)
+        flt_lay.addLayout(flt_grid)
+
+        self.selection_reader_save_hist_chk = QCheckBox(
+            tr("reader.save_history_chk", "Зберігати прочитаний текст в історію фраз")
+        )
+        self.selection_reader_save_hist_chk.setChecked(bool(config.get("selection_reader_save_history", False)))
+        flt_lay.addWidget(self.selection_reader_save_hist_chk)
+
+        hk_stop_cur = str(config.get("hotkey_stop_tts", "Ctrl+Shift+S") or "Ctrl+Shift+S")
+        self.selection_reader_audio_note = QLabel(
+            tr(
+                "reader.audio_note",
+                "Озвучення йде у ваші звичайні аудіоканали без AI-коректора, субтитрів OBS і чату Twitch. Поточне читання можна зупинити клавішею зупинки голосу ({hk_stop}).",
+                hk_stop=hk_stop_cur,
+            )
+        )
+        self.selection_reader_audio_note.setWordWrap(True)
+        self.selection_reader_audio_note.setProperty("class", "muted")
+        flt_lay.addWidget(self.selection_reader_audio_note)
+        lay.addWidget(filter_card)
+
+        # 4. Останні прочитані фрагменти
+        feed_card = QFrame()
+        feed_card.setProperty("class", "card")
+        feed_lay = QVBoxLayout(feed_card)
+        feed_lay.setContentsMargins(14, 12, 14, 12)
+        feed_lay.setSpacing(8)
+
+        feed_hdr = QHBoxLayout()
+        feed_title = QLabel(tr("reader.feed_title", "📜 Останні прочитані фрагменти"))
+        feed_title.setProperty("class", "cardHeader")
+        feed_hdr.addWidget(feed_title)
+        feed_hdr.addStretch(1)
+
+        read_clip_btn = QPushButton(tr("reader.read_clip_btn", "📋 Прочитати буфер"))
+        read_clip_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        read_clip_btn.setToolTip(tr("reader.read_clip_tip", "Озвучити поточний текст із буфера обміну прямо зараз"))
+        read_clip_btn.clicked.connect(self._on_read_clipboard_now_clicked)
+        feed_hdr.addWidget(read_clip_btn)
+
+        stop_read_btn = QPushButton(tr("reader.stop_btn", "⏹ Зупинити"))
+        stop_read_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        stop_read_btn.clicked.connect(tts_manager.stop_selection_tts)
+        feed_hdr.addWidget(stop_read_btn)
+
+        clear_read_btn = QPushButton(tr("reader.clear_feed", "Очистити"))
+        clear_read_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_read_btn.clicked.connect(lambda: self.selection_reader_feed.clear())
+        feed_hdr.addWidget(clear_read_btn)
+        feed_lay.addLayout(feed_hdr)
+
+        self.selection_reader_feed = QListWidget()
+        self.selection_reader_feed.setMinimumHeight(125)
+        self.selection_reader_feed.setMaximumHeight(180)
+        self.selection_reader_feed.setStyleSheet(
+            "QListWidget { background-color: #1B1F2D; border: 1px solid #38415E; border-radius: 8px; padding: 4px; }"
+            "QListWidget::item { padding: 4px 6px; border-radius: 5px; color: #E2E8F0; }"
+        )
+        self.selection_reader_feed.itemDoubleClicked.connect(
+            lambda item: self._speak_selection_reader_text(
+                str(item.data(Qt.ItemDataRole.UserRole) or ""),
+                str(item.data(Qt.ItemDataRole.UserRole + 1) or "selection"),
+            )
+        )
+        feed_lay.addWidget(self.selection_reader_feed)
+        lay.addWidget(feed_card)
+        lay.addStretch(1)
+
+        def _on_speed_slider_changed(val: int) -> None:
+            self.selection_reader_speed_lbl.setText(f"{val / 100.0:.2f}x")
+            self._save_selection_reader_settings()
+
+        self._apply_selection_reader_status_ui()
+        self._refresh_selection_reader_voice_selectors()
+        self.selection_reader_enable_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+        self.selection_reader_clip_fallback_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+        self.selection_reader_interrupt_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+        self.selection_reader_engine_combo.currentIndexChanged.connect(self._on_selection_reader_engine_changed)
+        self.selection_reader_voice_combo.currentIndexChanged.connect(lambda _i: self._save_selection_reader_settings())
+        self.selection_reader_speed_slider.valueChanged.connect(_on_speed_slider_changed)
+        self.selection_reader_strip_urls_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+        self.selection_reader_max_chars_spin.valueChanged.connect(lambda _v: self._save_selection_reader_settings())
+        self.selection_reader_save_hist_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+
+        scroll.setWidget(content)
+        return scroll
+
+    def _apply_selection_reader_status_ui(self) -> None:
+        if not hasattr(self, "selection_reader_status_lbl"):
+            return
+        enabled = (
+            self.selection_reader_enable_chk.isChecked()
+            if hasattr(self, "selection_reader_enable_chk")
+            else bool(config.get("selection_reader_enabled", False))
+        )
+        if enabled:
+            self.selection_reader_status_lbl.setText(tr("reader.status.on", "🟢 Увімкнено"))
+            self.selection_reader_status_lbl.setStyleSheet("font-size: 12px; color: #4ADE80;")
+        else:
+            self.selection_reader_status_lbl.setText(tr("reader.status.off", "⚪ Вимкнено"))
+            self.selection_reader_status_lbl.setStyleSheet("font-size: 12px; color: #AAB4C8;")
+
+    def _refresh_selection_reader_voice_selectors(self) -> None:
+        if not hasattr(self, "selection_reader_engine_combo"):
+            return
+        available = tts_manager.get_available_active_engines()
+        cur_eng = str(config.get("selection_reader_tts_engine", "") or "").strip()
+        cur_voice = str(config.get("selection_reader_tts_voice", "") or "").strip()
+
+        self.selection_reader_engine_combo.blockSignals(True)
+        self.selection_reader_engine_combo.clear()
+        self.selection_reader_engine_combo.addItem(
+            tr("reader.engine_active", "✨ Як головний голос (активний TTS)"),
+            "",
+        )
+        eng_idx = 0
+        for i, entry in enumerate(available, start=1):
+            self.selection_reader_engine_combo.addItem(entry["title"], entry["id"])
+            if entry["id"] == cur_eng:
+                eng_idx = i
+        self.selection_reader_engine_combo.setCurrentIndex(eng_idx)
+        sel_eng = str(self.selection_reader_engine_combo.currentData() or "")
+        self.selection_reader_engine_combo.blockSignals(False)
+
+        has_custom_eng = bool(sel_eng)
+        sel_voice = (
+            self._populate_voice_combo_for_engine(
+                self.selection_reader_voice_combo, sel_eng, cur_voice, ignore_gender_filter=True
+            )
+            if has_custom_eng
+            else self._populate_voice_combo_for_engine(self.selection_reader_voice_combo, "", "")
+        )
+        self.selection_reader_voice_lbl.setVisible(has_custom_eng)
+        self.selection_reader_voice_combo.setVisible(has_custom_eng)
+        if sel_eng != cur_eng or (has_custom_eng and sel_voice != cur_voice) or (not has_custom_eng and cur_voice):
+            config.update({
+                "selection_reader_tts_engine": sel_eng,
+                "selection_reader_tts_voice": sel_voice if has_custom_eng else "",
+            })
+
+    def _on_selection_reader_engine_changed(self) -> None:
+        sel_eng = str(self.selection_reader_engine_combo.currentData() or "")
+        if sel_eng:
+            self._populate_voice_combo_for_engine(
+                self.selection_reader_voice_combo,
+                sel_eng,
+                str(config.get("selection_reader_tts_voice", "") or ""),
+                ignore_gender_filter=True,
+            )
+        else:
+            self._populate_voice_combo_for_engine(self.selection_reader_voice_combo, "", "")
+        has_eng = bool(sel_eng)
+        self.selection_reader_voice_lbl.setVisible(has_eng)
+        self.selection_reader_voice_combo.setVisible(has_eng)
+        self._save_selection_reader_settings()
+
+    def _save_selection_reader_settings(self, *_args: Any) -> None:
+        if not hasattr(self, "selection_reader_enable_chk"):
+            return
+        enabled = self.selection_reader_enable_chk.isChecked()
+        sel_eng = str(self.selection_reader_engine_combo.currentData() or "")
+        sel_voice = str(self.selection_reader_voice_combo.currentData() or "") if sel_eng else ""
+        updates: Dict[str, Any] = {
+            "selection_reader_enabled": enabled,
+            "selection_reader_clipboard_fallback": self.selection_reader_clip_fallback_chk.isChecked(),
+            "selection_reader_interrupt_previous": self.selection_reader_interrupt_chk.isChecked(),
+            "selection_reader_tts_engine": sel_eng,
+            "selection_reader_tts_voice": sel_voice,
+            "selection_reader_speed": round(self.selection_reader_speed_slider.value() / 100.0, 2),
+            "selection_reader_volume": int(self.selection_reader_vol_slider.value()),
+            "selection_reader_strip_urls": self.selection_reader_strip_urls_chk.isChecked(),
+            "selection_reader_max_chars": int(self.selection_reader_max_chars_spin.value()),
+            "selection_reader_save_history": self.selection_reader_save_hist_chk.isChecked(),
+        }
+        prev_enabled = bool(config.get("selection_reader_enabled", False))
+        config.update(updates)
+        self._apply_selection_reader_status_ui()
+        self._refresh_selection_hotkey_availability()
+        if hasattr(self, "keyboard_hook"):
+            self.keyboard_hook.update_from_config(config.data)
+        if enabled and (not prev_enabled or sel_eng):
+            tts_manager.schedule_smart_warmup(0.6, "selection_reader_changed")
+
+    def _append_selection_reader_feed(self, source: str, text: str) -> None:
+        if not hasattr(self, "selection_reader_feed"):
+            return
+        ts = time.strftime("%H:%M:%S")
+        badge = "📋" if source == "clipboard" else "📌"
+        src_lbl = (
+            tr("reader.source.clipboard", "Буфер")
+            if source == "clipboard"
+            else tr("reader.source.selection", "Виділення")
+        )
+        preview = text if len(text) <= 130 else (text[:127].rstrip() + "...")
+        item = QListWidgetItem(f"[{ts}] {badge} {src_lbl}: {preview}")
+        item.setData(Qt.ItemDataRole.UserRole, text)
+        item.setData(Qt.ItemDataRole.UserRole + 1, source)
+        self.selection_reader_feed.insertItem(0, item)
+        while self.selection_reader_feed.count() > 40:
+            self.selection_reader_feed.takeItem(self.selection_reader_feed.count() - 1)
+
+    def _speak_selection_reader_text(self, cleaned_text: str, source: str = "selection") -> None:
+        text = str(cleaned_text or "").strip()
+        if not text:
+            return
+        if bool(config.get("selection_reader_interrupt_previous", True)):
+            tts_manager.stop_selection_tts()
+        eng_ovr = str(config.get("selection_reader_tts_engine", "") or "").strip()
+        voice_ovr = str(config.get("selection_reader_tts_voice", "") or "").strip() if eng_ovr else ""
+        try:
+            speed_ovr = max(0.5, min(2.0, float(config.get("selection_reader_speed", 1.0) or 1.0)))
+        except Exception:
+            speed_ovr = 1.0
+        vol_ovr = max(0, min(200, int(config.get("selection_reader_volume", 100))))
+        save_hist = bool(config.get("selection_reader_save_history", False))
+
+        self._append_selection_reader_feed(source, text)
+        if hasattr(self, "live_status_label"):
+            self.live_status_label.setText(
+                tr("reader.status.reading_clip", "📋 Озвучення тексту з буфера обміну...")
+                if source == "clipboard"
+                else tr("reader.status.reading_sel", "📖 Озвучення виділеного тексту...")
+            )
+        tts_manager.speak(
+            text,
+            save_history=save_hist,
+            skip_spellcheck=True,
+            mirror_twitch=False,
+            broadcast_obs=False,
+            update_last_spoken=False,
+            is_selection_reader=True,
+            engine_override=eng_ovr,
+            voice_override=voice_ovr,
+            volume_override=vol_ovr,
+            speed_override=speed_ovr,
+        )
+
+    def _on_selection_reader_captured(self, raw_text: str, source: str) -> None:
+        if not raw_text or not raw_text.strip():
+            if hasattr(self, "live_status_label"):
+                self.live_status_label.setText(
+                    tr("reader.status.empty", "ℹ️ Не знайдено виділеного тексту або тексту в буфері обміну.")
+                )
+            return
+        from core.selection_reader import clean_selection_text
+
+        cleaned = clean_selection_text(
+            raw_text,
+            strip_urls=bool(config.get("selection_reader_strip_urls", True)),
+            max_chars=int(config.get("selection_reader_max_chars", 1500) or 0),
+        )
+        if not cleaned:
+            if hasattr(self, "live_status_label"):
+                self.live_status_label.setText(
+                    tr("reader.status.filtered_empty", "ℹ️ Після фільтрації текст виявився порожнім (лише посилання).")
+                )
+            return
+        self._speak_selection_reader_text(cleaned, source or "selection")
+
+    def _on_read_selection_hotkey(self) -> None:
+        if not bool(config.get("selection_reader_enabled", False)):
+            return
+        with self._selection_capture_lock:
+            if self._selection_capture_busy:
+                return
+            self._selection_capture_busy = True
+
+        allow_fallback = bool(config.get("selection_reader_clipboard_fallback", True))
+
+        def _capture_worker() -> None:
+            raw_text, source = "", ""
+            try:
+                from core.selection_reader import capture_selected_or_clipboard_text
+
+                raw_text, source = capture_selected_or_clipboard_text(allow_clipboard_fallback=allow_fallback)
+            except Exception as exc:
+                print(f"[SelectionReader] Capture error: {exc}", file=sys.stderr)
+            finally:
+                with self._selection_capture_lock:
+                    self._selection_capture_busy = False
+                try:
+                    self.selection_reader_captured.emit(raw_text, source)
+                except RuntimeError:
+                    pass
+
+        threading.Thread(target=_capture_worker, daemon=True).start()
+
+    def _on_read_clipboard_now_clicked(self) -> None:
+        from core.selection_reader import read_clipboard_text
+
+        self._on_selection_reader_captured(read_clipboard_text(), "clipboard")
 
     def _build_tts_tab_twitch_chat(self) -> QWidget:
         """Вкладка налаштувань читання чату Twitch (хто, як, фільтри та жива стрічка)."""
@@ -8386,6 +8962,12 @@ class MainWindow(QMainWindow):
                 tr("hk.toggle_game_mode_help", "<b>Швидке перемикання ігрового режиму.</b><br>Миттєво вмикає або вимикає ігровий автозахист прямо під час гри."),
             ),
             (
+                "hotkey_read_selection",
+                tr("hk.read_selection", "Озвучити виділений текст або буфер обміну:"),
+                "Ctrl+Shift+X",
+                tr("hk.read_selection_help", "<b>Читання тексту в будь-якій програмі.</b><br>Озвучує виділений мишкою текст без втрати буфера обміну, або читає останній скопійований текст із буфера, якщо нічого не виділено. Доступно, коли увімкнено «Читання тексту»."),
+            ),
+            (
                 "hotkey_stop_chat_tts",
                 tr("hk.stop_chat_tts", "Зупинити озвучку чату:"),
                 "",
@@ -8399,8 +8981,10 @@ class MainWindow(QMainWindow):
             ),
         ]
         self._chat_hotkey_widgets: List[QWidget] = []
+        self._selection_hotkey_widgets: List[QWidget] = []
         for row_i, (cfg_key, label_text, default_hk, help_txt) in enumerate(hk_specs):
             is_chat_hk = cfg_key in ("hotkey_stop_chat_tts", "hotkey_toggle_chat_tts")
+            is_selection_hk = cfg_key == "hotkey_read_selection"
             lbl_wrap = QHBoxLayout()
             lbl_wrap.setSpacing(6)
             lbl_w = QLabel(label_text)
@@ -8421,7 +9005,7 @@ class MainWindow(QMainWindow):
             edit.setReadOnly(True)
             edit.setFixedWidth(150)
             edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            if is_chat_hk or cfg_key == "hotkey_toggle_game_mode":
+            if is_chat_hk or cfg_key in ("hotkey_toggle_game_mode", "hotkey_read_selection"):
                 edit.setPlaceholderText(tr("hk.not_set", "Не призначено"))
             edit.setStyleSheet("font-weight: 700; color: #C7D2FE;")
             self._hk_edits[cfg_key] = edit
@@ -8434,8 +9018,20 @@ class MainWindow(QMainWindow):
 
             if is_chat_hk:
                 self._chat_hotkey_widgets.extend([lbl_w, rst_btn, edit, rec_btn])
+            elif is_selection_hk:
+                self._selection_hotkey_widgets.extend([lbl_w, rst_btn, edit, rec_btn])
 
         hk_lay.addLayout(hk_grid)
+        self.selection_hk_disabled_hint = QLabel(
+            tr(
+                "hk.selection_disabled_hint",
+                "ℹ️ Увімкніть озвучення виділеного тексту у вкладці «Голос та Озвучка → Читання тексту», щоб комбінація запрацювала.",
+            )
+        )
+        self.selection_hk_disabled_hint.setWordWrap(True)
+        self.selection_hk_disabled_hint.setProperty("class", "muted")
+        hk_lay.addWidget(self.selection_hk_disabled_hint)
+        self._refresh_selection_hotkey_availability()
         self.chat_hk_disabled_hint = QLabel(
             tr(
                 "hk.chat_disabled_hint",
@@ -8604,6 +9200,22 @@ class MainWindow(QMainWindow):
         if hasattr(self, "chat_hk_disabled_hint"):
             self.chat_hk_disabled_hint.setVisible(not enabled)
 
+    def _refresh_selection_hotkey_availability(self) -> None:
+        enabled = bool(config.get("selection_reader_enabled", False))
+        tip = (
+            ""
+            if enabled
+            else tr(
+                "hk.selection_disabled_tip",
+                "Недоступно, доки функцію вимкнено у вкладці «Голос та Озвучка → Читання тексту»",
+            )
+        )
+        for w in getattr(self, "_selection_hotkey_widgets", []):
+            w.setEnabled(enabled)
+            w.setToolTip(tip)
+        if hasattr(self, "selection_hk_disabled_hint"):
+            self.selection_hk_disabled_hint.setVisible(not enabled)
+
     def _refresh_reaction_commands_for_engine(self) -> None:
         if hasattr(self, "reaction_commands_card"):
             self.reaction_commands_card.rebuild_list()
@@ -8616,13 +9228,18 @@ class MainWindow(QMainWindow):
         if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
             self.test_voice_reaction_controller.sync_picker()
 
-    def _record_config_hotkey(self, cfg_key: str, label_text: str) -> None:
+    def _record_config_hotkey(self, cfg_key: str, label_text: str, *, from_reader_tab: bool = False) -> None:
         cur = str(config.get(cfg_key, ""))
         dlg = HotkeyCaptureDialog(self.keyboard_hook, cur, label_text, self)
         if dlg.exec() == HotkeyCaptureDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             config.set(cfg_key, dlg.recorded_hotkey)
             if cfg_key in self._hk_edits:
                 self._hk_edits[cfg_key].setText(dlg.recorded_hotkey)
+            if cfg_key == "hotkey_read_selection" and hasattr(self, "selection_reader_hk_edit"):
+                self.selection_reader_hk_edit.setText(dlg.recorded_hotkey)
+            if from_reader_tab and dlg.recorded_hotkey and hasattr(self, "selection_reader_enable_chk"):
+                if not self.selection_reader_enable_chk.isChecked():
+                    self.selection_reader_enable_chk.setChecked(True)
             self.keyboard_hook.update_from_config(config.data)
             self._refresh_status_banners()
 
@@ -8632,6 +9249,8 @@ class MainWindow(QMainWindow):
         config.set(cfg_key, default_hk)
         if cfg_key in self._hk_edits:
             self._hk_edits[cfg_key].setText(default_hk)
+        if cfg_key == "hotkey_read_selection" and hasattr(self, "selection_reader_hk_edit"):
+            self.selection_reader_hk_edit.setText(default_hk)
         self.keyboard_hook.update_from_config(config.data)
         self._refresh_status_banners()
 
@@ -11481,6 +12100,7 @@ class MainWindow(QMainWindow):
                 self.all_fb_voice_combo.clear()
                 self.all_fb_voice_combo.setVisible(False)
             self._rebuild_dsp_settings_cards()
+            self._refresh_selection_reader_voice_selectors()
             self._refresh_twitch_chat_voice_selectors()
             self._refresh_reaction_commands_for_engine()
             if hasattr(self, "keyboard_hook"):
@@ -11566,6 +12186,7 @@ class MainWindow(QMainWindow):
             self.all_fb_voice_combo.blockSignals(False)
             self._rebuild_dsp_settings_cards()
 
+        self._refresh_selection_reader_voice_selectors()
         self._refresh_twitch_chat_voice_selectors()
         self._refresh_reaction_commands_for_engine()
         self._sync_active_engine_settings_btn()
@@ -12290,6 +12911,8 @@ class MainWindow(QMainWindow):
         self.keyboard_hook.stop_chat_tts_triggered.connect(tts_manager.stop_chat_tts)
         self.keyboard_hook.toggle_chat_tts_triggered.connect(self._on_toggle_chat_tts_hotkey)
         self.keyboard_hook.toggle_game_mode_triggered.connect(self._on_toggle_game_mode_hotkey)
+        self.keyboard_hook.read_selection_triggered.connect(self._on_read_selection_hotkey)
+        self.selection_reader_captured.connect(self._on_selection_reader_captured)
         self.keyboard_hook.slash_selection_changed.connect(self.overlay.set_tag_hint_selected_index)
         self.keyboard_hook.reaction_hotkey_triggered.connect(self._on_reaction_hotkey_triggered)
         self.keyboard_hook.quick_phrase_triggered.connect(self._trigger_quick_phrase_hotkey)
@@ -12842,6 +13465,14 @@ class MainWindow(QMainWindow):
             )
         if hasattr(self, "tray"):
             self.tray.setToolTip(tr("ui_f_025", "SilentVoice — Озвучення тексту ({hk_toggle})", hk_toggle=hk_toggle))
+        if hasattr(self, "selection_reader_audio_note"):
+            self.selection_reader_audio_note.setText(
+                tr(
+                    "reader.audio_note",
+                    "Озвучення йде у ваші звичайні аудіоканали без AI-коректора, субтитрів OBS і чату Twitch. Поточне читання можна зупинити клавішею зупинки голосу ({hk_stop}).",
+                    hk_stop=hk_stop,
+                )
+            )
 
     def _open_donate_dialog(self) -> None:
         DonateDialog(self).exec()
