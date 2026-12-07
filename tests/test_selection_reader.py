@@ -183,32 +183,49 @@ class KeyboardHookSelectionReaderTests(unittest.TestCase):
 
 class SelectionReaderUITests(unittest.TestCase):
     def test_scrollable_tab_widget_styles_scroll_buttons(self) -> None:
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication, QToolButton, QWidget
+        from PySide6.QtWidgets import QApplication, QWidget
         from ui.main_window import ScrollableTabWidget
 
         _app = QApplication.instance() or QApplication([])
         tw = ScrollableTabWidget()
-        for i in range(6):
-            tw.addTab(QWidget(), f"Long Tab Title {i}")
+        pages = [QWidget() for _ in range(6)]
+        for i, pg in enumerate(pages):
+            tw.addTab(pg, f"Long Tab Title {i}")
         tw.resize(360, 200)
         tw.show()
         _app.processEvents()
 
-        btns = tw.tabBar().findChildren(QToolButton)
-        self.assertEqual(len(btns), 2)
-        self.assertEqual(set(btns), set(tw._scroll_buttons))
+        # At the start: left arrow is hidden, right arrow is visible strictly outside tab strip
+        self.assertTrue(tw._scroll_left_btn.isHidden())
+        self.assertFalse(tw._scroll_right_btn.isHidden())
+        self.assertGreaterEqual(tw._scroll_right_btn.x(), tw._tab_scroll.geometry().right())
+
+        # Clicking right shows left arrow strictly on the left without overlapping tabs
+        tw._scroll_right_btn.click()
+        _app.processEvents()
+        self.assertFalse(tw._scroll_left_btn.isHidden())
+        self.assertLessEqual(tw._scroll_left_btn.geometry().right(), tw._tab_scroll.x())
+
+        # Clicking right until the end hides right arrow while keeping left arrow visible
+        for _ in range(10):
+            if tw._scroll_right_btn.isHidden():
+                break
+            tw._scroll_right_btn.click()
+            _app.processEvents()
+        self.assertTrue(tw._scroll_right_btn.isHidden())
+        self.assertFalse(tw._scroll_left_btn.isHidden())
+
+        # Switching tabs & painting works cleanly
+        tw.setCurrentWidget(pages[3])
+        self.assertEqual(tw.currentIndex(), 3)
         pix = tw.grab()
         self.assertFalse(pix.isNull())
-        left_btn = next(b for b in btns if b.arrowType() == Qt.ArrowType.LeftArrow)
-        right_btn = next(b for b in btns if b.arrowType() == Qt.ArrowType.RightArrow)
-        self.assertTrue(bool(left_btn.toolTip()))
-        self.assertTrue(bool(right_btn.toolTip()))
-        self.assertFalse(left_btn.isEnabled())
-        self.assertTrue(right_btn.isEnabled())
-        right_btn.click()
+
+        # Wide window fits all tabs -> both arrows hidden
+        tw.resize(1600, 200)
         _app.processEvents()
-        self.assertTrue(left_btn.isEnabled())
+        self.assertTrue(tw._scroll_left_btn.isHidden())
+        self.assertTrue(tw._scroll_right_btn.isHidden())
 
     def test_selection_reader_tab_builds_and_updates_config(self) -> None:
         from PySide6.QtWidgets import QApplication

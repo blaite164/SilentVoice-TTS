@@ -447,29 +447,38 @@ QTabBar::tab:selected {
     color: #FFFFFF;
     border-color: #827BFF;
 }
-QTabBar::scroller {
-    width: 68px;
+QFrame#scrollTabPane {
+    border: 1px solid #373F59;
+    border-top-left-radius: 0px;
+    border-top-right-radius: 10px;
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+    background-color: #222738;
 }
-QTabBar QToolButton {
-    background-color: #2E354B;
-    color: #F8FAFC;
-    border: 1px solid #4A5578;
-    border-radius: 7px;
-    margin: 2px 2px 3px 2px;
-    padding: 0px;
+QPushButton.scrollTabBtn {
+    background-color: #2A3045;
+    color: #CBD5E1;
+    border: 1px solid #3B4463;
+    border-bottom: none;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    border-bottom-left-radius: 0px;
+    border-bottom-right-radius: 0px;
+    padding: 7px 14px;
+    font-size: 13px;
+    font-weight: 600;
 }
-QTabBar QToolButton:hover {
-    background-color: #635BFF;
-    border-color: #8A84FF;
+QPushButton.scrollTabBtn:hover {
+    background-color: #353D58;
     color: #FFFFFF;
+    border-color: #54608A;
 }
-QTabBar QToolButton:pressed {
-    background-color: #5249F5;
-}
-QTabBar QToolButton:disabled {
-    background-color: #1F2434;
-    border-color: #2D344A;
-    color: #4E5875;
+QPushButton.scrollTabBtn[active="true"] {
+    background-color: #635BFF;
+    color: #FFFFFF;
+    border: 1px solid #827BFF;
+    border-bottom: none;
+    font-weight: 700;
 }
 QProgressBar {
     background-color: #1B1F2D;
@@ -895,76 +904,218 @@ QSpinBox = ModernSpinBox
 QDoubleSpinBox = ModernDoubleSpinBox
 
 
-class ScrollableTabWidget(QTabWidget):
-    """QTabWidget зі стильними темними кнопками прокрутки вкладок вліво/вправо."""
+class _TabScrollArrowButton(QToolButton):
+    """Повністю прозора кнопка-стрілка прокрутки вкладок без фону та рамки."""
+
+    def __init__(self, direction: str, parent=None) -> None:
+        super().__init__(parent)
+        self._direction = direction
+        self.setFixedSize(22, 34)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setStyleSheet("background: transparent; border: none; padding: 0px;")
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if self.isDown():
+            color = QColor("#8A84FF")
+        elif self.underMouse():
+            color = QColor("#FFFFFF")
+        else:
+            color = QColor("#CBD5E1")
+        cx = self.width() / 2.0
+        cy = self.height() / 2.0
+        path = QPainterPath()
+        if self._direction == "left":
+            path.moveTo(cx + 2.5, cy - 4.5)
+            path.lineTo(cx - 2.5, cy)
+            path.lineTo(cx + 2.5, cy + 4.5)
+        else:
+            path.moveTo(cx - 2.5, cy - 4.5)
+            path.lineTo(cx + 2.5, cy)
+            path.lineTo(cx - 2.5, cy + 4.5)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(
+            QPen(color, 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        )
+        painter.drawPath(path)
+        painter.end()
+
+
+class _TabStripScrollArea(QScrollArea):
+    """Горизонтальна смуга вкладок із прокруткою коліщатком миші без видимих скролбарів."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        tb = self.tabBar()
-        tb.setUsesScrollButtons(True)
-        tb.setElideMode(Qt.TextElideMode.ElideNone)
-        tb.setExpanding(False)
-        self._scroll_buttons: List[QToolButton] = list(tb.findChildren(QToolButton))
-        for btn in self._scroll_buttons:
-            btn.installEventFilter(self)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFixedHeight(35)
+        self.setStyleSheet("background: transparent; border: none;")
+        self.viewport().setStyleSheet("background: transparent;")
 
-    def _sync_scroll_button_tooltip(self, btn: QToolButton) -> None:
-        arrow = btn.arrowType()
-        if arrow == Qt.ArrowType.LeftArrow:
-            tip = tr("ui.tabs.scroll_left", "Прокрутити вкладки вліво")
-        elif arrow == Qt.ArrowType.RightArrow:
-            tip = tr("ui.tabs.scroll_right", "Прокрутити вкладки вправо")
-        else:
+    def wheelEvent(self, event) -> None:
+        hbar = self.horizontalScrollBar()
+        if hbar.maximum() > 0:
+            delta = event.angleDelta().y() or event.angleDelta().x()
+            if delta:
+                hbar.setValue(max(0, min(hbar.maximum(), hbar.value() - int(delta * 0.5))))
+                event.accept()
+                return
+        super().wheelEvent(event)
+
+
+class ScrollableTabWidget(QWidget):
+    """Вкладки з окремими прозорими стрілками прокрутки зліва і справа, які ховаються на краях."""
+
+    currentChanged = Signal(int)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._tab_buttons: List[QPushButton] = []
+        self._current_index: int = -1
+        self._updating_arrows: bool = False
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        bar_row = QHBoxLayout()
+        bar_row.setContentsMargins(0, 0, 0, 0)
+        bar_row.setSpacing(2)
+
+        self._scroll_left_btn = _TabScrollArrowButton("left", self)
+        self._scroll_left_btn.setToolTip(tr("ui.tabs.scroll_left", "Прокрутити вкладки вліво"))
+        self._scroll_left_btn.clicked.connect(lambda: self._scroll_tabs(-1))
+        self._scroll_left_btn.hide()
+        bar_row.addWidget(self._scroll_left_btn)
+
+        self._tab_scroll = _TabStripScrollArea(self)
+        self._tab_strip = QWidget(self._tab_scroll)
+        self._tab_strip.setStyleSheet("background: transparent;")
+        self._tab_strip_layout = QHBoxLayout(self._tab_strip)
+        self._tab_strip_layout.setContentsMargins(0, 0, 0, 0)
+        self._tab_strip_layout.setSpacing(4)
+        self._tab_strip_layout.addStretch(1)
+        self._tab_scroll.setWidget(self._tab_strip)
+        bar_row.addWidget(self._tab_scroll, 1)
+
+        self._scroll_right_btn = _TabScrollArrowButton("right", self)
+        self._scroll_right_btn.setToolTip(tr("ui.tabs.scroll_right", "Прокрутити вкладки вправо"))
+        self._scroll_right_btn.clicked.connect(lambda: self._scroll_tabs(1))
+        self._scroll_right_btn.hide()
+        bar_row.addWidget(self._scroll_right_btn)
+        root.addLayout(bar_row)
+
+        pane = QFrame(self)
+        pane.setObjectName("scrollTabPane")
+        pane_lay = QVBoxLayout(pane)
+        pane_lay.setContentsMargins(0, 0, 0, 0)
+        pane_lay.setSpacing(0)
+        self._stack = QStackedWidget(pane)
+        pane_lay.addWidget(self._stack)
+        root.addWidget(pane, 1)
+
+        hbar = self._tab_scroll.horizontalScrollBar()
+        hbar.rangeChanged.connect(lambda _min, _max: self._update_scroll_buttons())
+        hbar.valueChanged.connect(lambda _val: self._update_scroll_buttons())
+
+    def _update_scroll_buttons(self) -> None:
+        if self._updating_arrows:
             return
-        if btn.toolTip() != tip:
-            btn.setToolTip(tip)
+        self._updating_arrows = True
+        try:
+            hbar = self._tab_scroll.horizontalScrollBar()
+            mx = hbar.maximum()
+            val = hbar.value()
+            show_left = mx > 0 and val > 0
+            show_right = mx > 0 and val < mx
+            if self._scroll_left_btn.isVisible() != show_left:
+                self._scroll_left_btn.setVisible(show_left)
+            if self._scroll_right_btn.isVisible() != show_right:
+                self._scroll_right_btn.setVisible(show_right)
+        finally:
+            self._updating_arrows = False
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if isinstance(obj, QToolButton) and obj in self._scroll_buttons:
-            et = event.type()
-            if et == QEvent.Type.Show:
-                self._sync_scroll_button_tooltip(obj)
-            elif et == QEvent.Type.Paint:
-                self._sync_scroll_button_tooltip(obj)
-                painter = QPainter(obj)
-                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                rect = obj.rect().adjusted(2, 2, -2, -3)
-                is_enabled = obj.isEnabled()
-                is_down = obj.isDown()
-                is_hover = obj.underMouse() and is_enabled
-                if not is_enabled:
-                    bg, border, fg = QColor("#1F2434"), QColor("#2D344A"), QColor("#4E5875")
-                elif is_down:
-                    bg, border, fg = QColor("#5249F5"), QColor("#8A84FF"), QColor("#FFFFFF")
-                elif is_hover:
-                    bg, border, fg = QColor("#635BFF"), QColor("#8A84FF"), QColor("#FFFFFF")
-                else:
-                    bg, border, fg = QColor("#2E354B"), QColor("#4A5578"), QColor("#F8FAFC")
+    def _scroll_tabs(self, direction: int) -> None:
+        hbar = self._tab_scroll.horizontalScrollBar()
+        step = max(140, min(240, int(self._tab_scroll.viewport().width() * 0.55)))
+        target = max(0, min(hbar.maximum(), hbar.value() + direction * step))
+        hbar.setValue(target)
+        self._update_scroll_buttons()
 
-                painter.setBrush(bg)
-                painter.setPen(QPen(border, 1.0))
-                painter.drawRoundedRect(rect, 7, 7)
+    def addTab(self, widget: QWidget, label: str) -> int:
+        idx = self._stack.addWidget(widget)
+        btn = QPushButton(label, self._tab_strip)
+        btn.setProperty("class", "scrollTabBtn")
+        btn.setProperty("active", "false")
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        btn.setFixedHeight(35)
+        btn.clicked.connect(lambda _checked=False, i=idx: self.setCurrentIndex(i))
+        self._tab_strip_layout.insertWidget(self._tab_strip_layout.count() - 1, btn)
+        self._tab_buttons.append(btn)
+        if self._current_index < 0:
+            self.setCurrentIndex(0)
+        QTimer.singleShot(0, self._update_scroll_buttons)
+        return idx
 
-                cx = rect.center().x() + 0.5
-                cy = rect.center().y() + 0.5
-                path = QPainterPath()
-                if obj.arrowType() == Qt.ArrowType.LeftArrow:
-                    path.moveTo(cx + 2.2, cy - 3.6)
-                    path.lineTo(cx - 2.0, cy)
-                    path.lineTo(cx + 2.2, cy + 3.6)
-                else:
-                    path.moveTo(cx - 2.2, cy - 3.6)
-                    path.lineTo(cx + 2.0, cy)
-                    path.lineTo(cx - 2.2, cy + 3.6)
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.setPen(
-                    QPen(fg, 1.9, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-                )
-                painter.drawPath(path)
-                painter.end()
-                return True
-        return super().eventFilter(obj, event)
+    def count(self) -> int:
+        return self._stack.count()
+
+    def currentIndex(self) -> int:
+        return self._current_index
+
+    def currentWidget(self) -> Optional[QWidget]:
+        return self._stack.currentWidget()
+
+    def widget(self, idx: int) -> Optional[QWidget]:
+        return self._stack.widget(idx)
+
+    def tabText(self, idx: int) -> str:
+        if 0 <= idx < len(self._tab_buttons):
+            return self._tab_buttons[idx].text()
+        return ""
+
+    def setTabText(self, idx: int, label: str) -> None:
+        if 0 <= idx < len(self._tab_buttons):
+            self._tab_buttons[idx].setText(label)
+            QTimer.singleShot(0, self._update_scroll_buttons)
+
+    def setCurrentIndex(self, idx: int) -> None:
+        if not (0 <= idx < self._stack.count()):
+            return
+        changed = idx != self._current_index
+        self._current_index = idx
+        self._stack.setCurrentIndex(idx)
+        for i, btn in enumerate(self._tab_buttons):
+            want = "true" if i == idx else "false"
+            if btn.property("active") != want:
+                btn.setProperty("active", want)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+        self._tab_scroll.ensureWidgetVisible(self._tab_buttons[idx], 16, 0)
+        self._update_scroll_buttons()
+        if changed:
+            self.currentChanged.emit(idx)
+
+    def setCurrentWidget(self, widget: QWidget) -> None:
+        idx = self._stack.indexOf(widget)
+        if idx >= 0:
+            self.setCurrentIndex(idx)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_scroll_buttons()
+        QTimer.singleShot(0, self._update_scroll_buttons)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._update_scroll_buttons()
+        QTimer.singleShot(0, self._update_scroll_buttons)
 
 
 class _NativeSpinBoxModernizer(QObject):
