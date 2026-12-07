@@ -292,7 +292,7 @@
   "ui_281": "Annuler la saisie (effacer et fermer) :",
   "ui_282": "<b>Annulation rapide.</b><br>Efface le texte saisi et ferme la barre sans lecture vocale.",
   "ui_283": "Couper la voix immédiatement :",
-  "ui_284": "<b>Arrêter la lecture en cours.</b><br>Coupe immédiatement ce qui est en cours de lecture sans vider le reste de la file d'attente.",
+  "ui_284": "<b>Arrêter la lecture en cours.</b><br>1 appui coupe uniquement la lecture actuelle (la file est conservée).<br>3 appuis rapides d'affilée vident toute la file d'attente.",
   "ui_285": "Répéter la dernière phrase prononcée :",
   "ui_286": "<b>Répétition rapide.</b><br>Relit votre dernière phrase sans avoir à la retaper.",
   "ui_287": "Changer",
@@ -1729,5 +1729,6 @@
   "reader.source.clipboard": "Presse-papiers",
   "reader.voice_title": "🎙️ Voix pour la lecture",
   "reader.pause_on_own_chk": "Mettre la lecture en pause quand je parle (reprendre ensuite)",
-  "tts.status.selection_paused": "⏸️ Lecture en pause pendant votre phrase..."
+  "tts.status.selection_paused": "⏸️ Lecture en pause pendant votre phrase...",
+  "tts.status.stopped_all": "Arrêté (file vidée)"
 }

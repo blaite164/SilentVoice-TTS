@@ -292,6 +292,45 @@ class TTSManagerSelectionReaderTests(unittest.TestCase):
         obs_mock.broadcast_clear.assert_called_once()
         self.assertEqual([x[0] for x in list(mgr._queue.queue)], ["queued_next", "queued_after"])
 
+    def test_stop_current_triple_tap_clears_entire_queue(self) -> None:
+        from collections import deque
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        mgr._queue = queue.Queue()
+        mgr._cancel_batch = False
+        mgr._pause_selection_requested = False
+        mgr._stop_tap_times = deque(maxlen=4)
+        mgr.status_changed = MagicMock()
+
+        with (
+            patch.object(mgr, "_cancel_active_synthesis_backends"),
+            patch("core.tts_manager.audio_router") as router_mock,
+            patch("core.tts_manager.obs_server"),
+            patch("core.tts_manager.time.monotonic") as mono_mock,
+        ):
+            router_mock.stop = MagicMock()
+
+            # Slow taps (> 0.9 s apart) never clear the queue even on 3rd tap
+            mgr._queue.put(("keep_a",))
+            mgr._queue.put(("keep_b",))
+            mono_mock.side_effect = [10.0, 11.2, 12.4]
+            mgr.stop_current()
+            mgr.stop_current()
+            mgr.stop_current()
+            self.assertEqual(mgr._queue.qsize(), 2)
+
+            # 3 quick taps within 0.9 s -> 1st & 2nd keep queue, 3rd clears everything
+            mono_mock.side_effect = [20.0, 20.2, 20.4]
+            mgr.stop_current()
+            self.assertEqual(mgr._queue.qsize(), 2)
+            mgr.stop_current()
+            self.assertEqual(mgr._queue.qsize(), 2)
+            mgr.stop_current()
+            self.assertEqual(mgr._queue.qsize(), 0)
+            last_status = str(mgr.status_changed.emit.call_args[0][0])
+            self.assertTrue("очищ" in last_status.lower() or "clear" in last_status.lower())
+
 
 class KeyboardHookSelectionReaderTests(unittest.TestCase):
     def test_update_from_config_parses_read_selection_hotkey(self) -> None:
@@ -473,6 +512,96 @@ class SelectionReaderUITests(unittest.TestCase):
             self.assertEqual(win.selection_reader_feed.count(), 1)
             win.selection_reader_feed.clear()
             self.assertEqual(win.selection_reader_feed.count(), 0)
+
+    def test_scrollable_tab_widget_drag_pan_and_normal_click(self) -> None:
+        from PySide6.QtCore import QEvent, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QApplication, QWidget
+        from ui.main_window import MAIN_STYLESHEET, ScrollableTabWidget
+
+        _app = QApplication.instance() or QApplication([])
+        tw = ScrollableTabWidget()
+        tw.setStyleSheet(MAIN_STYLESHEET)
+        for i in range(6):
+            tw.addTab(QWidget(), f"Long Tab Title {i}")
+        tw.resize(360, 200)
+        tw.show()
+        _app.processEvents()
+
+        btn1 = tw._tab_buttons[1]
+        self.assertEqual(tw.currentIndex(), 0)
+        self.assertEqual(tw._tab_scroll.horizontalScrollBar().value(), 0)
+
+        # Dragging >= 6 px pans tabs and suppresses tab switch on release
+        p_local = QPointF(15.0, 15.0)
+        p_global_start = QPointF(btn1.mapToGlobal(p_local.toPoint()))
+        p_global_drag = QPointF(p_global_start.x() - 120.0, p_global_start.y())
+
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                p_local,
+                p_global_start,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(p_local.x() - 120.0, p_local.y()),
+                p_global_drag,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseButtonRelease,
+                QPointF(p_local.x() - 120.0, p_local.y()),
+                p_global_drag,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        _app.processEvents()
+
+        self.assertGreater(tw._tab_scroll.horizontalScrollBar().value(), 80)
+        self.assertFalse(tw._scroll_left_btn.isHidden())
+        self.assertEqual(tw.currentIndex(), 0)
+
+        # Normal click without drag (< 6 px) still switches tabs
+        p_global_click = QPointF(btn1.mapToGlobal(p_local.toPoint()))
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                p_local,
+                p_global_click,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseButtonRelease,
+                p_local,
+                p_global_click,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        _app.processEvents()
+        self.assertEqual(tw.currentIndex(), 1)
 
 
 if __name__ == "__main__":

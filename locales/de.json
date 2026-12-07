@@ -292,7 +292,7 @@
   "ui_281": "Eingabe abbrechen (löschen und schließen):",
   "ui_282": "<b>Schnell abbrechen.</b><br>Löscht den getippten Text und schließt die Eingabe ohne Sprachausgabe.",
   "ui_283": "Stimme sofort stoppen:",
-  "ui_284": "<b>Aktuelle Sprachausgabe stoppen.</b><br>Bricht nur die laufende Ausgabe sofort ab, ohne den Rest der Warteschlange zu leeren.",
+  "ui_284": "<b>Aktuelle Sprachausgabe stoppen.</b><br>1× Drücken stoppt nur die laufende Ausgabe (Warteschlange bleibt).<br>3× schnelles Drücken hintereinander leert die gesamte Warteschlange.",
   "ui_285": "Zuletzt gesprochene Phrase wiederholen:",
   "ui_286": "<b>Schnell wiederholen.</b><br>Spricht Ihren zuletzt gesagten Satz erneut ohne erneutes Tippen.",
   "ui_287": "Taste ändern",
@@ -1729,5 +1729,6 @@
   "reader.source.clipboard": "Zwischenablage",
   "reader.voice_title": "🎙️ Stimme zum Vorlesen",
   "reader.pause_on_own_chk": "Vorlesen pausieren, wenn ich eigenen Text spreche (danach fortsetzen)",
-  "tts.status.selection_paused": "⏸️ Vorlesen für deinen Satz pausiert..."
+  "tts.status.selection_paused": "⏸️ Vorlesen für deinen Satz pausiert...",
+  "tts.status.stopped_all": "Gestoppt (Warteschlange geleert)"
 }

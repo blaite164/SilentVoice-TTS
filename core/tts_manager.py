@@ -214,6 +214,7 @@ class TTSEngineManager(
         self._current_is_viewer_chat: bool = False
         self._current_is_selection_reader: bool = False
         self._pause_selection_requested: bool = False
+        self._stop_tap_times: deque = deque(maxlen=4)
         self._current_chat_user: str = ""
         self._current_chat_msg_id: str = ""
         self._active_downloads: int = 0
@@ -1940,13 +1941,37 @@ class TTSEngineManager(
             pass
 
     def stop_current(self) -> None:
-        """Миттєво зупиняє поточну озвучку та скасовує активний синтез, не очищаючи решту черги."""
+        """
+        1 натискання зупиняє поточну озвучку без видалення черги;
+        3 швидких натискання підряд (протягом 0.9 с) зупиняють усе та очищують чергу.
+        """
+        now = time.monotonic()
+        taps = getattr(self, "_stop_tap_times", None)
+        if taps is None:
+            taps = deque(maxlen=4)
+            self._stop_tap_times = taps
+        while taps and (now - taps[0]) > 0.9:
+            taps.popleft()
+        taps.append(now)
+        clear_all = len(taps) >= 3
+
         self._pause_selection_requested = False
         self._cancel_batch = True
+        if clear_all:
+            taps.clear()
+            while not self._queue.empty():
+                try:
+                    self._queue.get_nowait()
+                    self._queue.task_done()
+                except queue.Empty:
+                    break
         self._cancel_active_synthesis_backends()
         audio_router.stop()
         obs_server.broadcast_clear()
-        self.status_changed.emit(tr("tts.status.stopped", "Зупинено"))
+        if clear_all:
+            self.status_changed.emit(tr("tts.status.stopped_all", "Зупинено (чергу очищено)"))
+        else:
+            self.status_changed.emit(tr("tts.status.stopped", "Зупинено"))
 
 
     def _cancel_active_chat_playback(self, status_text: str, *, clear_obs: bool = True) -> None:

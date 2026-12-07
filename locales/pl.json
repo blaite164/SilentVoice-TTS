@@ -292,7 +292,7 @@
   "ui_281": "Anuluj pisanie (wyczyść i zamknij):",
   "ui_282": "<b>Szybkie anulowanie.</b><br>Czyści wpisany tekst i zamyka pasek pisania bez odczytywania.",
   "ui_283": "Natychmiast zatrzymaj głos:",
-  "ui_284": "<b>Zatrzymanie bieżącej wypowiedzi.</b><br>Natychmiast przerywa aktualne czytanie bez czyszczenia reszty kolejki.",
+  "ui_284": "<b>Zatrzymanie bieżącej wypowiedzi.</b><br>1 naciśnięcie przerywa tylko bieżące czytanie (kolejka zostaje).<br>3 szybkie naciśnięcia z rzędu czyszczą całą kolejkę.",
   "ui_285": "Powtórz ostatnią wypowiedzianą frazę:",
   "ui_286": "<b>Szybkie powtórzenie.</b><br>Ponownie odczytuje ostatnio wypowiedzianą frazę bez ponownego pisania.",
   "ui_287": "Zmień klawisz",
@@ -1729,5 +1729,6 @@
   "reader.source.clipboard": "Schowek",
   "reader.voice_title": "🎙️ Głos do czytania",
   "reader.pause_on_own_chk": "Wstrzymuj czytanie, gdy mówię własny tekst (wznów po mojej frazie)",
-  "tts.status.selection_paused": "⏸️ Czytanie wstrzymane na czas Twojej frazy..."
+  "tts.status.selection_paused": "⏸️ Czytanie wstrzymane na czas Twojej frazy...",
+  "tts.status.stopped_all": "Zatrzymano (kolejka wyczyszczona)"
 }

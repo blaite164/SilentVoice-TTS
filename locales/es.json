@@ -292,7 +292,7 @@
   "ui_281": "Cancelar escritura (borrar y cerrar):",
   "ui_282": "<b>Cancelación rápida.</b><br>Borra el texto escrito y cierra la barra de entrada sin hablar.",
   "ui_283": "Detener voz inmediatamente:",
-  "ui_284": "<b>Detener locución actual.</b><br>Detiene al instante lo que se está leyendo ahora sin borrar el resto de la cola.",
+  "ui_284": "<b>Detener locución actual.</b><br>1 pulsación detiene solo lo que suena ahora (mantiene la cola).<br>3 pulsaciones rápidas seguidas vacían toda la cola.",
   "ui_285": "Repetir última frase pronunciada:",
   "ui_286": "<b>Repetición rápida.</b><br>Vuelve a decir tu última frase sin tener que escribirla otra vez.",
   "ui_287": "Cambiar tecla",
@@ -1729,5 +1729,6 @@
   "reader.source.clipboard": "Portapapeles",
   "reader.voice_title": "🎙️ Voz para lectura",
   "reader.pause_on_own_chk": "Pausar lectura cuando hablo mi propio texto (reanudar después)",
-  "tts.status.selection_paused": "⏸️ Lectura en pausa durante tu frase..."
+  "tts.status.selection_paused": "⏸️ Lectura en pausa durante tu frase...",
+  "tts.status.stopped_all": "Detenido (cola vaciada)"
 }

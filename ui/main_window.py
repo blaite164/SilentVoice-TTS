@@ -979,6 +979,11 @@ class ScrollableTabWidget(QWidget):
         self._tab_buttons: List[QPushButton] = []
         self._current_index: int = -1
         self._updating_arrows: bool = False
+        self._drag_armed: bool = False
+        self._drag_active: bool = False
+        self._drag_origin_global_x: float = 0.0
+        self._drag_start_scroll: int = 0
+        self._drag_source_btn: Optional[QPushButton] = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -1025,6 +1030,8 @@ class ScrollableTabWidget(QWidget):
         hbar = self._tab_scroll.horizontalScrollBar()
         hbar.rangeChanged.connect(lambda _min, _max: self._update_scroll_buttons())
         hbar.valueChanged.connect(lambda _val: self._update_scroll_buttons())
+        self._tab_scroll.viewport().installEventFilter(self)
+        self._tab_strip.installEventFilter(self)
 
     def _tabs_total_width(self) -> int:
         if not self._tab_buttons:
@@ -1091,6 +1098,7 @@ class ScrollableTabWidget(QWidget):
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         btn.setFixedHeight(36)
+        btn.installEventFilter(self)
         btn.clicked.connect(lambda _checked=False, i=idx: self.setCurrentIndex(i))
         self._tab_strip_layout.insertWidget(self._tab_strip_layout.count() - 1, btn)
         self._tab_buttons.append(btn)
@@ -1152,6 +1160,52 @@ class ScrollableTabWidget(QWidget):
         super().showEvent(event)
         self._update_scroll_buttons()
         QTimer.singleShot(0, self._update_scroll_buttons)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        if obj is self._tab_scroll.viewport() or obj is self._tab_strip or obj in self._tab_buttons:
+            et = event.type()
+            if et == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                if self._tab_scroll.horizontalScrollBar().maximum() > 0:
+                    self._drag_armed = True
+                    self._drag_active = False
+                    self._drag_origin_global_x = float(event.globalPosition().x())
+                    self._drag_start_scroll = int(self._tab_scroll.horizontalScrollBar().value())
+                    self._drag_source_btn = obj if isinstance(obj, QPushButton) else None
+                return False
+            if et == QEvent.Type.MouseMove and self._drag_armed:
+                if not (event.buttons() & Qt.MouseButton.LeftButton):
+                    self._drag_armed = False
+                    self._drag_active = False
+                    self._drag_source_btn = None
+                    return False
+                dx = float(event.globalPosition().x()) - self._drag_origin_global_x
+                if not self._drag_active and abs(dx) >= 6.0:
+                    self._drag_active = True
+                    if self._drag_source_btn is not None:
+                        self._drag_source_btn.setDown(False)
+                        self._drag_source_btn.setCursor(Qt.CursorShape.ClosedHandCursor)
+                    self._tab_scroll.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+                if self._drag_active:
+                    hbar = self._tab_scroll.horizontalScrollBar()
+                    target = max(0, min(hbar.maximum(), int(round(self._drag_start_scroll - dx))))
+                    hbar.setValue(target)
+                    self._update_scroll_buttons()
+                    return True
+            if et == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton and self._drag_armed:
+                was_drag = self._drag_active
+                src_btn = self._drag_source_btn
+                self._drag_armed = False
+                self._drag_active = False
+                self._drag_source_btn = None
+                self._tab_scroll.viewport().unsetCursor()
+                if src_btn is not None:
+                    src_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                if was_drag:
+                    if src_btn is not None:
+                        src_btn.setDown(False)
+                    return True
+                return False
+        return super().eventFilter(obj, event)
 
 
 class _NativeSpinBoxModernizer(QObject):
@@ -9046,7 +9100,7 @@ class MainWindow(QMainWindow):
                 "hotkey_stop_tts",
                 tr("ui_283", "Миттєво зупинити голос:"),
                 "Ctrl+Shift+S",
-                tr("ui_284", "<b>Зупинка поточної озвучки.</b><br>Миттєво перериває те, що озвучується зараз, не видаляючи решту черги."),
+                tr("ui_284", "<b>Зупинка поточної озвучки.</b><br>1 натискання перериває те, що озвучується зараз (черга зберігається).<br>3 швидких натискання підряд очищають всю чергу."),
             ),
             (
                 "hotkey_repeat_last",

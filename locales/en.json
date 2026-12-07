@@ -292,7 +292,7 @@
   "ui_281": "Cancel typing (clear and close):",
   "ui_282": "<b>Quick cancel.</b><br>Clears the typed text and closes the input bar without speaking.",
   "ui_283": "Immediately stop voice:",
-  "ui_284": "<b>Stop current speech.</b><br>Immediately stops what is currently speaking without clearing the rest of the queue.",
+  "ui_284": "<b>Stop current speech.</b><br>1 press stops what is currently speaking (keeps the queue).<br>3 quick presses in a row clear the entire queue.",
   "ui_285": "Repeat last spoken phrase:",
   "ui_286": "<b>Quick repeat.</b><br>Speaks your last sentence again without retyping.",
   "ui_287": "Change key",
@@ -1729,5 +1729,6 @@
   "reader.source.clipboard": "Clipboard",
   "reader.voice_title": "🎙️ Reader Voice",
   "reader.pause_on_own_chk": "Pause reading when I speak my own text (resume after my phrase)",
-  "tts.status.selection_paused": "⏸️ Reading paused for your phrase..."
+  "tts.status.selection_paused": "⏸️ Reading paused for your phrase...",
+  "tts.status.stopped_all": "Stopped (queue cleared)"
 }
