@@ -183,17 +183,30 @@ class KeyboardHookSelectionReaderTests(unittest.TestCase):
 
 class SelectionReaderUITests(unittest.TestCase):
     def test_scrollable_tab_widget_styles_scroll_buttons(self) -> None:
+        from PySide6.QtCore import QPoint
         from PySide6.QtWidgets import QApplication, QWidget
-        from ui.main_window import ScrollableTabWidget
+        from ui.main_window import MAIN_STYLESHEET, ScrollableTabWidget
 
         _app = QApplication.instance() or QApplication([])
         tw = ScrollableTabWidget()
+        tw.setStyleSheet(MAIN_STYLESHEET)
         pages = [QWidget() for _ in range(6)]
         for i, pg in enumerate(pages):
             tw.addTab(pg, f"Long Tab Title {i}")
         tw.resize(360, 200)
         tw.show()
         _app.processEvents()
+
+        # Verify active tab (#635BFF) and inactive tab (#2A3045) actually render styled backgrounds
+        img = tw.grab().toImage()
+        btn0 = tw._tab_buttons[0]
+        btn1 = tw._tab_buttons[1]
+        p0 = btn0.mapTo(tw, QPoint(4, 4))
+        p1 = btn1.mapTo(tw, QPoint(4, 4))
+        c0 = img.pixelColor(p0)
+        c1 = img.pixelColor(p1)
+        self.assertEqual((c0.red(), c0.green(), c0.blue()), (0x63, 0x5B, 0xFF))
+        self.assertEqual((c1.red(), c1.green(), c1.blue()), (0x2A, 0x30, 0x45))
 
         # At the start: left arrow is hidden, right arrow is visible strictly outside tab strip
         self.assertTrue(tw._scroll_left_btn.isHidden())

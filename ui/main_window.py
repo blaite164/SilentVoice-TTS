@@ -464,7 +464,7 @@ QPushButton.scrollTabBtn {
     border-top-right-radius: 8px;
     border-bottom-left-radius: 0px;
     border-bottom-right-radius: 0px;
-    padding: 7px 14px;
+    padding: 8px 14px;
     font-size: 13px;
     font-weight: 600;
 }
@@ -952,9 +952,11 @@ class _TabStripScrollArea(QScrollArea):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setFixedHeight(35)
-        self.setStyleSheet("background: transparent; border: none;")
-        self.viewport().setStyleSheet("background: transparent;")
+        self.setFixedHeight(36)
+        self.setObjectName("tabStripScroll")
+        self.setStyleSheet("QScrollArea#tabStripScroll { background: transparent; border: none; }")
+        self.viewport().setObjectName("tabStripViewport")
+        self.viewport().setStyleSheet("QWidget#tabStripViewport { background: transparent; }")
 
     def wheelEvent(self, event) -> None:
         hbar = self.horizontalScrollBar()
@@ -994,7 +996,8 @@ class ScrollableTabWidget(QWidget):
 
         self._tab_scroll = _TabStripScrollArea(self)
         self._tab_strip = QWidget(self._tab_scroll)
-        self._tab_strip.setStyleSheet("background: transparent;")
+        self._tab_strip.setObjectName("tabStripContainer")
+        self._tab_strip.setStyleSheet("QWidget#tabStripContainer { background: transparent; }")
         self._tab_strip_layout = QHBoxLayout(self._tab_strip)
         self._tab_strip_layout.setContentsMargins(0, 0, 0, 0)
         self._tab_strip_layout.setSpacing(4)
@@ -1054,7 +1057,7 @@ class ScrollableTabWidget(QWidget):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        btn.setFixedHeight(35)
+        btn.setFixedHeight(36)
         btn.clicked.connect(lambda _checked=False, i=idx: self.setCurrentIndex(i))
         self._tab_strip_layout.insertWidget(self._tab_strip_layout.count() - 1, btn)
         self._tab_buttons.append(btn)
