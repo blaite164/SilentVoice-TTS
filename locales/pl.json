@@ -292,7 +292,7 @@
   "ui_281": "Anuluj pisanie (wyczyść i zamknij):",
   "ui_282": "<b>Szybkie anulowanie.</b><br>Czyści wpisany tekst i zamyka pasek pisania bez odczytywania.",
   "ui_283": "Natychmiast zatrzymaj głos:",
-  "ui_284": "<b>Awaryjne zatrzymanie głosu.</b><br>Natychmiast przerywa bieżącą wypowiedź i czyści kolejkę.",
+  "ui_284": "<b>Zatrzymanie bieżącej wypowiedzi.</b><br>Natychmiast przerywa aktualne czytanie bez czyszczenia reszty kolejki.",
   "ui_285": "Powtórz ostatnią wypowiedzianą frazę:",
   "ui_286": "<b>Szybkie powtórzenie.</b><br>Ponownie odczytuje ostatnio wypowiedzianą frazę bez ponownego pisania.",
   "ui_287": "Zmień klawisz",

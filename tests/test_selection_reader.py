@@ -264,6 +264,34 @@ class TTSManagerSelectionReaderTests(unittest.TestCase):
         self.assertLess(played_log[2][1], 48000)
         self.assertEqual(played_log[3][1], 48000)
 
+    def test_stop_current_stops_active_playback_without_clearing_queue(self) -> None:
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        mgr._queue = queue.Queue()
+        mgr._cancel_batch = False
+        mgr._pause_selection_requested = True
+        mgr.status_changed = MagicMock()
+
+        mgr._queue.put(("queued_next",))
+        mgr._queue.put(("queued_after",))
+
+        with (
+            patch.object(mgr, "_cancel_active_synthesis_backends") as cancel_mock,
+            patch("core.tts_manager.audio_router") as router_mock,
+            patch("core.tts_manager.obs_server") as obs_mock,
+        ):
+            router_mock.stop = MagicMock()
+            obs_mock.broadcast_clear = MagicMock()
+            mgr.stop_current()
+
+        self.assertTrue(mgr._cancel_batch)
+        self.assertFalse(mgr._pause_selection_requested)
+        cancel_mock.assert_called_once()
+        router_mock.stop.assert_called_once()
+        obs_mock.broadcast_clear.assert_called_once()
+        self.assertEqual([x[0] for x in list(mgr._queue.queue)], ["queued_next", "queued_after"])
+
 
 class KeyboardHookSelectionReaderTests(unittest.TestCase):
     def test_update_from_config_parses_read_selection_hotkey(self) -> None:

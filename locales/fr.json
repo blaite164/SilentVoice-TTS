@@ -292,7 +292,7 @@
   "ui_281": "Annuler la saisie (effacer et fermer) :",
   "ui_282": "<b>Annulation rapide.</b><br>Efface le texte saisi et ferme la barre sans lecture vocale.",
   "ui_283": "Couper la voix immédiatement :",
-  "ui_284": "<b>Arrêt d'urgence.</b><br>Coupe immédiatement la parole en cours et vide la file d'attente.",
+  "ui_284": "<b>Arrêter la lecture en cours.</b><br>Coupe immédiatement ce qui est en cours de lecture sans vider le reste de la file d'attente.",
   "ui_285": "Répéter la dernière phrase prononcée :",
   "ui_286": "<b>Répétition rapide.</b><br>Relit votre dernière phrase sans avoir à la retaper.",
   "ui_287": "Changer",

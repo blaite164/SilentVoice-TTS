@@ -292,7 +292,7 @@
   "ui_281": "Cancelar escritura (borrar y cerrar):",
   "ui_282": "<b>Cancelación rápida.</b><br>Borra el texto escrito y cierra la barra de entrada sin hablar.",
   "ui_283": "Detener voz inmediatamente:",
-  "ui_284": "<b>Parada de emergencia.</b><br>Corta la locución actual al instante y vacía la cola de audio.",
+  "ui_284": "<b>Detener locución actual.</b><br>Detiene al instante lo que se está leyendo ahora sin borrar el resto de la cola.",
   "ui_285": "Repetir última frase pronunciada:",
   "ui_286": "<b>Repetición rápida.</b><br>Vuelve a decir tu última frase sin tener que escribirla otra vez.",
   "ui_287": "Cambiar tecla",

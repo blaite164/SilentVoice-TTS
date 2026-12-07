@@ -292,7 +292,7 @@
   "ui_281": "Eingabe abbrechen (löschen und schließen):",
   "ui_282": "<b>Schnell abbrechen.</b><br>Löscht den getippten Text und schließt die Eingabe ohne Sprachausgabe.",
   "ui_283": "Stimme sofort stoppen:",
-  "ui_284": "<b>Sprachausgabe sofort stoppen.</b><br>Bricht den aktuellen Satz sofort ab und leert die Warteschlange.",
+  "ui_284": "<b>Aktuelle Sprachausgabe stoppen.</b><br>Bricht nur die laufende Ausgabe sofort ab, ohne den Rest der Warteschlange zu leeren.",
   "ui_285": "Zuletzt gesprochene Phrase wiederholen:",
   "ui_286": "<b>Schnell wiederholen.</b><br>Spricht Ihren zuletzt gesagten Satz erneut ohne erneutes Tippen.",
   "ui_287": "Taste ändern",

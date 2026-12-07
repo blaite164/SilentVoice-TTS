@@ -292,7 +292,7 @@
   "ui_281": "Cancel typing (clear and close):",
   "ui_282": "<b>Quick cancel.</b><br>Clears the typed text and closes the input bar without speaking.",
   "ui_283": "Immediately stop voice:",
-  "ui_284": "<b>Emergency voice stop.</b><br>Immediately cuts off current speech and clears the playback queue.",
+  "ui_284": "<b>Stop current speech.</b><br>Immediately stops what is currently speaking without clearing the rest of the queue.",
   "ui_285": "Repeat last spoken phrase:",
   "ui_286": "<b>Quick repeat.</b><br>Speaks your last sentence again without retyping.",
   "ui_287": "Change key",

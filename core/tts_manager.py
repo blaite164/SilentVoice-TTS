@@ -1940,15 +1940,9 @@ class TTSEngineManager(
             pass
 
     def stop_current(self) -> None:
-        """Миттєво зупиняє поточну озвучку, скасовує активні запити (Telegram / Qwen3) та очищує чергу."""
+        """Миттєво зупиняє поточну озвучку та скасовує активний синтез, не очищаючи решту черги."""
         self._pause_selection_requested = False
         self._cancel_batch = True
-        while not self._queue.empty():
-            try:
-                self._queue.get_nowait()
-                self._queue.task_done()
-            except queue.Empty:
-                break
         self._cancel_active_synthesis_backends()
         audio_router.stop()
         obs_server.broadcast_clear()
