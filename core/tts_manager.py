@@ -213,6 +213,7 @@ class TTSEngineManager(
         self._is_synthesizing: bool = False
         self._current_is_viewer_chat: bool = False
         self._current_is_selection_reader: bool = False
+        self._pause_selection_requested: bool = False
         self._current_chat_user: str = ""
         self._current_chat_msg_id: str = ""
         self._active_downloads: int = 0
@@ -1394,7 +1395,19 @@ class TTSEngineManager(
             queue_snapshot,
         )
         self.status_changed.emit(tr("tts.status.queued", "⏳ У черзі на озвучення..."))
-        self._queue.put(payload)
+        if (
+            not is_viewer_chat
+            and not is_selection_reader
+            and bool(config.get("selection_reader_pause_on_own_speech", True))
+        ):
+            self._put_own_speech_ahead_of_selection(payload)
+            if self._current_is_selection_reader:
+                self._pause_selection_requested = True
+                self._cancel_batch = True
+                self._cancel_active_synthesis_backends()
+                audio_router.stop()
+        else:
+            self._queue.put(payload)
 
     def _capture_queue_snapshot(
         self,
@@ -1866,8 +1879,69 @@ class TTSEngineManager(
                 self.speak(recents[0], save_history=False)
 
 
+    @staticmethod
+    def _is_selection_queue_item(q: Any) -> bool:
+        if not (isinstance(q, tuple) and len(q) >= 11 and isinstance(q[10], dict)):
+            return False
+        return bool(q[10].get("is_selection_reader", False))
+
+    def _put_own_speech_ahead_of_selection(self, payload: Any) -> None:
+        """Вставляє власну фразу перед елементами читання виділеного тексту в черзі."""
+        with self._queue.mutex:
+            items = list(self._queue.queue)
+            insert_idx = None
+            for idx, item in enumerate(items):
+                if self._is_selection_queue_item(item):
+                    insert_idx = idx
+                    break
+            if insert_idx is not None:
+                items.insert(insert_idx, payload)
+                self._queue.queue.clear()
+                self._queue.queue.extend(items)
+                self._queue.unfinished_tasks += 1
+                self._queue.not_empty.notify()
+                return
+        self._queue.put(payload)
+
+    def _put_selection_resume_after_own_speech(self, payload: Any) -> None:
+        """Повертає призупинене читання одразу після власних фраз і перед новими задачами читання."""
+        with self._queue.mutex:
+            items = list(self._queue.queue)
+            insert_idx = len(items)
+            for idx, item in enumerate(items):
+                if self._is_selection_queue_item(item):
+                    insert_idx = idx
+                    break
+            items.insert(insert_idx, payload)
+            self._queue.queue.clear()
+            self._queue.queue.extend(items)
+            self._queue.unfinished_tasks += 1
+            self._queue.not_empty.notify()
+
+    @staticmethod
+    def _cancel_active_synthesis_backends() -> None:
+        try:
+            from core.telegram_silero import telegram_silero
+
+            telegram_silero.cancel_active_synthesis()
+        except Exception:
+            pass
+        try:
+            from core.llama_tts import cancel_qwen3_synthesis
+
+            cancel_qwen3_synthesis()
+        except Exception:
+            pass
+        try:
+            from core.omnivoice_tts import cancel_omnivoice_synthesis
+
+            cancel_omnivoice_synthesis()
+        except Exception:
+            pass
+
     def stop_current(self) -> None:
         """Миттєво зупиняє поточну озвучку, скасовує активні запити (Telegram / Qwen3) та очищує чергу."""
+        self._pause_selection_requested = False
         self._cancel_batch = True
         while not self._queue.empty():
             try:
@@ -1875,24 +1949,7 @@ class TTSEngineManager(
                 self._queue.task_done()
             except queue.Empty:
                 break
-        try:
-            from core.telegram_silero import telegram_silero
-
-            telegram_silero.cancel_active_synthesis()
-        except Exception:
-            pass
-        try:
-            from core.llama_tts import cancel_qwen3_synthesis
-
-            cancel_qwen3_synthesis()
-        except Exception:
-            pass
-        try:
-            from core.omnivoice_tts import cancel_omnivoice_synthesis
-
-            cancel_omnivoice_synthesis()
-        except Exception:
-            pass
+        self._cancel_active_synthesis_backends()
         audio_router.stop()
         obs_server.broadcast_clear()
         self.status_changed.emit(tr("tts.status.stopped", "Зупинено"))
@@ -1900,24 +1957,7 @@ class TTSEngineManager(
 
     def _cancel_active_chat_playback(self, status_text: str, *, clear_obs: bool = True) -> None:
         self._cancel_batch = True
-        try:
-            from core.telegram_silero import telegram_silero
-
-            telegram_silero.cancel_active_synthesis()
-        except Exception:
-            pass
-        try:
-            from core.llama_tts import cancel_qwen3_synthesis
-
-            cancel_qwen3_synthesis()
-        except Exception:
-            pass
-        try:
-            from core.omnivoice_tts import cancel_omnivoice_synthesis
-
-            cancel_omnivoice_synthesis()
-        except Exception:
-            pass
+        self._cancel_active_synthesis_backends()
         audio_router.stop()
         if clear_obs:
             obs_server.broadcast_clear()
@@ -1949,12 +1989,8 @@ class TTSEngineManager(
 
     def stop_selection_tts(self) -> None:
         """Зупиняє озвучку виділеного тексту / буфера та прибирає лише її задачі з черги."""
-        def _is_sel(q: Any) -> bool:
-            if not (isinstance(q, tuple) and len(q) >= 11 and isinstance(q[10], dict)):
-                return False
-            return bool(q[10].get("is_selection_reader", False))
-
-        self._prune_queue(_is_sel)
+        self._pause_selection_requested = False
+        self._prune_queue(self._is_selection_queue_item)
         if self._current_is_selection_reader:
             self._cancel_active_chat_playback(
                 tr("tts.status.selection_stopped", "Читання тексту зупинено"),
@@ -2386,12 +2422,46 @@ class TTSEngineManager(
             broadcast_obs = bool(snapshot.get("broadcast_obs", True)) if isinstance(snapshot, dict) else True
             is_selection_reader = bool(snapshot.get("is_selection_reader", False)) if isinstance(snapshot, dict) else False
 
+            self._pause_selection_requested = False
             self._cancel_batch = False
             self._is_synthesizing = True
             self._current_is_viewer_chat = bool(is_viewer_chat)
             self._current_is_selection_reader = is_selection_reader
             self._current_chat_user = str(chat_user or "").lower()
             self._current_chat_msg_id = str(chat_msg_id or "")
+            chunks: List[str] = []
+            current_chunk_idx = 0
+
+            def _enqueue_resume(
+                rem_audio: Optional[Tuple[np.ndarray, int]],
+                rem_chunks: List[str],
+            ) -> None:
+                if rem_audio is None and not rem_chunks:
+                    return
+                snap_copy = copy.deepcopy(snapshot) if isinstance(snapshot, dict) else {}
+                snap_copy["resume_audio"] = rem_audio
+                snap_copy["resume_chunks"] = list(rem_chunks)
+                snap_copy["is_selection_reader"] = True
+                snap_copy["broadcast_obs"] = False
+                resume_text = " ".join(rem_chunks) if rem_chunks else str(text or "")
+                resume_payload = (
+                    resume_text,
+                    bool(monitor_only),
+                    True,
+                    False,
+                    False,
+                    str(eng_ovr or ""),
+                    str(voice_ovr or ""),
+                    vol_ovr,
+                    "",
+                    "",
+                    snap_copy,
+                )
+                self._put_selection_resume_after_own_speech(resume_payload)
+                self.status_changed.emit(
+                    tr("tts.status.selection_paused", "⏸️ Читання призупинено на час вашої фрази...")
+                )
+
             try:
                 if text.startswith("__FILE__"):
                     rest = text[len("__FILE__") :]
@@ -2556,17 +2626,61 @@ class TTSEngineManager(
                     text = correct_text_with_ai(text)
                     self._last_corrected_pair = (raw_text, text)
 
-                if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)) and active_rc_specs:
-                    text = expand_omnivoice_tags(text, specs=active_rc_specs, ui_lang=ui_lang_cur)
-                chunks = (
-                    split_into_sentences_punct(text)
-                    if split_enabled
-                    else [text]
-                )
-                if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)):
-                    from core.omnivoice_tags import propagate_whisper_across_chunks
+                resume_audio = snapshot.get("resume_audio") if (is_selection_reader and isinstance(snapshot, dict)) else None
+                resume_chunks = snapshot.get("resume_chunks") if (is_selection_reader and isinstance(snapshot, dict)) else None
+                if is_selection_reader and resume_audio is not None:
+                    rem_samples, rem_sr = resume_audio
+                    pending_chunks = list(resume_chunks) if isinstance(resume_chunks, list) else []
+                    chunks = pending_chunks
+                    if rem_samples is not None and len(rem_samples) > 0 and rem_sr > 0:
+                        rem_dur = len(rem_samples) / float(rem_sr)
+                        self.status_changed.emit(tr("tts.status.speaking_ms", "Озвучення ({ms} мс)...", ms=0))
+                        play_t0 = time.monotonic()
+                        self._play_with_synced_obs(
+                            rem_samples,
+                            int(rem_sr),
+                            subtitle_text="",
+                            duration=rem_dur,
+                            monitor_only=monitor_only,
+                            send_primary=send_primary,
+                            vban_stream_override=vban_stream_override,
+                            extra_gain_pct=extra_gain_pct,
+                        )
+                        if self._pause_selection_requested:
+                            elapsed = max(0.0, time.monotonic() - play_t0)
+                            offset = int(max(0.0, elapsed - 0.15) * rem_sr)
+                            tail = (
+                                (rem_samples[offset:], rem_sr)
+                                if offset < len(rem_samples) - int(0.15 * rem_sr)
+                                else None
+                            )
+                            self._pause_selection_requested = False
+                            _enqueue_resume(tail, pending_chunks)
+                            continue
+                        if self._cancel_batch or not self._running:
+                            continue
+                    if not pending_chunks:
+                        if not self._cancel_batch and self._queue.empty():
+                            self.status_changed.emit(tr("ui_113", "Система готова"))
+                        continue
 
-                    chunks = propagate_whisper_across_chunks(chunks)
+                if is_selection_reader and isinstance(resume_chunks, list):
+                    chunks = list(resume_chunks)
+                else:
+                    if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)) and active_rc_specs:
+                        text = expand_omnivoice_tags(text, specs=active_rc_specs, ui_lang=ui_lang_cur)
+                    chunks = (
+                        split_into_sentences_punct(text)
+                        if split_enabled
+                        else [text]
+                    )
+                    if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)):
+                        from core.omnivoice_tags import propagate_whisper_across_chunks
+
+                        chunks = propagate_whisper_across_chunks(chunks)
+                prefer_buffered_for_pause = is_selection_reader and bool(
+                    config.get("selection_reader_pause_on_own_speech", True)
+                )
                 if len(chunks) > 1:
                     prefetch_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
                     try:
@@ -2591,9 +2705,13 @@ class TTSEngineManager(
                             return _pool.submit(self._synthesize_with_fallback, c_txt, _eng_ovr, _v_ovr)
 
                         first_stream_plan = (
-                            self._resolve_qwen3_stream_plan(chunks[0], eff_eng_id, eff_voice_ovr, snapshot=snapshot)
-                            if snapshot is not None
-                            else self._resolve_qwen3_stream_plan(chunks[0], eng_ovr, voice_ovr)
+                            None
+                            if prefer_buffered_for_pause
+                            else (
+                                self._resolve_qwen3_stream_plan(chunks[0], eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                                if snapshot is not None
+                                else self._resolve_qwen3_stream_plan(chunks[0], eng_ovr, voice_ovr)
+                            )
                         )
                         if first_stream_plan is not None:
                             _second_chunk = chunks[1]
@@ -2628,7 +2746,11 @@ class TTSEngineManager(
                             next_future = _submit_chunk(chunks[0])
 
                         for idx in range(start_idx, len(chunks)):
+                            current_chunk_idx = idx
                             if self._cancel_batch or not self._running:
+                                if is_selection_reader and self._pause_selection_requested:
+                                    self._pause_selection_requested = False
+                                    _enqueue_resume(None, chunks[idx:])
                                 break
                             if not next_future.done():
                                 cur_eng = str(eff_eng_id or config.get("active_engine", "") or "").strip()
@@ -2637,8 +2759,11 @@ class TTSEngineManager(
                             samples, sr, _ = next_future.result()
                             synth_ms = int((time.perf_counter() - t_pref) * 1000)
                             if self._cancel_batch or not self._running:
+                                if is_selection_reader and self._pause_selection_requested:
+                                    self._pause_selection_requested = False
+                                    _enqueue_resume(None, chunks[idx:])
                                 break
-                            if idx + 1 < len(chunks):
+                            if idx + 1 < len(chunks) and not (is_selection_reader and self._pause_selection_requested):
                                 t_pref = time.perf_counter()
                                 next_future = _submit_chunk(chunks[idx + 1])
                             if samples is not None and len(samples) > 0:
@@ -2650,6 +2775,7 @@ class TTSEngineManager(
                                         self.phrase_spoken.emit(strip_plus_stress_marks(text))
                                 clean_chunk = strip_plus_stress_marks(chunks[idx])
                                 self.speech_started.emit(clean_chunk, duration)
+                                play_t0 = time.monotonic()
                                 self._play_with_synced_obs(
                                     samples,
                                     sr,
@@ -2660,6 +2786,17 @@ class TTSEngineManager(
                                     vban_stream_override=vban_stream_override,
                                     extra_gain_pct=extra_gain_pct,
                                 )
+                                if is_selection_reader and self._pause_selection_requested:
+                                    elapsed = max(0.0, time.monotonic() - play_t0)
+                                    offset = int(max(0.0, elapsed - 0.15) * sr)
+                                    tail = (
+                                        (samples[offset:], sr)
+                                        if offset < len(samples) - int(0.15 * sr)
+                                        else None
+                                    )
+                                    self._pause_selection_requested = False
+                                    _enqueue_resume(tail, chunks[idx + 1 :])
+                                    break
                                 self.speech_finished.emit(clean_chunk)
                                 if not self._cancel_batch:
                                     self.status_changed.emit(tr("tts.status.done_ms", "Готово ({ms} мс)", ms=synth_ms))
@@ -2670,13 +2807,21 @@ class TTSEngineManager(
                     finally:
                         prefetch_pool.shutdown(wait=not self._cancel_batch, cancel_futures=True)
                 else:
-                    for chunk in chunks:
+                    for idx, chunk in enumerate(chunks):
+                        current_chunk_idx = idx
                         if self._cancel_batch or not self._running:
+                            if is_selection_reader and self._pause_selection_requested:
+                                self._pause_selection_requested = False
+                                _enqueue_resume(None, chunks[idx:])
                             break
                         stream_plan = (
-                            self._resolve_qwen3_stream_plan(chunk, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
-                            if snapshot is not None
-                            else self._resolve_qwen3_stream_plan(chunk, eng_ovr, voice_ovr)
+                            None
+                            if prefer_buffered_for_pause
+                            else (
+                                self._resolve_qwen3_stream_plan(chunk, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                                if snapshot is not None
+                                else self._resolve_qwen3_stream_plan(chunk, eng_ovr, voice_ovr)
+                            )
                         )
                         if stream_plan is not None:
                             if self._speak_qwen3_streaming_chunk(
@@ -2694,6 +2839,9 @@ class TTSEngineManager(
                                     self.status_changed.emit(tr("ui_113", "Система готова"))
                                 continue
                             if self._cancel_batch or not self._running:
+                                if is_selection_reader and self._pause_selection_requested:
+                                    self._pause_selection_requested = False
+                                    _enqueue_resume(None, chunks[idx:])
                                 break
 
                         t0 = time.perf_counter()
@@ -2705,6 +2853,9 @@ class TTSEngineManager(
                         synth_ms = int((time.perf_counter() - t0) * 1000)
 
                         if self._cancel_batch or not self._running:
+                            if is_selection_reader and self._pause_selection_requested:
+                                self._pause_selection_requested = False
+                                _enqueue_resume(None, chunks[idx:])
                             break
                         if samples is not None and len(samples) > 0:
                             duration = len(samples) / float(sr)
@@ -2713,6 +2864,7 @@ class TTSEngineManager(
                                 self.phrase_spoken.emit(strip_plus_stress_marks(text))
                             clean_chunk = strip_plus_stress_marks(chunk)
                             self.speech_started.emit(clean_chunk, duration)
+                            play_t0 = time.monotonic()
                             self._play_with_synced_obs(
                                 samples,
                                 sr,
@@ -2723,6 +2875,17 @@ class TTSEngineManager(
                                 vban_stream_override=vban_stream_override,
                                 extra_gain_pct=extra_gain_pct,
                             )
+                            if is_selection_reader and self._pause_selection_requested:
+                                elapsed = max(0.0, time.monotonic() - play_t0)
+                                offset = int(max(0.0, elapsed - 0.15) * sr)
+                                tail = (
+                                    (samples[offset:], sr)
+                                    if offset < len(samples) - int(0.15 * sr)
+                                    else None
+                                )
+                                self._pause_selection_requested = False
+                                _enqueue_resume(tail, chunks[idx + 1 :])
+                                break
                             self.speech_finished.emit(clean_chunk)
                             if not self._cancel_batch:
                                 self.status_changed.emit(tr("tts.status.done_ms", "Готово ({ms} мс)", ms=synth_ms))
@@ -2736,6 +2899,10 @@ class TTSEngineManager(
                 from core.telegram_silero import SynthesisCancelledError
 
                 if self._cancel_batch or isinstance(exc, (SynthesisCancelledError, Qwen3SynthesisCancelledError, OmniVoiceSynthesisCancelledError)):
+                    if is_selection_reader and self._pause_selection_requested:
+                        self._pause_selection_requested = False
+                        _enqueue_resume(None, chunks[current_chunk_idx:])
+                        continue
                     # `stop_current()` already reports the stop. A new request
                     # may have arrived while the canceled engine was unwinding;
                     # don't let this stale status overwrite its queued status.
@@ -2755,6 +2922,7 @@ class TTSEngineManager(
                 self._is_synthesizing = False
                 self._current_is_viewer_chat = False
                 self._current_is_selection_reader = False
+                self._pause_selection_requested = False
                 self._current_chat_user = ""
                 self._current_chat_msg_id = ""
                 self._queue.task_done()

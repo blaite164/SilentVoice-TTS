@@ -1712,18 +1712,9 @@
   "reader.enable_chk": "Activer la lecture du texte sélectionné et du presse-papiers par raccourci",
   "reader.hotkey_lbl": "Raccourci de lecture :",
   "reader.clip_fallback_chk": "Si rien n'est sélectionné — lire le dernier texte copié du presse-papiers",
-  "reader.interrupt_chk": "Interrompre la lecture précédente lors d'un nouvel appui",
-  "reader.voice_card_title": "🎙️ Voix, vitesse et volume",
   "reader.tts_engine_lbl": "TTS pour la lecture :",
-  "reader.engine_active": "✨ Comme la voix principale (TTS actif)",
   "reader.tts_voice_lbl": "Voix pour la lecture :",
-  "reader.speed_lbl": "Vitesse de lecture :",
-  "reader.speed_reset_tip": "Réinitialiser la vitesse de lecture à 1.00x",
-  "reader.volume_lbl": "Volume de lecture :",
-  "reader.filter_card_title": "🧹 Traitement du texte",
   "reader.strip_urls_chk": "Supprimer les liens (http / www) avant la lecture",
-  "reader.max_chars_lbl": "Caractères max. (0 = illimité) :",
-  "reader.save_history_chk": "Enregistrer le texte lu dans l'historique",
   "reader.audio_note": "Le son passe par vos canaux audio habituels sans correcteur IA, sous-titres OBS ni chat Twitch. Arrêtez la lecture à tout moment avec ({hk_stop}).",
   "reader.feed_title": "📜 Derniers extraits lus",
   "reader.read_clip_btn": "📋 Lire le presse-papiers",
@@ -1735,5 +1726,8 @@
   "reader.status.reading_sel": "📖 Lecture du texte sélectionné...",
   "reader.status.reading_clip": "📋 Lecture du presse-papiers...",
   "reader.source.selection": "Sélection",
-  "reader.source.clipboard": "Presse-papiers"
+  "reader.source.clipboard": "Presse-papiers",
+  "reader.voice_title": "🎙️ Voix pour la lecture",
+  "reader.pause_on_own_chk": "Mettre la lecture en pause quand je parle (reprendre ensuite)",
+  "tts.status.selection_paused": "⏸️ Lecture en pause pendant votre phrase..."
 }

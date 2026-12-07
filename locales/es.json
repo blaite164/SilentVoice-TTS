@@ -1712,18 +1712,9 @@
   "reader.enable_chk": "Activar lectura de texto seleccionado y portapapeles por tecla",
   "reader.hotkey_lbl": "Atajo de lectura:",
   "reader.clip_fallback_chk": "Si no hay nada seleccionado — leer lo último copiado del portapapeles",
-  "reader.interrupt_chk": "Interrumpir la lectura anterior al pulsar de nuevo",
-  "reader.voice_card_title": "🎙️ Voz, velocidad y volumen",
   "reader.tts_engine_lbl": "TTS para lectura:",
-  "reader.engine_active": "✨ Igual que la voz principal (TTS activo)",
   "reader.tts_voice_lbl": "Voz para lectura:",
-  "reader.speed_lbl": "Velocidad de lectura:",
-  "reader.speed_reset_tip": "Restablecer velocidad de lectura a 1.00x",
-  "reader.volume_lbl": "Volumen de lectura:",
-  "reader.filter_card_title": "🧹 Procesamiento de texto",
   "reader.strip_urls_chk": "Eliminar enlaces (http / www) antes de leer",
-  "reader.max_chars_lbl": "Máx. de caracteres (0 = sin límite):",
-  "reader.save_history_chk": "Guardar el texto leído en el historial",
   "reader.audio_note": "El audio sale por tus canales habituales sin corrector IA, subtítulos OBS ni chat de Twitch. Puedes detenerlo en cualquier momento con ({hk_stop}).",
   "reader.feed_title": "📜 Últimos fragmentos leídos",
   "reader.read_clip_btn": "📋 Leer portapapeles",
@@ -1735,5 +1726,8 @@
   "reader.status.reading_sel": "📖 Leyendo texto seleccionado...",
   "reader.status.reading_clip": "📋 Leyendo texto del portapapeles...",
   "reader.source.selection": "Selección",
-  "reader.source.clipboard": "Portapapeles"
+  "reader.source.clipboard": "Portapapeles",
+  "reader.voice_title": "🎙️ Voz para lectura",
+  "reader.pause_on_own_chk": "Pausar lectura cuando hablo mi propio texto (reanudar después)",
+  "tts.status.selection_paused": "⏸️ Lectura en pausa durante tu frase..."
 }

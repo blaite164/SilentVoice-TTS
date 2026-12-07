@@ -1712,18 +1712,9 @@
   "reader.enable_chk": "Увімкнути озвучення виділеного тексту та буфера за клавішею",
   "reader.hotkey_lbl": "Гаряча клавіша читання:",
   "reader.clip_fallback_chk": "Якщо нічого не виділено — озвучувати останнє скопійоване з буфера обміну",
-  "reader.interrupt_chk": "Переривати попереднє читання при повторному натисканні",
-  "reader.voice_card_title": "🎙️ Голос, швидкість і гучність",
   "reader.tts_engine_lbl": "TTS для читання:",
-  "reader.engine_active": "✨ Як головний голос (активний TTS)",
   "reader.tts_voice_lbl": "Голос для читання:",
-  "reader.speed_lbl": "Швидкість читання:",
-  "reader.speed_reset_tip": "Скинути швидкість читання до 1.00x",
-  "reader.volume_lbl": "Гучність читання:",
-  "reader.filter_card_title": "🧹 Обробка тексту",
   "reader.strip_urls_chk": "Видаляти посилання (http / www) перед озвученням",
-  "reader.max_chars_lbl": "Макс. символів (0 = без ліміту):",
-  "reader.save_history_chk": "Зберігати прочитаний текст в історію фраз",
   "reader.audio_note": "Озвучення йде у ваші звичайні аудіоканали без AI-коректора, субтитрів OBS і чату Twitch. Поточне читання можна зупинити клавішею зупинки голосу ({hk_stop}).",
   "reader.feed_title": "📜 Останні прочитані фрагменти",
   "reader.read_clip_btn": "📋 Прочитати буфер",
@@ -1735,5 +1726,8 @@
   "reader.status.reading_sel": "📖 Озвучення виділеного тексту...",
   "reader.status.reading_clip": "📋 Озвучення тексту з буфера обміну...",
   "reader.source.selection": "Виділення",
-  "reader.source.clipboard": "Буфер"
+  "reader.source.clipboard": "Буфер",
+  "reader.voice_title": "🎙️ Голос для читання",
+  "reader.pause_on_own_chk": "Призупиняти читання, коли я озвучую свій текст (продовжити після моєї фрази)",
+  "tts.status.selection_paused": "⏸️ Читання призупинено на час вашої фрази..."
 }

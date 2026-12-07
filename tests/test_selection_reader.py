@@ -113,6 +113,7 @@ class TTSManagerSelectionReaderTests(unittest.TestCase):
         mgr._last_spoken_mirror_twitch = True
         mgr._current_is_viewer_chat = False
         mgr._current_is_selection_reader = False
+        mgr._pause_selection_requested = False
         mgr.status_changed = MagicMock()
         mgr.history_updated = MagicMock()
 
@@ -126,6 +127,7 @@ class TTSManagerSelectionReaderTests(unittest.TestCase):
             "word_replacements": [],
             "engine_dsp_settings": {},
             "online_items": [],
+            "selection_reader_pause_on_own_speech": True,
             "quick_phrases": [{"title": "Hi", "text": "Selected text", "audio_file": "missing.wav"}],
         }
         with patch("core.tts_manager.config") as cfg_mock:
@@ -139,27 +141,128 @@ class TTSManagerSelectionReaderTests(unittest.TestCase):
                 broadcast_obs=False,
                 update_last_spoken=False,
                 is_selection_reader=True,
-                volume_override=125,
-                speed_override=1.35,
             )
             mgr.speak("Chat message", save_history=False, is_viewer_chat=True)
+            mgr.speak("Priority own phrase", save_history=False)
 
-        self.assertEqual(mgr._last_spoken_text, "Regular phrase")
+        self.assertEqual(mgr._last_spoken_text, "Priority own phrase")
         items = list(mgr._queue.queue)
-        self.assertEqual(len(items), 3)
-        sel_item = items[1]
+        self.assertEqual(len(items), 4)
+        # Own phrase jumps ahead of selection reader item
+        self.assertEqual([q[0] for q in items], ["Regular phrase", "Priority own phrase", "Selected text", "Chat message"])
+        sel_item = items[2]
         self.assertFalse(sel_item[0].startswith("__FILE__"))
         self.assertFalse(sel_item[3])  # mirror_twitch
-        self.assertEqual(sel_item[7], 125)  # volume_override
         snap = sel_item[10]
         self.assertFalse(snap["broadcast_obs"])
         self.assertTrue(snap["is_selection_reader"])
-        self.assertTrue(snap["dsp"]["speed_enabled"])
-        self.assertAlmostEqual(snap["dsp"]["speed_rate"], 1.35, places=2)
 
+        mgr._pause_selection_requested = True
         mgr.stop_selection_tts()
+        self.assertFalse(mgr._pause_selection_requested)
         remaining = [q[0] for q in list(mgr._queue.queue)]
-        self.assertEqual(remaining, ["Regular phrase", "Chat message"])
+        self.assertEqual(remaining, ["Regular phrase", "Priority own phrase", "Chat message"])
+
+    def test_worker_pauses_selection_on_own_speech_and_resumes_tail(self) -> None:
+        import threading
+        import time
+        import numpy as np
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        mgr._queue = queue.Queue()
+        mgr._running = True
+        mgr._cancel_batch = False
+        mgr._is_synthesizing = False
+        mgr._current_is_viewer_chat = False
+        mgr._current_is_selection_reader = False
+        mgr._pause_selection_requested = False
+        mgr._current_chat_user = ""
+        mgr._current_chat_msg_id = ""
+        mgr._last_spoken_text = ""
+        mgr._last_spoken_audio_file = ""
+        mgr._last_spoken_skip_spellcheck = False
+        mgr._last_spoken_mirror_twitch = True
+        mgr._last_corrected_pair = None
+        mgr.status_changed = MagicMock()
+        mgr.history_updated = MagicMock()
+        mgr.speech_started = MagicMock()
+        mgr.speech_finished = MagicMock()
+        mgr.phrase_spoken = MagicMock()
+        mgr.error_occurred = MagicMock()
+
+        cfg_data = {
+            "active_engine": "piper",
+            "active_voice": "uk_voice",
+            "app_language": "uk",
+            "normalize_numbers_enabled": True,
+            "split_sentences_enabled": True,
+            "word_replacements_enabled": False,
+            "word_replacements": [],
+            "engine_dsp_settings": {},
+            "online_items": [],
+            "quick_phrases": [],
+            "ai_spellcheck_enabled": False,
+            "reaction_omnivoice_enabled": False,
+            "selection_reader_pause_on_own_speech": True,
+        }
+
+        def fake_synth(chunk_text: str, *_a, **_kw):
+            if "First" in chunk_text:
+                return np.full(48000, 0.1, dtype=np.float32), 24000, "Piper"
+            if "Second" in chunk_text:
+                return np.full(48000, 0.2, dtype=np.float32), 24000, "Piper"
+            return np.full(12000, 0.5, dtype=np.float32), 24000, "Piper"
+
+        played_log: list[tuple[float, int]] = []
+        interrupted = {"done": False}
+        all_done = threading.Event()
+
+        def fake_play(samples, sr, **_kw):
+            tag = round(float(samples[0]), 2)
+            played_log.append((tag, int(len(samples))))
+            if tag == 0.1 and not interrupted["done"]:
+                interrupted["done"] = True
+                time.sleep(0.35)
+                mgr.speak("Own interruption!", save_history=False)
+            elif tag == 0.2:
+                all_done.set()
+
+        with (
+            patch("core.tts_manager.config") as cfg_mock,
+            patch.object(mgr, "_resolve_qwen3_stream_plan", return_value=None),
+            patch.object(mgr, "_synthesize_with_fallback", side_effect=fake_synth),
+            patch.object(mgr, "_play_with_synced_obs", side_effect=fake_play),
+            patch("core.tts_manager.audio_router") as router_mock,
+            patch("core.tts_manager.obs_server"),
+        ):
+            cfg_mock.get.side_effect = lambda k, d=None: cfg_data.get(k, d)
+            cfg_mock.data = cfg_data
+            router_mock.stop = MagicMock()
+
+            worker = threading.Thread(target=mgr._worker_loop, daemon=True)
+            worker.start()
+            mgr.speak(
+                "First sentence is definitely long enough here. Second sentence follows right after this.",
+                save_history=False,
+                skip_spellcheck=True,
+                mirror_twitch=False,
+                broadcast_obs=False,
+                update_last_spoken=False,
+                is_selection_reader=True,
+            )
+            self.assertTrue(all_done.wait(timeout=5.0))
+            mgr._running = False
+            mgr._queue.put(None)
+            worker.join(timeout=2.0)
+
+        # Sequence: First (full 48000 interrupted) -> Own (0.5, 12000) -> First tail (<48000) -> Second (0.2, 48000)
+        self.assertEqual([tag for tag, _ in played_log], [0.1, 0.5, 0.1, 0.2])
+        self.assertEqual(played_log[0][1], 48000)
+        self.assertEqual(played_log[1][1], 12000)
+        self.assertGreater(played_log[2][1], 0)
+        self.assertLess(played_log[2][1], 48000)
+        self.assertEqual(played_log[3][1], 48000)
 
 
 class KeyboardHookSelectionReaderTests(unittest.TestCase):
@@ -281,17 +384,18 @@ class SelectionReaderUITests(unittest.TestCase):
             "selection_reader_enabled": False,
             "hotkey_read_selection": "Ctrl+Shift+X",
             "selection_reader_clipboard_fallback": True,
-            "selection_reader_interrupt_previous": True,
+            "selection_reader_pause_on_own_speech": True,
             "selection_reader_tts_engine": "",
             "selection_reader_tts_voice": "",
-            "selection_reader_speed": 1.0,
-            "selection_reader_volume": 100,
             "selection_reader_strip_urls": True,
-            "selection_reader_max_chars": 1500,
-            "selection_reader_save_history": False,
+            "active_engine": "piper",
+            "active_voice": "uk_1",
             "hotkey_stop_tts": "Ctrl+Shift+S",
         }
-        fake_engines = [{"id": "piper", "title": "Piper", "voices": [{"id": "uk_1", "name": "Natalia", "gender": "female"}]}]
+        fake_engines = [
+            {"id": "edge", "title": "Edge TTS", "voices": [{"id": "e1", "name": "Polina", "gender": "female"}]},
+            {"id": "piper", "title": "Piper", "voices": [{"id": "uk_1", "name": "Dmytro", "gender": "male"}]},
+        ]
         win.keyboard_hook = SimpleNamespace(update_from_config=MagicMock())
 
         with (
@@ -302,30 +406,40 @@ class SelectionReaderUITests(unittest.TestCase):
             cfg_mock.update.side_effect = lambda upd: state.update(upd)
             cfg_mock.data = state
             tm_mock.get_available_active_engines.return_value = fake_engines
-            tm_mock.get_voices_for_engine.return_value = fake_engines[0]["voices"]
+            tm_mock.get_voices_for_engine.side_effect = lambda eng_id, **_kw: next(
+                (e["voices"] for e in fake_engines if e["id"] == eng_id), []
+            )
 
             page = win._build_tts_tab_selection_reader()
             self.assertIsNotNone(page)
-            self.assertEqual(win.selection_reader_engine_combo.itemData(0), "")
+            # Removed bloated widgets must not exist
+            for removed_attr in (
+                "selection_reader_speed_slider",
+                "selection_reader_vol_slider",
+                "selection_reader_max_chars_spin",
+                "selection_reader_save_hist_chk",
+                "selection_reader_interrupt_chk",
+            ):
+                self.assertFalse(hasattr(win, removed_attr))
+
+            # Pre-populated directly with active engine/voice (no "Same as active" dummy entry)
+            self.assertEqual(win.selection_reader_engine_combo.itemData(0), "edge")
             self.assertEqual(win.selection_reader_engine_combo.itemData(1), "piper")
-            self.assertTrue(win.selection_reader_voice_combo.isHidden())
+            self.assertEqual(win.selection_reader_engine_combo.currentData(), "piper")
+            self.assertEqual(win.selection_reader_voice_combo.currentData(), "uk_1")
+            self.assertFalse(win.selection_reader_voice_combo.isHidden())
 
             win.selection_reader_enable_chk.setChecked(True)
-            win.selection_reader_speed_slider.setValue(130)
-            win.selection_reader_vol_slider.setValue(140)
+            win.selection_reader_pause_on_own_chk.setChecked(False)
             win.selection_reader_strip_urls_chk.setChecked(False)
-            win.selection_reader_max_chars_spin.setValue(800)
 
             self.assertTrue(state["selection_reader_enabled"])
-            self.assertAlmostEqual(state["selection_reader_speed"], 1.30, places=2)
-            self.assertEqual(state["selection_reader_volume"], 140)
+            self.assertFalse(state["selection_reader_pause_on_own_speech"])
             self.assertFalse(state["selection_reader_strip_urls"])
-            self.assertEqual(state["selection_reader_max_chars"], 800)
-            self.assertEqual(win.selection_reader_speed_lbl.text(), "1.30x")
 
-            win.selection_reader_engine_combo.setCurrentIndex(1)
-            self.assertFalse(win.selection_reader_voice_combo.isHidden())
-            self.assertEqual(state["selection_reader_tts_engine"], "piper")
+            win.selection_reader_engine_combo.setCurrentIndex(0)
+            self.assertEqual(state["selection_reader_tts_engine"], "edge")
+            self.assertEqual(state["selection_reader_tts_voice"], "e1")
 
             win._append_selection_reader_feed("selection", "Привіт, світе!")
             self.assertEqual(win.selection_reader_feed.count(), 1)

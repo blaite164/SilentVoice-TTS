@@ -1712,18 +1712,9 @@
   "reader.enable_chk": "Enable selected text & clipboard reading hotkey",
   "reader.hotkey_lbl": "Read hotkey:",
   "reader.clip_fallback_chk": "If nothing is selected — read last copied text from clipboard",
-  "reader.interrupt_chk": "Interrupt previous reading when triggered again",
-  "reader.voice_card_title": "🎙️ Voice, Speed & Volume",
   "reader.tts_engine_lbl": "Reader TTS:",
-  "reader.engine_active": "✨ Same as main voice (active TTS)",
   "reader.tts_voice_lbl": "Reader voice:",
-  "reader.speed_lbl": "Reading speed:",
-  "reader.speed_reset_tip": "Reset reading speed to 1.00x",
-  "reader.volume_lbl": "Reading volume:",
-  "reader.filter_card_title": "🧹 Text Processing",
   "reader.strip_urls_chk": "Remove links (http / www) before speaking",
-  "reader.max_chars_lbl": "Max characters (0 = unlimited):",
-  "reader.save_history_chk": "Save read text to phrase history",
   "reader.audio_note": "Audio goes to your normal output channels without AI spellcheck, OBS subtitles, or Twitch chat. Stop playback anytime with ({hk_stop}).",
   "reader.feed_title": "📜 Recently Read Snippets",
   "reader.read_clip_btn": "📋 Read Clipboard",
@@ -1735,5 +1726,8 @@
   "reader.status.reading_sel": "📖 Reading selected text...",
   "reader.status.reading_clip": "📋 Reading clipboard text...",
   "reader.source.selection": "Selection",
-  "reader.source.clipboard": "Clipboard"
+  "reader.source.clipboard": "Clipboard",
+  "reader.voice_title": "🎙️ Reader Voice",
+  "reader.pause_on_own_chk": "Pause reading when I speak my own text (resume after my phrase)",
+  "tts.status.selection_paused": "⏸️ Reading paused for your phrase..."
 }

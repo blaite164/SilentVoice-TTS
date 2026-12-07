@@ -5139,21 +5139,39 @@ class MainWindow(QMainWindow):
         self.selection_reader_clip_fallback_chk.setChecked(bool(config.get("selection_reader_clipboard_fallback", True)))
         en_lay.addWidget(self.selection_reader_clip_fallback_chk)
 
-        self.selection_reader_interrupt_chk = QCheckBox(
-            tr("reader.interrupt_chk", "Переривати попереднє читання при повторному натисканні")
+        self.selection_reader_pause_on_own_chk = QCheckBox(
+            tr("reader.pause_on_own_chk", "Призупиняти читання, коли я озвучую свій текст (продовжити після моєї фрази)")
         )
-        self.selection_reader_interrupt_chk.setChecked(bool(config.get("selection_reader_interrupt_previous", True)))
-        en_lay.addWidget(self.selection_reader_interrupt_chk)
+        self.selection_reader_pause_on_own_chk.setChecked(bool(config.get("selection_reader_pause_on_own_speech", True)))
+        en_lay.addWidget(self.selection_reader_pause_on_own_chk)
+
+        self.selection_reader_strip_urls_chk = QCheckBox(
+            tr("reader.strip_urls_chk", "Видаляти посилання (http / www) перед озвученням")
+        )
+        self.selection_reader_strip_urls_chk.setChecked(bool(config.get("selection_reader_strip_urls", True)))
+        en_lay.addWidget(self.selection_reader_strip_urls_chk)
+
+        hk_stop_cur = str(config.get("hotkey_stop_tts", "Ctrl+Shift+S") or "Ctrl+Shift+S")
+        self.selection_reader_audio_note = QLabel(
+            tr(
+                "reader.audio_note",
+                "Озвучення йде у ваші звичайні аудіоканали без AI-коректора, субтитрів OBS і чату Twitch. Поточне читання можна зупинити клавішею зупинки голосу ({hk_stop}).",
+                hk_stop=hk_stop_cur,
+            )
+        )
+        self.selection_reader_audio_note.setWordWrap(True)
+        self.selection_reader_audio_note.setProperty("class", "muted")
+        en_lay.addWidget(self.selection_reader_audio_note)
         lay.addWidget(enable_card)
 
-        # 2. Голос, швидкість та гучність
+        # 2. Голос для читання
         voice_card = QFrame()
         voice_card.setProperty("class", "card")
         vc_lay = QVBoxLayout(voice_card)
         vc_lay.setContentsMargins(14, 12, 14, 12)
         vc_lay.setSpacing(8)
 
-        vc_title = QLabel(tr("reader.voice_card_title", "🎙️ Голос, швидкість і гучність"))
+        vc_title = QLabel(tr("reader.voice_title", "🎙️ Голос для читання"))
         vc_title.setProperty("class", "cardHeader")
         vc_lay.addWidget(vc_title)
 
@@ -5169,98 +5187,10 @@ class MainWindow(QMainWindow):
         self.selection_reader_voice_combo = QComboBox()
         vc_grid.addWidget(self.selection_reader_voice_lbl, 1, 0)
         vc_grid.addWidget(self.selection_reader_voice_combo, 1, 1)
-
-        vc_grid.addWidget(QLabel(tr("reader.speed_lbl", "Швидкість читання:")), 2, 0)
-        spd_wrap = QWidget()
-        spd_h = QHBoxLayout(spd_wrap)
-        spd_h.setContentsMargins(0, 0, 0, 0)
-        spd_h.setSpacing(6)
-        self.selection_reader_speed_slider = QSlider(Qt.Orientation.Horizontal)
-        self.selection_reader_speed_slider.setRange(50, 200)
-        self.selection_reader_speed_slider.setSingleStep(5)
-        self.selection_reader_speed_slider.setPageStep(10)
-        try:
-            spd_pct = max(50, min(200, int(round(float(config.get("selection_reader_speed", 1.0) or 1.0) * 100))))
-        except Exception:
-            spd_pct = 100
-        self.selection_reader_speed_slider.setValue(spd_pct)
-        self.selection_reader_speed_lbl = QLabel(f"{spd_pct / 100.0:.2f}x")
-        self.selection_reader_speed_lbl.setFixedWidth(48)
-        self.selection_reader_speed_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        spd_rst_btn = QPushButton("↺")
-        spd_rst_btn.setFixedSize(26, 26)
-        spd_rst_btn.setStyleSheet("padding: 0px; font-size: 13px; font-weight: 700;")
-        spd_rst_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        spd_rst_btn.setToolTip(tr("reader.speed_reset_tip", "Скинути швидкість читання до 1.00x"))
-        spd_rst_btn.clicked.connect(lambda: self.selection_reader_speed_slider.setValue(100))
-        spd_h.addWidget(self.selection_reader_speed_slider, 1)
-        spd_h.addWidget(self.selection_reader_speed_lbl)
-        spd_h.addWidget(spd_rst_btn)
-        vc_grid.addWidget(spd_wrap, 2, 1)
-
-        vc_grid.addWidget(QLabel(tr("reader.volume_lbl", "Гучність читання:")), 3, 0)
-        self.selection_reader_vol_slider = self._make_slider_row(
-            vc_grid,
-            3,
-            1,
-            0,
-            200,
-            int(config.get("selection_reader_volume", 100)),
-            " %",
-            self._save_selection_reader_settings,
-        )
         vc_lay.addLayout(vc_grid)
         lay.addWidget(voice_card)
 
-        # 3. Обробка та фільтри тексту
-        filter_card = QFrame()
-        filter_card.setProperty("class", "card")
-        flt_lay = QVBoxLayout(filter_card)
-        flt_lay.setContentsMargins(14, 12, 14, 12)
-        flt_lay.setSpacing(8)
-
-        flt_title = QLabel(tr("reader.filter_card_title", "🧹 Обробка тексту"))
-        flt_title.setProperty("class", "cardHeader")
-        flt_lay.addWidget(flt_title)
-
-        self.selection_reader_strip_urls_chk = QCheckBox(
-            tr("reader.strip_urls_chk", "Видаляти посилання (http / www) перед озвученням")
-        )
-        self.selection_reader_strip_urls_chk.setChecked(bool(config.get("selection_reader_strip_urls", True)))
-        flt_lay.addWidget(self.selection_reader_strip_urls_chk)
-
-        flt_grid = QGridLayout()
-        flt_grid.setColumnStretch(1, 1)
-        flt_grid.setSpacing(8)
-        flt_grid.addWidget(QLabel(tr("reader.max_chars_lbl", "Макс. символів (0 = без ліміту):")), 0, 0)
-        self.selection_reader_max_chars_spin = QSpinBox()
-        self.selection_reader_max_chars_spin.setRange(0, 10000)
-        self.selection_reader_max_chars_spin.setSingleStep(100)
-        self.selection_reader_max_chars_spin.setValue(max(0, int(config.get("selection_reader_max_chars", 1500) or 0)))
-        _disable_wheel_scroll(self.selection_reader_max_chars_spin)
-        flt_grid.addWidget(self.selection_reader_max_chars_spin, 0, 1)
-        flt_lay.addLayout(flt_grid)
-
-        self.selection_reader_save_hist_chk = QCheckBox(
-            tr("reader.save_history_chk", "Зберігати прочитаний текст в історію фраз")
-        )
-        self.selection_reader_save_hist_chk.setChecked(bool(config.get("selection_reader_save_history", False)))
-        flt_lay.addWidget(self.selection_reader_save_hist_chk)
-
-        hk_stop_cur = str(config.get("hotkey_stop_tts", "Ctrl+Shift+S") or "Ctrl+Shift+S")
-        self.selection_reader_audio_note = QLabel(
-            tr(
-                "reader.audio_note",
-                "Озвучення йде у ваші звичайні аудіоканали без AI-коректора, субтитрів OBS і чату Twitch. Поточне читання можна зупинити клавішею зупинки голосу ({hk_stop}).",
-                hk_stop=hk_stop_cur,
-            )
-        )
-        self.selection_reader_audio_note.setWordWrap(True)
-        self.selection_reader_audio_note.setProperty("class", "muted")
-        flt_lay.addWidget(self.selection_reader_audio_note)
-        lay.addWidget(filter_card)
-
-        # 4. Останні прочитані фрагменти
+        # 3. Останні прочитані фрагменти
         feed_card = QFrame()
         feed_card.setProperty("class", "card")
         feed_lay = QVBoxLayout(feed_card)
@@ -5291,8 +5221,8 @@ class MainWindow(QMainWindow):
         feed_lay.addLayout(feed_hdr)
 
         self.selection_reader_feed = QListWidget()
-        self.selection_reader_feed.setMinimumHeight(125)
-        self.selection_reader_feed.setMaximumHeight(180)
+        self.selection_reader_feed.setMinimumHeight(130)
+        self.selection_reader_feed.setMaximumHeight(200)
         self.selection_reader_feed.setStyleSheet(
             "QListWidget { background-color: #1B1F2D; border: 1px solid #38415E; border-radius: 8px; padding: 4px; }"
             "QListWidget::item { padding: 4px 6px; border-radius: 5px; color: #E2E8F0; }"
@@ -5307,21 +5237,14 @@ class MainWindow(QMainWindow):
         lay.addWidget(feed_card)
         lay.addStretch(1)
 
-        def _on_speed_slider_changed(val: int) -> None:
-            self.selection_reader_speed_lbl.setText(f"{val / 100.0:.2f}x")
-            self._save_selection_reader_settings()
-
         self._apply_selection_reader_status_ui()
         self._refresh_selection_reader_voice_selectors()
         self.selection_reader_enable_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
         self.selection_reader_clip_fallback_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
-        self.selection_reader_interrupt_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+        self.selection_reader_pause_on_own_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
+        self.selection_reader_strip_urls_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
         self.selection_reader_engine_combo.currentIndexChanged.connect(self._on_selection_reader_engine_changed)
         self.selection_reader_voice_combo.currentIndexChanged.connect(lambda _i: self._save_selection_reader_settings())
-        self.selection_reader_speed_slider.valueChanged.connect(_on_speed_slider_changed)
-        self.selection_reader_strip_urls_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
-        self.selection_reader_max_chars_spin.valueChanged.connect(lambda _v: self._save_selection_reader_settings())
-        self.selection_reader_save_hist_chk.toggled.connect(lambda _c: self._save_selection_reader_settings())
 
         scroll.setWidget(content)
         return scroll
@@ -5347,15 +5270,24 @@ class MainWindow(QMainWindow):
         available = tts_manager.get_available_active_engines()
         cur_eng = str(config.get("selection_reader_tts_engine", "") or "").strip()
         cur_voice = str(config.get("selection_reader_tts_voice", "") or "").strip()
+        if not cur_eng:
+            cur_eng = str(config.get("active_engine", "") or "").strip()
+            cur_voice = str(config.get("active_voice", "") or "").strip()
 
         self.selection_reader_engine_combo.blockSignals(True)
         self.selection_reader_engine_combo.clear()
-        self.selection_reader_engine_combo.addItem(
-            tr("reader.engine_active", "✨ Як головний голос (активний TTS)"),
-            "",
-        )
+        if not available:
+            if cur_eng or cur_voice:
+                config.update({"selection_reader_tts_engine": "", "selection_reader_tts_voice": ""})
+            self.selection_reader_engine_combo.addItem(tr("twitch.read.no_tts", "Немає доступних TTS"), "")
+            self.selection_reader_engine_combo.blockSignals(False)
+            self._populate_voice_combo_for_engine(self.selection_reader_voice_combo, "", "")
+            self.selection_reader_voice_lbl.setVisible(False)
+            self.selection_reader_voice_combo.setVisible(False)
+            return
+
         eng_idx = 0
-        for i, entry in enumerate(available, start=1):
+        for i, entry in enumerate(available):
             self.selection_reader_engine_combo.addItem(entry["title"], entry["id"])
             if entry["id"] == cur_eng:
                 eng_idx = i
@@ -5363,33 +5295,27 @@ class MainWindow(QMainWindow):
         sel_eng = str(self.selection_reader_engine_combo.currentData() or "")
         self.selection_reader_engine_combo.blockSignals(False)
 
-        has_custom_eng = bool(sel_eng)
-        sel_voice = (
-            self._populate_voice_combo_for_engine(
-                self.selection_reader_voice_combo, sel_eng, cur_voice, ignore_gender_filter=True
-            )
-            if has_custom_eng
-            else self._populate_voice_combo_for_engine(self.selection_reader_voice_combo, "", "")
+        sel_voice = self._populate_voice_combo_for_engine(
+            self.selection_reader_voice_combo, sel_eng, cur_voice, ignore_gender_filter=True
         )
-        self.selection_reader_voice_lbl.setVisible(has_custom_eng)
-        self.selection_reader_voice_combo.setVisible(has_custom_eng)
-        if sel_eng != cur_eng or (has_custom_eng and sel_voice != cur_voice) or (not has_custom_eng and cur_voice):
+        self.selection_reader_voice_lbl.setVisible(True)
+        self.selection_reader_voice_combo.setVisible(True)
+        if sel_eng != str(config.get("selection_reader_tts_engine", "") or "").strip() or sel_voice != str(
+            config.get("selection_reader_tts_voice", "") or ""
+        ).strip():
             config.update({
                 "selection_reader_tts_engine": sel_eng,
-                "selection_reader_tts_voice": sel_voice if has_custom_eng else "",
+                "selection_reader_tts_voice": sel_voice,
             })
 
     def _on_selection_reader_engine_changed(self) -> None:
         sel_eng = str(self.selection_reader_engine_combo.currentData() or "")
-        if sel_eng:
-            self._populate_voice_combo_for_engine(
-                self.selection_reader_voice_combo,
-                sel_eng,
-                str(config.get("selection_reader_tts_voice", "") or ""),
-                ignore_gender_filter=True,
-            )
-        else:
-            self._populate_voice_combo_for_engine(self.selection_reader_voice_combo, "", "")
+        self._populate_voice_combo_for_engine(
+            self.selection_reader_voice_combo,
+            sel_eng,
+            str(config.get("selection_reader_tts_voice", "") or ""),
+            ignore_gender_filter=True,
+        )
         has_eng = bool(sel_eng)
         self.selection_reader_voice_lbl.setVisible(has_eng)
         self.selection_reader_voice_combo.setVisible(has_eng)
@@ -5404,14 +5330,10 @@ class MainWindow(QMainWindow):
         updates: Dict[str, Any] = {
             "selection_reader_enabled": enabled,
             "selection_reader_clipboard_fallback": self.selection_reader_clip_fallback_chk.isChecked(),
-            "selection_reader_interrupt_previous": self.selection_reader_interrupt_chk.isChecked(),
+            "selection_reader_pause_on_own_speech": self.selection_reader_pause_on_own_chk.isChecked(),
             "selection_reader_tts_engine": sel_eng,
             "selection_reader_tts_voice": sel_voice,
-            "selection_reader_speed": round(self.selection_reader_speed_slider.value() / 100.0, 2),
-            "selection_reader_volume": int(self.selection_reader_vol_slider.value()),
             "selection_reader_strip_urls": self.selection_reader_strip_urls_chk.isChecked(),
-            "selection_reader_max_chars": int(self.selection_reader_max_chars_spin.value()),
-            "selection_reader_save_history": self.selection_reader_save_hist_chk.isChecked(),
         }
         prev_enabled = bool(config.get("selection_reader_enabled", False))
         config.update(updates)
@@ -5444,16 +5366,8 @@ class MainWindow(QMainWindow):
         text = str(cleaned_text or "").strip()
         if not text:
             return
-        if bool(config.get("selection_reader_interrupt_previous", True)):
-            tts_manager.stop_selection_tts()
         eng_ovr = str(config.get("selection_reader_tts_engine", "") or "").strip()
         voice_ovr = str(config.get("selection_reader_tts_voice", "") or "").strip() if eng_ovr else ""
-        try:
-            speed_ovr = max(0.5, min(2.0, float(config.get("selection_reader_speed", 1.0) or 1.0)))
-        except Exception:
-            speed_ovr = 1.0
-        vol_ovr = max(0, min(200, int(config.get("selection_reader_volume", 100))))
-        save_hist = bool(config.get("selection_reader_save_history", False))
 
         self._append_selection_reader_feed(source, text)
         if hasattr(self, "live_status_label"):
@@ -5464,7 +5378,7 @@ class MainWindow(QMainWindow):
             )
         tts_manager.speak(
             text,
-            save_history=save_hist,
+            save_history=False,
             skip_spellcheck=True,
             mirror_twitch=False,
             broadcast_obs=False,
@@ -5472,8 +5386,6 @@ class MainWindow(QMainWindow):
             is_selection_reader=True,
             engine_override=eng_ovr,
             voice_override=voice_ovr,
-            volume_override=vol_ovr,
-            speed_override=speed_ovr,
         )
 
     def _on_selection_reader_captured(self, raw_text: str, source: str) -> None:
@@ -5488,7 +5400,7 @@ class MainWindow(QMainWindow):
         cleaned = clean_selection_text(
             raw_text,
             strip_urls=bool(config.get("selection_reader_strip_urls", True)),
-            max_chars=int(config.get("selection_reader_max_chars", 1500) or 0),
+            max_chars=0,
         )
         if not cleaned:
             if hasattr(self, "live_status_label"):

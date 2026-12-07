@@ -1712,18 +1712,9 @@
   "reader.enable_chk": "Włącz czytanie zaznaczonego tekstu i schowka skrótem",
   "reader.hotkey_lbl": "Skrót czytania:",
   "reader.clip_fallback_chk": "Gdy nic nie zaznaczono — czytaj ostatnio skopiowany tekst ze schowka",
-  "reader.interrupt_chk": "Przerwij poprzednie czytanie przy ponownym naciśnięciu",
-  "reader.voice_card_title": "🎙️ Głos, prędkość i głośność",
   "reader.tts_engine_lbl": "TTS do czytania:",
-  "reader.engine_active": "✨ Jak główny głos (aktywny TTS)",
   "reader.tts_voice_lbl": "Głos do czytania:",
-  "reader.speed_lbl": "Prędkość czytania:",
-  "reader.speed_reset_tip": "Przywróć prędkość czytania do 1.00x",
-  "reader.volume_lbl": "Głośność czytania:",
-  "reader.filter_card_title": "🧹 Przetwarzanie tekstu",
   "reader.strip_urls_chk": "Usuwaj linki (http / www) przed przeczytaniem",
-  "reader.max_chars_lbl": "Maks. znaków (0 = bez limitu):",
-  "reader.save_history_chk": "Zapisuj przeczytany tekst w historii fraz",
   "reader.audio_note": "Dźwięk trafia na zwykłe kanały audio bez korektora AI, napisów OBS i czatu Twitch. Czytanie można zatrzymać w dowolnej chwili klawiszem ({hk_stop}).",
   "reader.feed_title": "📜 Ostatnio przeczytane fragmenty",
   "reader.read_clip_btn": "📋 Czytaj schowek",
@@ -1735,5 +1726,8 @@
   "reader.status.reading_sel": "📖 Czytanie zaznaczonego tekstu...",
   "reader.status.reading_clip": "📋 Czytanie tekstu ze schowka...",
   "reader.source.selection": "Zaznaczenie",
-  "reader.source.clipboard": "Schowek"
+  "reader.source.clipboard": "Schowek",
+  "reader.voice_title": "🎙️ Głos do czytania",
+  "reader.pause_on_own_chk": "Wstrzymuj czytanie, gdy mówię własny tekst (wznów po mojej frazie)",
+  "tts.status.selection_paused": "⏸️ Czytanie wstrzymane na czas Twojej frazy..."
 }
