@@ -987,6 +987,7 @@ class ScrollableTabWidget(QWidget):
         bar_row = QHBoxLayout()
         bar_row.setContentsMargins(0, 0, 0, 0)
         bar_row.setSpacing(2)
+        self._bar_row = bar_row
 
         self._scroll_left_btn = _TabScrollArrowButton("left", self)
         self._scroll_left_btn.setToolTip(tr("ui.tabs.scroll_left", "Прокрутити вкладки вліво"))
@@ -1025,16 +1026,45 @@ class ScrollableTabWidget(QWidget):
         hbar.rangeChanged.connect(lambda _min, _max: self._update_scroll_buttons())
         hbar.valueChanged.connect(lambda _val: self._update_scroll_buttons())
 
+    def _tabs_total_width(self) -> int:
+        if not self._tab_buttons:
+            return 0
+        spacing = max(0, self._tab_strip_layout.spacing())
+        total = 0
+        for btn in self._tab_buttons:
+            btn.ensurePolished()
+            total += btn.sizeHint().width()
+        total += spacing * max(0, len(self._tab_buttons) - 1)
+        return total
+
     def _update_scroll_buttons(self) -> None:
         if self._updating_arrows:
             return
         self._updating_arrows = True
         try:
             hbar = self._tab_scroll.horizontalScrollBar()
-            mx = hbar.maximum()
+            full_w = self.width()
+            content_w = self._tabs_total_width()
+            if full_w <= 0 or content_w <= full_w:
+                if self._scroll_left_btn.isVisible():
+                    self._scroll_left_btn.setVisible(False)
+                if self._scroll_right_btn.isVisible():
+                    self._scroll_right_btn.setVisible(False)
+                if hbar.value() != 0:
+                    hbar.setValue(0)
+                return
+
+            arrow_slot = self._scroll_right_btn.width() + max(0, self._bar_row.spacing())
+            max_one_arrow = max(1, content_w - max(1, full_w - arrow_slot))
             val = hbar.value()
-            show_left = mx > 0 and val > 0
-            show_right = mx > 0 and val < mx
+
+            if val <= 0:
+                show_left, show_right = False, True
+            elif val >= max_one_arrow:
+                show_left, show_right = True, False
+            else:
+                show_left, show_right = True, True
+
             if self._scroll_left_btn.isVisible() != show_left:
                 self._scroll_left_btn.setVisible(show_left)
             if self._scroll_right_btn.isVisible() != show_right:
@@ -1045,7 +1075,10 @@ class ScrollableTabWidget(QWidget):
     def _scroll_tabs(self, direction: int) -> None:
         hbar = self._tab_scroll.horizontalScrollBar()
         step = max(140, min(240, int(self._tab_scroll.viewport().width() * 0.55)))
-        target = max(0, min(hbar.maximum(), hbar.value() + direction * step))
+        if direction > 0:
+            target = min(hbar.maximum(), hbar.value() + step)
+        else:
+            target = max(0, hbar.value() - step)
         hbar.setValue(target)
         self._update_scroll_buttons()
 

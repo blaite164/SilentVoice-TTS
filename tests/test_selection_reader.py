@@ -240,6 +240,35 @@ class SelectionReaderUITests(unittest.TestCase):
         self.assertTrue(tw._scroll_left_btn.isHidden())
         self.assertTrue(tw._scroll_right_btn.isHidden())
 
+        # Tight exact-fit boundary: content fits by just 4px (smaller than 1 arrow button)
+        # Even after being scrolled while narrow, resizing to content_w + 4 must hide BOTH arrows.
+        tw.resize(360, 200)
+        _app.processEvents()
+        tw._scroll_right_btn.click()
+        _app.processEvents()
+        content_w = tw._tabs_total_width()
+        tw.resize(content_w + 4, 200)
+        _app.processEvents()
+        self.assertTrue(tw._scroll_left_btn.isHidden())
+        self.assertTrue(tw._scroll_right_btn.isHidden())
+        self.assertEqual(tw._tab_scroll.horizontalScrollBar().value(), 0)
+
+        # Genuine tiny overflow (content_w - 8): right arrow actually scrolls instead of just vanishing
+        tw.resize(content_w - 8, 200)
+        _app.processEvents()
+        self.assertTrue(tw._scroll_left_btn.isHidden())
+        self.assertFalse(tw._scroll_right_btn.isHidden())
+        tw._scroll_right_btn.click()
+        _app.processEvents()
+        self.assertGreater(tw._tab_scroll.horizontalScrollBar().value(), 0)
+        self.assertTrue(tw._scroll_right_btn.isHidden())
+        self.assertFalse(tw._scroll_left_btn.isHidden())
+        tw._scroll_left_btn.click()
+        _app.processEvents()
+        self.assertEqual(tw._tab_scroll.horizontalScrollBar().value(), 0)
+        self.assertTrue(tw._scroll_left_btn.isHidden())
+        self.assertFalse(tw._scroll_right_btn.isHidden())
+
     def test_selection_reader_tab_builds_and_updates_config(self) -> None:
         from PySide6.QtWidgets import QApplication
         from ui.main_window import MainWindow
