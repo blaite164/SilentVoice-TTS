@@ -424,7 +424,7 @@ QCheckBox::indicator:checked:disabled {
 QTabWidget::pane {
     border: 1px solid #373F59;
     border-top-left-radius: 0px;
-    border-top-right-radius: 10px;
+    border-top-right-radius: 0px;
     border-bottom-left-radius: 10px;
     border-bottom-right-radius: 10px;
     background-color: #222738;
@@ -450,7 +450,7 @@ QTabBar::tab:selected {
 QFrame#scrollTabPane {
     border: 1px solid #373F59;
     border-top-left-radius: 0px;
-    border-top-right-radius: 10px;
+    border-top-right-radius: 0px;
     border-bottom-left-radius: 10px;
     border-bottom-right-radius: 10px;
     background-color: #222738;
@@ -1971,7 +1971,7 @@ class MainWindow(QMainWindow):
         self.stop_sound_btn.setStyleSheet("padding: 7px 8px;")
         self.stop_sound_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stop_sound_btn.setToolTip(
-            tr("ui_112", "Миттєво перериває озвучення поточної фрази, якщо програма зараз щось говорить.")
+            tr("ui_112", "Зупиняє поточну фразу. Три швидкі кліки підряд очищають усю чергу.")
         )
         self.stop_sound_btn.clicked.connect(tts_manager.stop_current)
         ac_lay.addWidget(self.stop_sound_btn)
@@ -13614,7 +13614,7 @@ class MainWindow(QMainWindow):
             )
         if hasattr(self, "stop_sound_btn"):
             self.stop_sound_btn.setToolTip(
-                tr("ui_f_024", "Миттєво перериває озвучення поточної фрази ({hk_stop}), якщо програма зараз щось говорить.", hk_stop=hk_stop)
+                tr("ui_f_024", "Зупиняє поточну фразу ({hk_stop}). Три швидкі натискання підряд очищають усю чергу.", hk_stop=hk_stop)
             )
         if hasattr(self, "tray"):
             self.tray.setToolTip(tr("ui_f_025", "SilentVoice — Озвучення тексту ({hk_toggle})", hk_toggle=hk_toggle))

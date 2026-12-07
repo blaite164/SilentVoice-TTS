@@ -2617,7 +2617,7 @@ class FallbackInputWindow(QWidget):
         )
         self.send_btn = _make_top_btn("🔊", "sendBtn", tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"), self._on_submit)
         self.repeat_btn = _make_top_btn("🔁", "toolBtn", tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"), self._on_repeat_clicked)
-        self.stop_btn = _make_top_btn("🛑", "toolBtn", tr("overlay.stop_tooltip", "Миттєво зупинити поточну озвучку"), self._on_stop_clicked)
+        self.stop_btn = _make_top_btn("🛑", "toolBtn", tr("overlay.stop_tooltip", "Зупинити поточну фразу. Три швидкі кліки очистять усю чергу."), self._on_stop_clicked)
         self.close_btn = _make_top_btn("✕", "closeBtn", tr("overlay.close_tooltip", "Закрити вікно (Esc)"), self._on_close_clicked)
 
         lay.addLayout(top_row)
@@ -2794,7 +2794,7 @@ class FallbackInputWindow(QWidget):
         self.repeat_btn.setText("🔁")
         self.repeat_btn.setToolTip(tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"))
         self.stop_btn.setText("🛑")
-        self.stop_btn.setToolTip(tr("overlay.stop_tooltip", "Миттєво зупинити поточну озвучку"))
+        self.stop_btn.setToolTip(tr("overlay.stop_tooltip", "Зупинити поточну фразу. Три швидкі кліки очистять усю чергу."))
         self.close_btn.setText("✕")
         self.close_btn.setToolTip(tr("overlay.close_tooltip", "Закрити вікно (Esc)"))
         self.input_edit.setPlaceholderText("")
