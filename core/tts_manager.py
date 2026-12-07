@@ -215,6 +215,7 @@ class TTSEngineManager(
         self._current_is_selection_reader: bool = False
         self._pause_selection_requested: bool = False
         self._stop_tap_times: deque = deque(maxlen=4)
+        self._stop_tap_lock = threading.Lock()
         self._current_chat_user: str = ""
         self._current_chat_msg_id: str = ""
         self._active_downloads: int = 0
@@ -1946,19 +1947,25 @@ class TTSEngineManager(
         3 швидких натискання підряд (протягом 0.9 с) зупиняють усе та очищують чергу.
         """
         now = time.monotonic()
-        taps = getattr(self, "_stop_tap_times", None)
-        if taps is None:
-            taps = deque(maxlen=4)
-            self._stop_tap_times = taps
-        while taps and (now - taps[0]) > 0.9:
-            taps.popleft()
-        taps.append(now)
-        clear_all = len(taps) >= 3
+        lock = getattr(self, "_stop_tap_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._stop_tap_lock = lock
+        with lock:
+            taps = getattr(self, "_stop_tap_times", None)
+            if taps is None:
+                taps = deque(maxlen=4)
+                self._stop_tap_times = taps
+            while taps and (now - taps[0]) > 0.9:
+                taps.popleft()
+            taps.append(now)
+            clear_all = len(taps) >= 3
+            if clear_all:
+                taps.clear()
 
         self._pause_selection_requested = False
         self._cancel_batch = True
         if clear_all:
-            taps.clear()
             while not self._queue.empty():
                 try:
                     self._queue.get_nowait()
@@ -2457,7 +2464,11 @@ class TTSEngineManager(
             ) -> None:
                 if rem_audio is None and not rem_chunks:
                     return
-                snap_copy = copy.deepcopy(snapshot) if isinstance(snapshot, dict) else {}
+                snap_copy = (
+                    {k: copy.deepcopy(v) for k, v in snapshot.items() if k != "resume_audio"}
+                    if isinstance(snapshot, dict)
+                    else {}
+                )
                 snap_copy["resume_audio"] = rem_audio
                 snap_copy["resume_chunks"] = list(rem_chunks)
                 snap_copy["is_selection_reader"] = True
@@ -2652,6 +2663,11 @@ class TTSEngineManager(
                     pending_chunks = list(resume_chunks) if isinstance(resume_chunks, list) else []
                     chunks = pending_chunks
                     if rem_samples is not None and len(rem_samples) > 0 and rem_sr > 0:
+                        if self._cancel_batch or not self._running:
+                            if self._pause_selection_requested:
+                                self._pause_selection_requested = False
+                                _enqueue_resume(resume_audio, pending_chunks)
+                            continue
                         rem_dur = len(rem_samples) / float(rem_sr)
                         self.status_changed.emit(tr("tts.status.speaking_ms", "Озвучення ({ms} мс)...", ms=0))
                         play_t0 = time.monotonic()
@@ -2700,6 +2716,11 @@ class TTSEngineManager(
                 prefer_buffered_for_pause = is_selection_reader and bool(
                     config.get("selection_reader_pause_on_own_speech", True)
                 )
+                if self._cancel_batch or not self._running:
+                    if is_selection_reader and self._pause_selection_requested:
+                        self._pause_selection_requested = False
+                        _enqueue_resume(None, chunks)
+                    continue
                 if len(chunks) > 1:
                     prefetch_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
                     try:

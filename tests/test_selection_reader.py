@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -331,6 +332,124 @@ class TTSManagerSelectionReaderTests(unittest.TestCase):
             last_status = str(mgr.status_changed.emit.call_args[0][0])
             self.assertTrue("очищ" in last_status.lower() or "clear" in last_status.lower())
 
+    def test_worker_skips_resume_audio_and_requeues_when_paused_before_playback(self) -> None:
+        from collections import deque
+        import numpy as np
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        mgr._queue = queue.Queue()
+        mgr._running = True
+        mgr._cancel_batch = False
+        mgr._is_synthesizing = False
+        mgr._current_is_viewer_chat = False
+        mgr._current_is_selection_reader = False
+        mgr._pause_selection_requested = False
+        mgr._stop_tap_times = deque(maxlen=4)
+        mgr._stop_tap_lock = threading.Lock()
+        mgr._current_chat_user = ""
+        mgr._current_chat_msg_id = ""
+        mgr._last_spoken_text = ""
+        mgr._last_spoken_audio_file = ""
+        mgr._last_spoken_skip_spellcheck = False
+        mgr._last_spoken_mirror_twitch = True
+        mgr._last_corrected_pair = None
+        mgr.status_changed = MagicMock()
+        mgr.history_updated = MagicMock()
+        mgr.speech_started = MagicMock()
+        mgr.speech_finished = MagicMock()
+        mgr.phrase_spoken = MagicMock()
+        mgr.error_occurred = MagicMock()
+
+        cfg_data = {
+            "active_engine": "piper",
+            "active_voice": "uk_voice",
+            "app_language": "uk",
+            "normalize_numbers_enabled": True,
+            "split_sentences_enabled": True,
+            "word_replacements_enabled": False,
+            "word_replacements": [],
+            "engine_dsp_settings": {},
+            "online_items": [],
+            "quick_phrases": [],
+            "ai_spellcheck_enabled": False,
+            "reaction_omnivoice_enabled": False,
+            "selection_reader_pause_on_own_speech": True,
+        }
+
+        injected = {"done": False}
+        played_tags: list[float] = []
+        all_done = threading.Event()
+
+        def fake_cfg_get(key, default=None):
+            if key == "ai_spellcheck_enabled" and not injected["done"] and mgr._current_is_selection_reader:
+                injected["done"] = True
+                mgr.speak("Own interruption before resume!", save_history=False)
+            return cfg_data.get(key, default)
+
+        def fake_synth(chunk_text: str, *_a, **_kw):
+            if "Own interruption" in chunk_text:
+                return np.full(12000, 0.5, dtype=np.float32), 24000, "Piper"
+            return np.full(12000, 0.2, dtype=np.float32), 24000, "Piper"
+
+        def fake_play(samples, sr, **_kw):
+            tag = round(float(samples[0]), 2)
+            played_tags.append(tag)
+            if tag == 0.2:
+                all_done.set()
+
+        resume_samples = np.full(12000, 0.3, dtype=np.float32)
+        resume_snap = {
+            "engine": "piper",
+            "voice": "uk_voice",
+            "app_language": "uk",
+            "split_sentences_enabled": True,
+            "normalize_numbers_enabled": True,
+            "word_replacements_enabled": False,
+            "word_replacements": [],
+            "dsp": None,
+            "online_item": None,
+            "broadcast_obs": False,
+            "is_selection_reader": True,
+            "resume_audio": (resume_samples, 24000),
+            "resume_chunks": ["Second remaining chunk here."],
+        }
+        resume_payload = (
+            "Second remaining chunk here.",
+            False,
+            True,
+            False,
+            False,
+            "",
+            "",
+            None,
+            "",
+            "",
+            resume_snap,
+        )
+
+        with (
+            patch("core.tts_manager.config") as cfg_mock,
+            patch.object(mgr, "_resolve_qwen3_stream_plan", return_value=None),
+            patch.object(mgr, "_synthesize_with_fallback", side_effect=fake_synth),
+            patch.object(mgr, "_play_with_synced_obs", side_effect=fake_play),
+            patch("core.tts_manager.audio_router") as router_mock,
+            patch("core.tts_manager.obs_server"),
+        ):
+            cfg_mock.get.side_effect = fake_cfg_get
+            cfg_mock.data = cfg_data
+            router_mock.stop = MagicMock()
+
+            worker = threading.Thread(target=mgr._worker_loop, daemon=True)
+            worker.start()
+            mgr._queue.put(resume_payload)
+            self.assertTrue(all_done.wait(timeout=5.0))
+            mgr._running = False
+            mgr._queue.put(None)
+            worker.join(timeout=2.0)
+
+        self.assertEqual(played_tags, [0.5, 0.3, 0.2])
+
 
 class KeyboardHookSelectionReaderTests(unittest.TestCase):
     def test_update_from_config_parses_read_selection_hotkey(self) -> None:
@@ -602,6 +721,68 @@ class SelectionReaderUITests(unittest.TestCase):
         )
         _app.processEvents()
         self.assertEqual(tw.currentIndex(), 1)
+
+    def test_scrollable_tab_widget_resets_cursor_when_drag_aborted(self) -> None:
+        from PySide6.QtCore import QEvent, QPointF, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QApplication, QWidget
+        from ui.main_window import MAIN_STYLESHEET, ScrollableTabWidget
+
+        _app = QApplication.instance() or QApplication([])
+        tw = ScrollableTabWidget()
+        tw.setStyleSheet(MAIN_STYLESHEET)
+        for i in range(6):
+            tw.addTab(QWidget(), f"Long Tab Title {i}")
+        tw.resize(360, 200)
+        tw.show()
+        _app.processEvents()
+
+        btn1 = tw._tab_buttons[1]
+        p_local = QPointF(15.0, 15.0)
+        p_global_start = QPointF(btn1.mapToGlobal(p_local.toPoint()))
+        p_global_drag = QPointF(p_global_start.x() - 40.0, p_global_start.y())
+
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                p_local,
+                p_global_start,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(p_local.x() - 40.0, p_local.y()),
+                p_global_drag,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        self.assertTrue(tw._drag_active)
+        self.assertEqual(btn1.cursor().shape(), Qt.CursorShape.ClosedHandCursor)
+
+        # MouseMove without LeftButton held (e.g., released outside window) must reset cursor & state
+        QApplication.sendEvent(
+            btn1,
+            QMouseEvent(
+                QEvent.Type.MouseMove,
+                QPointF(p_local.x() - 45.0, p_local.y()),
+                QPointF(p_global_start.x() - 45.0, p_global_start.y()),
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+        _app.processEvents()
+        self.assertFalse(tw._drag_armed)
+        self.assertFalse(tw._drag_active)
+        self.assertEqual(btn1.cursor().shape(), Qt.CursorShape.PointingHandCursor)
 
 
 if __name__ == "__main__":

@@ -1161,6 +1161,19 @@ class ScrollableTabWidget(QWidget):
         self._update_scroll_buttons()
         QTimer.singleShot(0, self._update_scroll_buttons)
 
+    def _reset_drag_state(self) -> Tuple[bool, Optional[QPushButton]]:
+        was_drag = self._drag_active
+        src_btn = self._drag_source_btn
+        self._drag_armed = False
+        self._drag_active = False
+        self._drag_source_btn = None
+        self._tab_scroll.viewport().unsetCursor()
+        if src_btn is not None:
+            src_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if was_drag:
+                src_btn.setDown(False)
+        return was_drag, src_btn
+
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if obj is self._tab_scroll.viewport() or obj is self._tab_strip or obj in self._tab_buttons:
             et = event.type()
@@ -1174,9 +1187,7 @@ class ScrollableTabWidget(QWidget):
                 return False
             if et == QEvent.Type.MouseMove and self._drag_armed:
                 if not (event.buttons() & Qt.MouseButton.LeftButton):
-                    self._drag_armed = False
-                    self._drag_active = False
-                    self._drag_source_btn = None
+                    self._reset_drag_state()
                     return False
                 dx = float(event.globalPosition().x()) - self._drag_origin_global_x
                 if not self._drag_active and abs(dx) >= 6.0:
@@ -1192,17 +1203,8 @@ class ScrollableTabWidget(QWidget):
                     self._update_scroll_buttons()
                     return True
             if et == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton and self._drag_armed:
-                was_drag = self._drag_active
-                src_btn = self._drag_source_btn
-                self._drag_armed = False
-                self._drag_active = False
-                self._drag_source_btn = None
-                self._tab_scroll.viewport().unsetCursor()
-                if src_btn is not None:
-                    src_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                was_drag, _ = self._reset_drag_state()
                 if was_drag:
-                    if src_btn is not None:
-                        src_btn.setDown(False)
                     return True
                 return False
         return super().eventFilter(obj, event)
