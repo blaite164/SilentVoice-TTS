@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Повна збірка оптимізованого дистрибутиву та інсталятора SilentVoice TTS.
 .DESCRIPTION
@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 
