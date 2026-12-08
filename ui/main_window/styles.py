@@ -80,6 +80,10 @@ QFrame.cardHighlight {
     border: 1px solid #55589C;
     border-radius: 12px;
 }
+QLabel {
+    selection-background-color: #635BFF;
+    selection-color: #FFFFFF;
+}
 QLabel.sectionTitle {
     color: #FFFFFF;
     font-size: 19px;

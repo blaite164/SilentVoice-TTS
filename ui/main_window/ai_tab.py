@@ -48,7 +48,7 @@ from core.local_llm import (
     start_lmstudio_model,
 )
 
-from ui.dialogs import AICorrectorTestDialog, AISettingsDialog, ApiGuideDialog, HelpButton, open_non_modal_dialog
+from ui.dialogs import AICorrectorTestDialog, AISettingsDialog, ApiGuideDialog, HelpButton, make_label_selectable, open_non_modal_dialog
 
 from ._compat import (
     LocalModelsDialog,
@@ -125,6 +125,7 @@ class AiTabMixin:
         self.ai_status_banner = QLabel("")
         self.ai_status_banner.setWordWrap(True)
         self.ai_status_banner.setStyleSheet("padding: 4px 8px; font-size: 12.5px;")
+        make_label_selectable(self.ai_status_banner)
         lay.addWidget(self.ai_status_banner)
 
         self.ai_cards_layout = QVBoxLayout()

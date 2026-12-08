@@ -75,6 +75,7 @@ from ui.dialogs import (
     Socks5SettingsDialog,
     WrappingCheckBox,
     WrappingRowLayout,
+    make_label_selectable,
     sync_collapsible_parent_layout,
     toggle_collapsible_widget,
 )
@@ -692,6 +693,7 @@ class AudioSystemPageMixin:
             else tr("ui_408", "ℹ️ Якщо гарячі клавіші не спрацьовують у якійсь програмі — перезапустіть з правами Адміністратора:")
         )
         admin_lbl.setWordWrap(True)
+        make_label_selectable(admin_lbl)
         admin_row.addWidget(admin_lbl, 1)
 
         if not admin_ok:

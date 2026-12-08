@@ -156,6 +156,7 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    make_label_selectable,
     _dlg_ns,
 )
 from .language_and_errors import LanguageConfirmDialog
@@ -176,14 +177,17 @@ class AICorrectorTestDialog(QDialog):
         root = QVBoxLayout(self)
         title = QLabel(tr("ai.test.heading", "Перевірте, як модель виправляє текст"))
         title.setObjectName("dialogTitle")
+        make_label_selectable(title)
         root.addWidget(title)
         prompt_hint = QLabel(tr("ai.test.prompt_hint", "Приклад і ваш текст перевіряються з поточним промптом коректора орфографії."))
         prompt_hint.setWordWrap(True)
         prompt_hint.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        make_label_selectable(prompt_hint)
         root.addWidget(prompt_hint)
         self.last_meta = QLabel("")
         self.last_meta.setWordWrap(True)
         self.last_meta.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        make_label_selectable(self.last_meta)
         root.addWidget(self.last_meta)
         columns = QHBoxLayout()
         left = QVBoxLayout()
@@ -201,6 +205,7 @@ class AICorrectorTestDialog(QDialog):
         root.addLayout(columns, 1)
         self.status = QLabel("")
         self.status.setWordWrap(True)
+        make_label_selectable(self.status)
         root.addWidget(self.status)
         buttons = QHBoxLayout()
         self.example_button = QPushButton(tr("ai.test.example", "▶ Перевірити на прикладі"))
@@ -566,12 +571,14 @@ class ApiGuideDialog(QDialog):
 
         h_lbl = QLabel(header_text)
         h_lbl.setStyleSheet("border: none; background: transparent; color: #A5B4FC; font-size: 15px; font-weight: 700;")
+        make_label_selectable(h_lbl)
         lay.addWidget(h_lbl)
 
         b_lbl = QLabel(body_html.replace("\n", "<br>"))
         b_lbl.setWordWrap(True)
         b_lbl.setTextFormat(Qt.TextFormat.RichText)
         b_lbl.setStyleSheet("border: none; background: transparent; color: #F1F5F9; font-size: 13px; line-height: 1.45;")
+        make_label_selectable(b_lbl)
         lay.addWidget(b_lbl)
 
         if show_video_hint:
@@ -584,6 +591,7 @@ class ApiGuideDialog(QDialog):
             yt_lbl.setWordWrap(True)
             yt_lbl.setTextFormat(Qt.TextFormat.RichText)
             yt_lbl.setStyleSheet("border: none; background: transparent; color: #94A3B8; font-size: 12px;")
+            make_label_selectable(yt_lbl)
             lay.addWidget(yt_lbl)
 
         if (btn_label and url) or extra_btn:

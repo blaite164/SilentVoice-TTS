@@ -159,6 +159,7 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    make_label_selectable,
     open_non_modal_dialog,
     _dlg_ns,
 )
@@ -457,6 +458,7 @@ class VoiceSamplesDialog(QDialog):
             empty_lbl.setWordWrap(True)
             empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_lbl.setStyleSheet("color: #94A3B8; font-size: 13px; padding: 40px 12px;")
+            make_label_selectable(empty_lbl)
             self._c_lay.addWidget(empty_lbl, 1)
             return
 
@@ -668,6 +670,7 @@ class VoiceCloneGuideDialog(QDialog):
             tr("clone.guide.header", "🎭 Як отримати найкращий голос для {engine_title}", engine_title=engine_title)
         )
         hdr.setObjectName("dialogTitle")
+        make_label_selectable(hdr)
         lay.addWidget(hdr)
 
         body = QLabel(
@@ -687,6 +690,7 @@ class VoiceCloneGuideDialog(QDialog):
         body.setWordWrap(True)
         body.setTextFormat(Qt.TextFormat.RichText)
         body.setStyleSheet("color: #E2E8F0; font-size: 13px; line-height: 1.45;")
+        make_label_selectable(body)
         lay.addWidget(body)
 
         prompt_card = QFrame()
@@ -700,6 +704,7 @@ class VoiceCloneGuideDialog(QDialog):
         lang_row = QHBoxLayout()
         lang_lbl = QLabel(tr("ov.guide.text_lbl", "Текст для запису / озвучення:"))
         lang_lbl.setStyleSheet("border: none; background: transparent; color: #FFFFFF; font-weight: 700;")
+        make_label_selectable(lang_lbl)
         lang_row.addWidget(lang_lbl)
         lang_row.addStretch(1)
 
@@ -1056,6 +1061,7 @@ class OmniVoiceSettingsDialog(QDialog):
         hint_lbl = QLabel(tr("omnivoice.tags.hint", "💡 Теги реакцій прямо в тексті: [laughter] — сміх, [sigh] — зітхання"))
         hint_lbl.setWordWrap(True)
         hint_lbl.setStyleSheet("border: none; background: transparent; color: #94A3B8; font-size: 12px;")
+        make_label_selectable(hint_lbl)
         pf_lay.addWidget(hint_lbl)
         lay.addWidget(perf_card)
 
@@ -1678,6 +1684,7 @@ class OnlineVoiceSamplesDialog(QDialog):
             empty_lbl.setWordWrap(True)
             empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_lbl.setStyleSheet("color: #94A3B8; font-size: 13px; padding: 32px 12px 12px 12px;")
+            make_label_selectable(empty_lbl)
             self._c_lay.addWidget(empty_lbl)
             self._add_more_voices_button(cur_prov)
             self._c_lay.addStretch(1)

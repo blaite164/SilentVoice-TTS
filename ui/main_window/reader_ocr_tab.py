@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 
-from ui.dialogs import ErrorPopupDialog, HelpButton
+from ui.dialogs import ErrorPopupDialog, HelpButton, make_label_selectable
 
 from ._compat import config, tts_manager
 from .styles import _fit_compact_action_btn
@@ -143,6 +143,7 @@ class ReaderOcrTabMixin:
         )
         self.selection_reader_audio_note.setWordWrap(True)
         self.selection_reader_audio_note.setProperty("class", "muted")
+        make_label_selectable(self.selection_reader_audio_note)
         en_lay.addWidget(self.selection_reader_audio_note)
         lay.addWidget(enable_card)
 

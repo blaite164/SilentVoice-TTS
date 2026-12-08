@@ -154,6 +154,7 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    make_label_selectable,
     _dlg_ns,
 )
 
@@ -195,6 +196,7 @@ class HotkeyCaptureDialog(QDialog):
         lbl_hint.setWordWrap(True)
         lbl_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl_hint.setStyleSheet("color: #CBD5E1; font-size: 12px;")
+        make_label_selectable(lbl_hint)
         lay.addWidget(lbl_hint)
 
         self.double_tap_chk = QCheckBox(tr("dlg.hk.double_tap", "Подвійне натискання (2x, напр. 2x Shift)"))
@@ -572,6 +574,7 @@ class ProxySettingsDialog(QDialog):
             "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
             "padding: 12px 14px; color: #F1F5F9; font-size: 13px; line-height: 1.45;"
         )
+        make_label_selectable(info_lbl)
         lay.addWidget(info_lbl)
 
         self.chk_bypass = QCheckBox(

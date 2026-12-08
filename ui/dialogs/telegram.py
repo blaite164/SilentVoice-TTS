@@ -155,6 +155,7 @@ from .common import (
     _create_secret_input_row,
     _render_qr_pixmap,
     confirm_and_open_external_url,
+    make_label_selectable,
     _dlg_ns,
 )
 
@@ -294,6 +295,7 @@ class TelegramAuthDialog(QDialog):
         hint_lbl.linkActivated.connect(lambda u: confirm_and_open_external_url(self, u))
         hint_lbl.setWordWrap(True)
         hint_lbl.setStyleSheet("color: #CBD5E1; font-size: 12px; border: none; background: transparent;")
+        make_label_selectable(hint_lbl, ibeam_cursor=False)
         api_lay.addWidget(hint_lbl)
 
         api_form = QFormLayout()
@@ -357,6 +359,7 @@ class TelegramAuthDialog(QDialog):
         qr_steps.setWordWrap(True)
         qr_steps.setAlignment(Qt.AlignmentFlag.AlignCenter)
         qr_steps.setStyleSheet("color: #CBD5E1; font-size: 12.5px;")
+        make_label_selectable(qr_steps)
         qr_lay.addWidget(qr_steps)
 
         qr_btn_row = QHBoxLayout()
@@ -405,6 +408,7 @@ class TelegramAuthDialog(QDialog):
         code_hint = QLabel(tr("tg.auth.code_hint", "Введіть код підтвердження, який надійшов у ваш Telegram (або SMS):"))
         code_hint.setWordWrap(True)
         code_hint.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+        make_label_selectable(code_hint)
         k_lay.addWidget(code_hint)
 
         self.code_edit = QLineEdit()
@@ -435,6 +439,7 @@ class TelegramAuthDialog(QDialog):
         pw_hint = QLabel(tr("tg.auth.password_hint", "На акаунті увімкнено двофакторний захист (2FA). Введіть хмарний пароль Telegram:"))
         pw_hint.setWordWrap(True)
         pw_hint.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+        make_label_selectable(pw_hint)
         pw_lay.addWidget(pw_hint)
 
         pw_w, self.password_edit = _create_secret_input_row(tr("tg.auth.password_placeholder", "Пароль 2FA"), "", p_pw)
@@ -842,6 +847,7 @@ class AddSileroVoiceDialog(QDialog):
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #CBD5E1; font-size: 12.5px;")
+        make_label_selectable(hint)
         lay.addWidget(hint)
 
         self.code_edit = QLineEdit()

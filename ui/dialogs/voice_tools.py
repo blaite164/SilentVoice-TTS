@@ -40,6 +40,7 @@ from .common import (
     HelpButton,
     center_dialog_on_screen,
     get_check_svg_qss_url,
+    make_label_selectable,
     open_non_modal_dialog,
 )
 
@@ -96,6 +97,7 @@ class WordReplacementsDialog(QDialog):
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: #94A3B8; font-size: 12.5px;")
+        make_label_selectable(hint)
         lay.addWidget(hint)
 
         self.chk_enabled = QCheckBox(tr("wr.dlg.enable", "Увімкнути автоматичну заміну слів перед озвученням"))

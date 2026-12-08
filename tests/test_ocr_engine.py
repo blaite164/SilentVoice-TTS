@@ -591,6 +591,81 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         finally:
             config._data = orig
 
+    def test_hint_and_guide_texts_are_selectable_and_copyable(self) -> None:
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QLabel
+        from core.config import config
+        from ui.dialogs import (
+            ApiGuideDialog,
+            ErrorPopupDialog,
+            InfoPopupDialog,
+            LocalModelDownloadNoticeDialog,
+            Qwen3QuantChoiceDialog,
+            VoiceCloneGuideDialog,
+        )
+        from ui.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+
+        info_dlg = InfoPopupDialog("Тест", "Скопіюй це слово із підказки")
+        api_dlg = ApiGuideDialog("gemini_tts")
+        clone_dlg = VoiceCloneGuideDialog(engine_id="omnivoice", engine_title="OmniVoice")
+        err_dlg = ErrorPopupDialog("Download timed out from huggingface.co")
+        notice_dlg = LocalModelDownloadNoticeDialog("OmniVoice")
+        quant_dlg = Qwen3QuantChoiceDialog(8.0)
+
+        try:
+            for dlg in (info_dlg, api_dlg, clone_dlg, err_dlg, notice_dlg, quant_dlg):
+                labels = [lbl for lbl in dlg.findChildren(QLabel) if lbl.text().strip()]
+                self.assertTrue(labels, msg=f"Expected labels in {type(dlg).__name__}")
+                for lbl in labels:
+                    self.assertTrue(
+                        bool(lbl.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse),
+                        msg=f"Label not selectable in {type(dlg).__name__}: {lbl.text()[:40]!r}",
+                    )
+
+            info_dlg.show()
+            app.processEvents()
+            body_lbl = info_dlg._body_label
+            QTest.mouseClick(body_lbl, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(16, 16))
+            QTest.keyClick(body_lbl, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(body_lbl, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+            app.processEvents()
+            self.assertTrue(body_lbl.hasSelectedText())
+            self.assertEqual(body_lbl.selectedText(), "Скопіюй це слово із підказки")
+            self.assertEqual(app.clipboard().text(), "Скопіюй це слово із підказки")
+        finally:
+            for dlg in (info_dlg, api_dlg, clone_dlg, err_dlg, notice_dlg, quant_dlg):
+                dlg.close()
+                dlg.deleteLater()
+            app.processEvents()
+
+        orig = dict(config._data)
+        try:
+            with patch.object(config, "save", return_value=None):
+                win = MainWindow()
+                try:
+                    for hint_lbl in (
+                        win.selection_hk_disabled_hint,
+                        win.ocr_hk_disabled_hint,
+                        win.chat_hk_disabled_hint,
+                        win.obs_custom_hint_lbl,
+                        win.selection_reader_audio_note,
+                        win.ai_status_banner,
+                    ):
+                        self.assertTrue(
+                            bool(hint_lbl.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse)
+                        )
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    app.processEvents()
+        finally:
+            config._data = orig
+
     def test_ocr_overlay_and_result_window_work_over_modal_dialogs_and_popups(self) -> None:
         from PySide6.QtCore import QEvent, QPoint, QRect, QTimer, Qt
         from PySide6.QtGui import QMouseEvent, QPixmap

@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 
-from ui.dialogs import HelpButton, ObsAnimationSettingsDialog, WrappingCheckBox
+from ui.dialogs import HelpButton, ObsAnimationSettingsDialog, WrappingCheckBox, make_label_selectable
 
 from ._compat import config, obs_server
 from .styles import make_header_with_help
@@ -109,6 +109,7 @@ class ObsPageMixin:
         )
         obs_size_hint.setWordWrap(True)
         obs_size_hint.setStyleSheet("color: #A5B4FC; font-size: 12px;")
+        make_label_selectable(obs_size_hint)
         srv_lay.addWidget(obs_size_hint)
         lay.addWidget(srv_card)
 
@@ -164,6 +165,7 @@ class ObsPageMixin:
         self.obs_custom_hint_lbl.setWordWrap(True)
         self.obs_custom_hint_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.obs_custom_hint_lbl.setProperty("class", "muted")
+        make_label_selectable(self.obs_custom_hint_lbl)
         tpl_lay.addWidget(self.obs_custom_hint_lbl)
         self._refresh_obs_template_modes()
         lay.addWidget(tpl_card)

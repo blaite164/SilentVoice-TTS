@@ -156,6 +156,7 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    make_label_selectable,
     _dlg_ns,
 )
 from .ai_and_guides import AICorrectorTestDialog
@@ -369,6 +370,7 @@ class LocalModelsDialog(QDialog):
         self.status_label = QLabel(tr("ui_local_models_ready", "Оберіть програму й натисніть «Знайти моделі»."))
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        make_label_selectable(self.status_label)
         root.addWidget(self.status_label)
         self.operation_status.connect(self.status_label.setText)
 

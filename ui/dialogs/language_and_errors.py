@@ -155,6 +155,7 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    make_label_selectable,
     _dlg_ns,
 )
 
@@ -203,6 +204,7 @@ class ErrorPopupDialog(QDialog):
         hdr.setObjectName("dialogTitle")
         hdr.setStyleSheet("color: #FCA5A5; font-size: 17px; font-weight: 700;")
         hdr.setWordWrap(True)
+        make_label_selectable(hdr)
         lay.addWidget(hdr)
 
         # Поле з текстом помилки (переносить довгі рядки і не розтягує вікно)
@@ -251,6 +253,7 @@ class ErrorPopupDialog(QDialog):
             hint_lbl.setWordWrap(True)
             hint_lbl.setTextFormat(Qt.TextFormat.RichText)
             hint_lbl.setStyleSheet("border: none; background: transparent; color: #E2E8F0; font-size: 13px;")
+            make_label_selectable(hint_lbl)
             h_lay.addWidget(hint_lbl)
             lay.addWidget(hint_card)
 
@@ -325,6 +328,7 @@ class LanguageConfirmDialog(QDialog):
         )
         desc_lbl.setWordWrap(True)
         desc_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+        make_label_selectable(desc_lbl)
         lay.addWidget(desc_lbl)
 
         self.red_warn_lbl = QLabel(tr("dlg_062", "Тоді оберіть свою мову зі списку нижче та натисніть «Так»!"))
@@ -334,6 +338,7 @@ class LanguageConfirmDialog(QDialog):
             "border-radius: 8px; padding: 10px 12px; font-size: 14px; font-weight: 700;"
         )
         self.red_warn_lbl.setVisible(False)
+        make_label_selectable(self.red_warn_lbl)
         lay.addWidget(self.red_warn_lbl)
 
         combo_row = QHBoxLayout()

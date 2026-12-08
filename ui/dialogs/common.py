@@ -140,6 +140,8 @@ QDialog {
 QLabel {
     color: #E2E8F0;
     font-size: 13px;
+    selection-background-color: #635BFF;
+    selection-color: #FFFFFF;
 }
 QLabel#dialogTitle {
     color: #FFFFFF;
@@ -1336,6 +1338,22 @@ def toggle_collapsible_widget(
 
 
 
+def make_label_selectable(
+    label: QLabel,
+    *,
+    allow_links: bool = True,
+    ibeam_cursor: bool = True,
+) -> QLabel:
+    """Вмикає виділення й копіювання тексту мишею в QLabel-підказках."""
+    flags = Qt.TextInteractionFlag.TextSelectableByMouse
+    if allow_links:
+        flags |= Qt.TextInteractionFlag.LinksAccessibleByMouse
+    label.setTextInteractionFlags(flags)
+    if ibeam_cursor:
+        label.setCursor(Qt.CursorShape.IBeamCursor)
+    return label
+
+
 def close_registered_non_modal_dialogs(owner: Optional[QObject]) -> None:
     """Закриває всі зареєстровані немодальні підказки й гайди, прив'язані до вікна."""
     if owner is None:
@@ -1420,6 +1438,7 @@ class InfoPopupDialog(QDialog):
         self._hdr_label.setObjectName("dialogTitle")
         self._hdr_label.setWordWrap(True)
         self._hdr_label.setMaximumWidth(506)
+        make_label_selectable(self._hdr_label)
         lay.addWidget(self._hdr_label)
 
         self._body_label = QLabel(explanation_html.replace("\n", "<br>"))
@@ -1430,6 +1449,7 @@ class InfoPopupDialog(QDialog):
             "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
             "padding: 14px 16px; color: #F1F5F9; font-size: 14px; line-height: 1.48;"
         )
+        make_label_selectable(self._body_label)
         lay.addWidget(self._body_label)
 
         btn_row = QHBoxLayout()
@@ -1474,6 +1494,7 @@ class LocalModelDownloadNoticeDialog(QDialog):
         hdr = QLabel("⏳ " + tr("dlg.local_notice.header", "Перший запуск голосу займає 10–40 секунд ({name})", name=engine_name))
         hdr.setObjectName("dialogTitle")
         hdr.setWordWrap(True)
+        make_label_selectable(hdr)
         lay.addWidget(hdr)
 
         body_text = tr(
@@ -1491,6 +1512,7 @@ class LocalModelDownloadNoticeDialog(QDialog):
             "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
             "padding: 14px 16px; color: #F1F5F9; font-size: 14px; line-height: 1.48;"
         )
+        make_label_selectable(body)
         lay.addWidget(body)
 
         self.dont_show_cb = QCheckBox(tr("dlg.local_notice.dont_show", "Більше не показувати це повідомлення"))
@@ -1549,6 +1571,7 @@ class Qwen3QuantChoiceDialog(QDialog):
         hdr = QLabel(hdr_text)
         hdr.setObjectName("dialogTitle")
         hdr.setWordWrap(True)
+        make_label_selectable(hdr)
         lay.addWidget(hdr)
 
         body_text = tr(
@@ -1566,6 +1589,7 @@ class Qwen3QuantChoiceDialog(QDialog):
             "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
             "padding: 14px 16px; color: #F1F5F9; font-size: 14px; line-height: 1.48;"
         )
+        make_label_selectable(body)
         lay.addWidget(body)
 
         radio_style = (

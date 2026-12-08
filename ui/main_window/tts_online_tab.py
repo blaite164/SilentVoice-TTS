@@ -41,6 +41,7 @@ from ui.dialogs import (
     HelpButton,
     OnlineVoiceSamplesDialog,
     TelegramAuthDialog,
+    make_label_selectable,
     open_non_modal_dialog,
 )
 
@@ -567,6 +568,7 @@ class TtsOnlineTabMixin:
                 )
                 fish_hint.setStyleSheet("color: #94A3B8; font-size: 11.5px;")
                 fish_hint.setWordWrap(True)
+                make_label_selectable(fish_hint)
                 c_lay.addWidget(fish_hint)
 
             if prov_key == "google":
@@ -743,6 +745,7 @@ class TtsOnlineTabMixin:
                     )
                     el_hint.setStyleSheet("color: #94A3B8; font-size: 11.5px;")
                     el_hint.setWordWrap(True)
+                    make_label_selectable(el_hint)
                     c_lay.addWidget(el_hint)
 
             if prov_key == "azure":

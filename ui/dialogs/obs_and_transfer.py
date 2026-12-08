@@ -154,6 +154,7 @@ from .common import (
     run_in_background,
     _create_secret_input_row,
     _render_qr_pixmap,
+    make_label_selectable,
     _dlg_ns,
 )
 
@@ -219,6 +220,7 @@ class ObsAnimationSettingsDialog(QDialog):
         desc_lbl = QLabel(tr(f"{self._spec['i18n_key']}.desc", self._spec.get("description", "")))
         desc_lbl.setWordWrap(True)
         desc_lbl.setStyleSheet("color: #CBD5E1; font-size: 13px;")
+        make_label_selectable(desc_lbl)
         lay.addWidget(desc_lbl)
 
         if self._anim_id in ("typewriter", "none"):
@@ -233,6 +235,7 @@ class ObsAnimationSettingsDialog(QDialog):
                 "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
                 "padding: 12px 14px; color: #E2E8F0; font-size: 13px;"
             )
+            make_label_selectable(note)
             lay.addWidget(note)
             btn_row = QHBoxLayout()
             btn_row.addStretch(1)
@@ -545,6 +548,7 @@ class SettingsTransferDialog(QDialog):
             )
         )
         note.setWordWrap(True)
+        make_label_selectable(note)
         layout.addWidget(note)
 
         self.category_checks: Dict[str, QCheckBox] = {}
@@ -571,6 +575,7 @@ class SettingsTransferDialog(QDialog):
             )
             description.setWordWrap(True)
             description.setStyleSheet("color: #AAB4C8; font-size: 11px; margin-left: 25px;")
+            make_label_selectable(description)
             row_layout.addWidget(description)
             checks_layout.addWidget(row)
 
@@ -601,6 +606,7 @@ class SettingsTransferDialog(QDialog):
         )
         warning.setWordWrap(True)
         warning.setStyleSheet("color: #FBBF24;")
+        make_label_selectable(warning)
         layout.addWidget(warning)
 
         buttons = QDialogButtonBox(

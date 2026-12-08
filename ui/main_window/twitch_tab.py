@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
 from core.config import BUNDLE_DIR
 from core.i18n import tr
 
+from ui.dialogs import make_label_selectable
+
 from ._compat import audio_router, config, tts_manager
 from .widgets import QComboBox, QSpinBox, _disable_wheel_scroll
 
@@ -86,6 +88,7 @@ class TwitchTabMixin:
         )
         en_note.setWordWrap(True)
         en_note.setProperty("class", "muted")
+        make_label_selectable(en_note)
         en_lay.addWidget(en_note)
         lay.addWidget(enable_card)
 
@@ -120,6 +123,7 @@ class TwitchTabMixin:
         pfx_lay.addWidget(self.twitch_chat_prefix_edit)
         pfx_hint = QLabel(tr("twitch.read.prefix_hint", "Напр.: «!!! привіт» або «!t привіт»"))
         pfx_hint.setProperty("class", "muted")
+        make_label_selectable(pfx_hint)
         pfx_lay.addWidget(pfx_hint, 1)
         vc_lay.addWidget(self.twitch_chat_prefix_row)
 
@@ -171,6 +175,7 @@ class TwitchTabMixin:
         )
         rules_hint.setWordWrap(True)
         rules_hint.setProperty("class", "muted")
+        make_label_selectable(rules_hint)
         vc_lay.addWidget(rules_hint)
 
         self.twitch_voice_rules_lay = QVBoxLayout()
@@ -365,6 +370,7 @@ class TwitchTabMixin:
         )
         rt_note.setWordWrap(True)
         rt_note.setProperty("class", "muted")
+        make_label_selectable(rt_note)
         rt_lay.addWidget(rt_note)
         lay.addWidget(route_card)
 

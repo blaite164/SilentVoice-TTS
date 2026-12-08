@@ -38,6 +38,7 @@ from ui.dialogs import (
     HotkeyCaptureDialog,
     WrappingCheckBox,
     confirm_and_open_external_url,
+    make_label_selectable,
     toggle_collapsible_widget,
 )
 
@@ -218,6 +219,7 @@ class HotkeysOverlayPageMixin:
         )
         self.selection_hk_disabled_hint.setWordWrap(True)
         self.selection_hk_disabled_hint.setProperty("class", "muted")
+        make_label_selectable(self.selection_hk_disabled_hint)
         hk_lay.addWidget(self.selection_hk_disabled_hint)
         self._refresh_selection_hotkey_availability()
         self.ocr_hk_disabled_hint = QLabel(
@@ -228,6 +230,7 @@ class HotkeysOverlayPageMixin:
         )
         self.ocr_hk_disabled_hint.setWordWrap(True)
         self.ocr_hk_disabled_hint.setProperty("class", "muted")
+        make_label_selectable(self.ocr_hk_disabled_hint)
         hk_lay.addWidget(self.ocr_hk_disabled_hint)
         self._refresh_ocr_hotkey_availability()
         self.chat_hk_disabled_hint = QLabel(
@@ -238,6 +241,7 @@ class HotkeysOverlayPageMixin:
         )
         self.chat_hk_disabled_hint.setWordWrap(True)
         self.chat_hk_disabled_hint.setProperty("class", "muted")
+        make_label_selectable(self.chat_hk_disabled_hint)
         hk_lay.addWidget(self.chat_hk_disabled_hint)
         self._refresh_chat_hotkey_availability()
         lay.addWidget(hk_card)

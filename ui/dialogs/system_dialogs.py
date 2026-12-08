@@ -156,6 +156,7 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    make_label_selectable,
     _dlg_ns,
 )
 
@@ -240,6 +241,7 @@ class AppUpdateDialog(QDialog):
         self.status_lbl.setWordWrap(True)
         self.status_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.status_lbl.setStyleSheet("font-size: 13.5px; color: #E2E8F0; padding: 4px 0;")
+        make_label_selectable(self.status_lbl)
         lay.addWidget(self.status_lbl)
 
         self.notes_translation_status = QLabel(
@@ -662,6 +664,7 @@ class FFmpegInstallDialog(QDialog):
         body.setWordWrap(True)
         body.setTextFormat(Qt.TextFormat.RichText)
         body.setStyleSheet("color: #E2E8F0; font-size: 13.5px; line-height: 1.45;")
+        make_label_selectable(body)
         lay.addWidget(body)
 
         self.progress_bar = QProgressBar()
@@ -833,6 +836,7 @@ class DonateDialog(QDialog):
         )
         desc.setWordWrap(True)
         desc.setStyleSheet("color: #CBD5E1; font-size: 13.5px; line-height: 1.45;")
+        make_label_selectable(desc)
         lay.addWidget(desc)
 
         if lang == "ru":
@@ -964,6 +968,7 @@ class CrashReportDialog(QDialog):
         )
         desc_lbl.setWordWrap(True)
         desc_lbl.setStyleSheet("color: #CBD5E1; font-size: 13.5px; line-height: 1.45;")
+        make_label_selectable(desc_lbl)
         lay.addWidget(desc_lbl)
 
         summary_card = QFrame()
@@ -1004,6 +1009,7 @@ class CrashReportDialog(QDialog):
         )
         privacy_lbl.setWordWrap(True)
         privacy_lbl.setStyleSheet("color: #94A3B8; font-size: 12px; line-height: 1.4;")
+        make_label_selectable(privacy_lbl)
         lay.addWidget(privacy_lbl)
 
         self._status_lbl = QLabel("")
