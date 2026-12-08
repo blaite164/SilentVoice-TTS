@@ -43,6 +43,8 @@ from core.win_api import KeyboardHookManager
 
 from ui.dialogs import (
     HelpButton,
+    _activate_layout_tree,
+    _polish_widget_tree,
     close_registered_non_modal_dialogs,
 )
 from ui.overlay_window import FallbackInputWindow, ScreenOverlayWindow, find_screen_for_rect
@@ -273,8 +275,18 @@ class MainWindow(
         self._lang_net_retry_timer = QTimer(self)
         self._lang_net_retry_timer.setInterval(15000)
         self._lang_net_retry_timer.timeout.connect(self._check_pending_first_run_lang)
+        self._finalize_initial_layout()
         if QApplication.platformName() == "offscreen":
             self._schedule_post_show_tasks()
+
+    def _finalize_initial_layout(self) -> None:
+        """Полірує стилі й активує лейаути до показу вікна, щоб прибрати стрибок висоти на першому кадрі."""
+        _polish_widget_tree(self)
+        _activate_layout_tree(self)
+        app = QApplication.instance()
+        if app is not None:
+            app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            app.sendPostedEvents()
 
     def _schedule_post_show_tasks(self) -> None:
         """Планує фонові задачі, добудову прихованих вкладок і автопрогрів ПІСЛЯ показу головного вікна."""
