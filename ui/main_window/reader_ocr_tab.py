@@ -548,11 +548,7 @@ class ReaderOcrTabMixin:
         if installed:
             self.ocr_action_btn.setText(tr("ocr.delete_btn", "🗑️ Видалити OCR"))
             self.ocr_action_btn.setProperty("class", "dangerBtn")
-            self.ocr_action_btn.setProperty("compactAction", None)
-            st = self.ocr_action_btn.style()
-            if st is not None:
-                st.unpolish(self.ocr_action_btn)
-                st.polish(self.ocr_action_btn)
+            _fit_compact_action_btn(self.ocr_action_btn)
             self._sync_ocr_action_btn_size()
             QTimer.singleShot(0, self._sync_ocr_action_btn_size)
         else:
@@ -572,12 +568,10 @@ class ReaderOcrTabMixin:
         from core.ocr_engine import is_ocr_installed
 
         if is_ocr_installed() and not getattr(self, "_ocr_download_busy", False):
-            self.ocr_action_btn.setMinimumWidth(0)
-            self.ocr_action_btn.setMaximumWidth(16777215)
             self.ocr_rec_btn.ensurePolished()
-            self.ocr_action_btn.ensurePolished()
-            target_w = max(self.ocr_rec_btn.sizeHint().width(), self.ocr_action_btn.sizeHint().width())
-            self.ocr_action_btn.setFixedWidth(target_w)
+            rec_w = self.ocr_rec_btn.sizeHint().width()
+            if rec_w > 0:
+                self.ocr_action_btn.setFixedWidth(rec_w)
 
     def _save_ocr_settings(self, *_args: Any) -> None:
         if not hasattr(self, "ocr_enable_chk"):
