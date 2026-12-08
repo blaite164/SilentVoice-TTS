@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.audio_router import download_and_install_vbcable
 from core.config import DATA_DIR
 from core.i18n import (
     get_locales_dir,
@@ -48,14 +47,6 @@ from core.i18n import (
     list_available_ui_languages,
     set_ui_language,
     tr,
-)
-from core.proxy_helper import ensure_socks5_proxy_ready, invalidate_socks5_cache
-from core.settings_transfer import (
-    CATEGORY_KEYS as TRANSFER_CATEGORIES,
-    apply_import as apply_settings_import,
-    build_export as build_settings_export,
-    read_import_file as read_settings_import,
-    write_export_file as write_settings_export,
 )
 from core.win_api import (
     is_autostart_enabled,
@@ -951,7 +942,7 @@ class AudioSystemPageMixin:
             self._populate_audio_devices()
         else:
             self._last_core_audio_devices = ((), ())
-            QTimer.singleShot(180, self._start_audio_device_probe)
+            QTimer.singleShot(25, self._start_audio_device_probe)
         if not hasattr(self, "_audio_dev_poll_timer"):
             self._audio_dev_poll_timer = QTimer(self)
             self._audio_dev_poll_timer.setInterval(2500)
@@ -1142,6 +1133,8 @@ class AudioSystemPageMixin:
                 self._safe_emit(self.vbcable_progress, int(pct))
 
         def _work():
+            from core.audio_router import download_and_install_vbcable
+
             ok, msg = download_and_install_vbcable(_cb)
             if not getattr(self, "_quit_in_progress", False):
                 self._safe_emit(self.vbcable_finished, bool(ok), str(msg))
@@ -1253,6 +1246,8 @@ class AudioSystemPageMixin:
             return
         val = raw_text.strip()
         if str(config.get("socks5_proxy_url", "")) != val:
+            from core.proxy_helper import invalidate_socks5_cache
+
             config.set("socks5_proxy_url", val)
             invalidate_socks5_cache()
 
@@ -1271,6 +1266,8 @@ class AudioSystemPageMixin:
         self._start_socks5_probe()
 
     def _on_socks5_refresh_clicked(self, raw_url: Optional[str] = None) -> None:
+        from core.proxy_helper import invalidate_socks5_cache
+
         self._sync_socks5_url_value(raw_url)
         invalidate_socks5_cache()
         if not bool(config.get("use_socks5_proxy", False)):
@@ -1283,6 +1280,8 @@ class AudioSystemPageMixin:
         threading.Thread(target=self._socks5_probe_worker, daemon=True).start()
 
     def _socks5_probe_worker(self) -> None:
+        from core.proxy_helper import ensure_socks5_proxy_ready
+
         ok, msg = ensure_socks5_proxy_ready()
         self._safe_emit(self.socks5_status_changed, ok, msg)
 
@@ -1446,6 +1445,11 @@ class AudioSystemPageMixin:
             pass
 
     def _export_settings_profile(self) -> None:
+        from core.settings_transfer import (
+            CATEGORY_KEYS as TRANSFER_CATEGORIES,
+            build_export as build_settings_export,
+            write_export_file as write_settings_export,
+        )
         from ui.dialogs import SettingsTransferDialog
 
         dialog = SettingsTransferDialog(list(TRANSFER_CATEGORIES), mode="export", parent=self)
@@ -1492,6 +1496,12 @@ class AudioSystemPageMixin:
         )
 
     def _import_settings_profile(self) -> None:
+        from core.settings_transfer import (
+            CATEGORY_KEYS as TRANSFER_CATEGORIES,
+            apply_import as apply_settings_import,
+            read_import_file as read_settings_import,
+        )
+
         path, _ = QFileDialog.getOpenFileName(
             self,
             tr("transfer.import.file_dialog_title", "Open settings profile"),
@@ -1651,6 +1661,7 @@ class AudioSystemPageMixin:
 
     def _schedule_live_ui_language(self, new_lang: str) -> bool:
         """Зберігає поточний стан інтерфейсу і планує живу перебудову UI на новій мові."""
+        self._ensure_all_deferred_ui_built()
         norm_lang = str(new_lang or "").strip().lower() or "uk"
         if norm_lang == get_ui_language():
             return False

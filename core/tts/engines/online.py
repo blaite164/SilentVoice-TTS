@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 from collections import deque
-import concurrent.futures
 import gc
 import gzip
 import importlib
@@ -22,7 +21,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import types
 import urllib.parse
 from pathlib import Path

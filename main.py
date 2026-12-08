@@ -14,7 +14,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import warnings
 
 
@@ -177,6 +176,8 @@ def _write_crash_log(
             if body:
                 fh.write(body.rstrip() + "\n")
             if exc_type is not None:
+                import traceback
+
                 traceback.print_exception(exc_type, exc_value, exc_tb, file=fh)
             fh.flush()
     except Exception:
@@ -201,13 +202,18 @@ def _console_excepthook(exc_type, exc_value, exc_tb) -> None:
         session_log_name=APP_LOG_PATH.name,
     )
     if sys.stderr is not None:
+        import traceback
+
         print("\n" + "=" * 68, file=sys.stderr)
         print("[ERROR] Необроблена помилка в головному потоці:", file=sys.stderr)
         traceback.print_exception(exc_type, exc_value, exc_tb, file=sys.stderr)
         print("=" * 68 + "\n", file=sys.stderr)
         sys.stderr.flush()
     try:
-        if QApplication.instance() is not None:
+        qtw = sys.modules.get("PySide6.QtWidgets")
+        qapp_cls = getattr(qtw, "QApplication", None)
+        if qapp_cls is not None and qapp_cls.instance() is not None:
+            import traceback
             from ui.dialogs import ErrorPopupDialog
 
             err_msg = str(exc_value).strip() or "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).strip()
@@ -221,6 +227,8 @@ def _thread_excepthook(args: threading.ExceptHookArgs) -> None:
     tname = args.thread.name if args.thread else "unknown"
     _write_crash_log(f"[THREAD ERROR] Помилка в потоці {tname}:", args.exc_type, args.exc_value, args.exc_traceback)
     if sys.stderr is not None:
+        import traceback
+
         print("\n" + "=" * 68, file=sys.stderr)
         print(f"[THREAD ERROR] Помилка в потоці {tname}:", file=sys.stderr)
         traceback.print_exception(args.exc_type, args.exc_value, args.exc_traceback, file=sys.stderr)
@@ -372,6 +380,8 @@ def main() -> int:
                 res = fn()
                 lines.append(f"OK {label}: {res!r}")
             except Exception as exc:
+                import traceback
+
                 ok = False
                 lines.append(f"FAIL {label}: {type(exc).__name__}: {exc}\n{traceback.format_exc()}")
         report = "\n".join(lines) + "\n"
@@ -641,7 +651,8 @@ def main() -> int:
         window.raise_()
         window.activateWindow()
         app.processEvents()
-        window.repaint()
+    if hasattr(window, "_schedule_post_show_tasks"):
+        window._schedule_post_show_tasks()
 
     def _on_ui_freeze(stalled_sec: float, thread_dump: str) -> None:
         header = f"[UI FREEZE] Головний потік не відповідає вже {stalled_sec:.1f} с (лог сесії: {APP_LOG_PATH.name}):"

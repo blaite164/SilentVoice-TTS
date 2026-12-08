@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 from collections import deque
-import concurrent.futures
 import copy
 import gc
 import gzip
@@ -26,7 +25,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import types
 import urllib.parse
 from pathlib import Path
@@ -35,11 +33,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from core.lazy_import import lazy_module
 from PySide6.QtCore import QObject, Signal
 
+concurrent_futures = lazy_module("concurrent.futures")
 np = lazy_module("numpy")
 requests = lazy_module("requests")
 sf = lazy_module("soundfile")
 
-from core.ai_corrector import correct_text_with_ai
 from core.audio_router import audio_router
 from core.config import BASE_DIR, BUNDLE_DIR, DATA_DIR, ENGINES_DIR, SAMPLES_DIR, TTS_CACHE_DIR, config
 from core.i18n import get_ui_language, tr
@@ -2635,6 +2633,8 @@ class TTSEngineManager(
                         elif seg_kind == "text" and seg_val.strip():
                             seg_text = seg_val.strip()
                             if bool(config.get("ai_spellcheck_enabled", False)) and not skip_spellcheck:
+                                from core.ai_corrector import correct_text_with_ai
+
                                 self.status_changed.emit(tr("tts.status.ai_check", "🪄 AI перевірка орфографії..."))
                                 seg_text = correct_text_with_ai(seg_text)
                             sub_chunks = (
@@ -2679,6 +2679,8 @@ class TTSEngineManager(
                     continue
 
                 if bool(config.get("ai_spellcheck_enabled", False)) and not skip_spellcheck:
+                    from core.ai_corrector import correct_text_with_ai
+
                     self.status_changed.emit(tr("tts.status.ai_check", "🪄 AI перевірка орфографії..."))
                     raw_text = text
                     text = correct_text_with_ai(text)
@@ -2750,7 +2752,7 @@ class TTSEngineManager(
                         _enqueue_resume(None, chunks)
                     continue
                 if len(chunks) > 1:
-                    prefetch_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+                    prefetch_pool = concurrent_futures.ThreadPoolExecutor(max_workers=1)
                     try:
                         phrase_emitted = False
                         start_idx = 0
@@ -2982,6 +2984,8 @@ class TTSEngineManager(
                 print(f"\n[TTSManager] Помилка синтезу: {raw_err}", file=sys.stderr)
                 if translated_err != raw_err:
                     print(f"[TTSManager] Переклад ({get_ui_language()}): {translated_err}", file=sys.stderr)
+                import traceback
+
                 traceback.print_exc(file=sys.stderr)
                 sys.stderr.flush()
                 self.error_occurred.emit(translated_err)

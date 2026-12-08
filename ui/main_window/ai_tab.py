@@ -35,19 +35,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.ai_corrector import (
-    AI_PROVIDERS,
-    fetch_ai_provider_models,
-    get_ai_item_title,
-    normalize_ollama_model_name,
-    ollama_model_family_key,
-)
 from core.i18n import tr
-from core.local_llm import (
-    prune_ollama_when_local_model_active,
-    start_llama_cpp_server,
-    start_lmstudio_model,
-)
+from core.lazy_import import lazy_module
 
 from ui.dialogs import HelpButton, make_label_selectable, open_non_modal_dialog
 
@@ -59,6 +48,68 @@ from ._compat import (
 )
 from .styles import OLLAMA_RECOMMENDED_MODELS, _fit_compact_action_btn
 from .widgets import ModelComboBox, QComboBox
+
+_ai_corrector = lazy_module("core.ai_corrector")
+_local_llm = lazy_module("core.local_llm")
+
+
+class _LazyAiProviders:
+    """Лінивий проксі-словник для `core.ai_corrector.AI_PROVIDERS`."""
+
+    def __getitem__(self, key):
+        return _ai_corrector.AI_PROVIDERS[key]
+
+    def get(self, key, default=None):
+        return _ai_corrector.AI_PROVIDERS.get(key, default)
+
+    def __contains__(self, key) -> bool:
+        return key in _ai_corrector.AI_PROVIDERS
+
+    def __iter__(self):
+        return iter(_ai_corrector.AI_PROVIDERS)
+
+    def __len__(self) -> int:
+        return len(_ai_corrector.AI_PROVIDERS)
+
+    def keys(self):
+        return _ai_corrector.AI_PROVIDERS.keys()
+
+    def values(self):
+        return _ai_corrector.AI_PROVIDERS.values()
+
+    def items(self):
+        return _ai_corrector.AI_PROVIDERS.items()
+
+
+AI_PROVIDERS = _LazyAiProviders()
+
+
+def fetch_ai_provider_models(*args, **kwargs):
+    return _ai_corrector.fetch_ai_provider_models(*args, **kwargs)
+
+
+def get_ai_item_title(*args, **kwargs):
+    return _ai_corrector.get_ai_item_title(*args, **kwargs)
+
+
+def normalize_ollama_model_name(*args, **kwargs):
+    return _ai_corrector.normalize_ollama_model_name(*args, **kwargs)
+
+
+def ollama_model_family_key(*args, **kwargs):
+    return _ai_corrector.ollama_model_family_key(*args, **kwargs)
+
+
+def prune_ollama_when_local_model_active(*args, **kwargs):
+    return _local_llm.prune_ollama_when_local_model_active(*args, **kwargs)
+
+
+def start_llama_cpp_server(*args, **kwargs):
+    return _local_llm.start_llama_cpp_server(*args, **kwargs)
+
+
+def start_lmstudio_model(*args, **kwargs):
+    return _local_llm.start_lmstudio_model(*args, **kwargs)
 
 
 class AiTabMixin:
@@ -212,6 +263,8 @@ class AiTabMixin:
         self._refresh_ai_status_banner()
 
     def _start_saved_local_llm_servers(self) -> None:
+        if hasattr(self, "_ensure_tts_tab_built"):
+            self._ensure_tts_tab_built(3)
         if not bool(config.get("ai_spellcheck_enabled", False)) or self._local_llm_restore_in_progress:
             return
         items = [
@@ -258,6 +311,8 @@ class AiTabMixin:
             return False
 
     def _ensure_ollama_server(self) -> None:
+        if hasattr(self, "_ensure_tts_tab_built"):
+            self._ensure_tts_tab_built(3)
         items = [x for x in config.get("ai_items", []) if isinstance(x, dict)]
         if not any(str(x.get("provider", "")).strip() == "ollama" for x in items):
             return
@@ -1260,6 +1315,8 @@ class AiTabMixin:
 
     def _auto_sync_all_ai_providers(self) -> None:
         """Автоматично підтягує список моделей для підключених AI-провайдерів."""
+        if hasattr(self, "_ensure_tts_tab_built"):
+            self._ensure_tts_tab_built(3)
         items: List[Dict[str, Any]] = list(config.get("ai_items", []))
         for item in items:
             item_id = str(item.get("id", "")).strip()

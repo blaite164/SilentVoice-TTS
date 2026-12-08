@@ -11,15 +11,12 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import platform
 import re
 import sys
 import threading
 import time
-import traceback
 from pathlib import Path
 from typing import Any, Callable, TextIO
-from urllib.parse import urlencode
 
 MAX_LOG_FILES = 5
 MAX_CRASH_REPORT_ZIPS = 5
@@ -296,6 +293,8 @@ def format_all_threads_dump() -> str:
         frame = frames.get(tid)
         if frame is None:
             continue
+        import traceback
+
         t = threads_by_id.get(tid)
         if t is not None:
             role = "daemon" if t.daemon else "non-daemon"
@@ -623,6 +622,8 @@ def _build_system_info_lines(
     timestamp: str = "",
     summary: str = "",
 ) -> list[str]:
+    import platform
+
     lines = [
         f"App: SilentVoice TTS {app_version or 'unknown'}",
         f"OS: {platform.system()} {platform.release()} ({platform.version()})",
@@ -736,6 +737,9 @@ def build_github_issue_url(
     zip_name: str = "",
 ) -> str:
     """Формує посилання на створення GitHub Issue із заповненим заголовком та шаблоном."""
+    import platform
+    from urllib.parse import urlencode
+
     base = str(repo_url or "").rstrip("/")
     kind = str(report_info.get("kind", "crash") or "crash")
     tag = "Freeze" if kind == "freeze" else "Crash"

@@ -22,8 +22,8 @@ from core.config import DATA_DIR, config
 from core.i18n import tr
 from core.lazy_import import lazy_module
 from core.win_api import shell32
-from core.vban import VbanPlayback, shutdown_vban, start_samples as start_vban_samples
 
+_vban = lazy_module("core.vban")
 np = lazy_module("numpy")
 sd = lazy_module("sounddevice")
 sf = lazy_module("soundfile")
@@ -2129,7 +2129,7 @@ class DualAudioRouter:
                     )
                     if vban_target[0] and vban_vol > 0:
                         try:
-                            vban_handle = start_vban_samples(
+                            vban_handle = _vban.start_samples(
                                 cleaned,
                                 sr,
                                 *vban_target,
@@ -2469,7 +2469,7 @@ class DualAudioRouter:
                                         vsamp, vsr = pkt
                                         try:
                                             cur_vv = max(0, min(200, int(config.get("vban_volume", 100))))
-                                            vh = start_vban_samples(
+                                            vh = _vban.start_samples(
                                                 vsamp,
                                                 vsr,
                                                 *vban_target,
@@ -2818,7 +2818,8 @@ class DualAudioRouter:
 
     def stop_vban(self) -> None:
         """Зупиняє фоновий VBAN-потік та закриває UDP-сокет при виході."""
-        shutdown_vban()
+        if "core.vban" in sys.modules:
+            _vban.shutdown_vban()
 
     def shutdown(self) -> None:
         """Повна зупинка всіх аудіоканалів (локальні потоки, мікрофон, VBAN)."""

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 from collections import deque
-import concurrent.futures
 import gc
 import gzip
 import importlib
@@ -20,7 +19,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import types
 import urllib.parse
 from pathlib import Path
@@ -859,6 +857,8 @@ class ModelInstallerMixin:
             err_text = tr("tts.err.model_install_failed", "Помилка встановлення {title}: {err}", title=spec["title"], err=translated_err)
             print(f"\n[TTSManager] Оригінал помилки ({spec['title']}): {raw_err}", file=sys.stderr)
             print(f"[TTSManager] Переклад ({get_ui_language()}): {err_text}", file=sys.stderr)
+            import traceback
+
             traceback.print_exc(file=sys.stderr)
             sys.stderr.flush()
             self.download_failed.emit(engine_id, tr("tts.dl.error_prefix", "Помилка: {err}", err=translated_err))

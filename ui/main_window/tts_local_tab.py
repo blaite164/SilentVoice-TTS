@@ -58,7 +58,7 @@ from .widgets import (
 class TtsLocalTabMixin:
     """Вкладка локальних TTS-рушіїв, вибір голосу, клонування голосу, завантаження моделей та FFmpeg-попередження."""
 
-    def _build_page_tts(self) -> QWidget:
+    def _build_page_tts(self, defer_hidden: bool = False) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(2, 2, 4, 2)
@@ -139,15 +139,64 @@ class TtsLocalTabMixin:
         # Нижня частина: 6 вкладок (Локальні-голоси / Онлайн-голоси / Усі налаштування / AI Орфографія / Читання тексту / Чат Twitch)
         self.tts_tabs = ScrollableTabWidget()
         self.tts_tabs.addTab(self._build_tts_tab_models(), tr("ui_123", "💻 Локальні-голоси"))
-        self.tts_tabs.addTab(self._build_tts_tab_online(), tr("ui_124", "🌐 Онлайн-голоси"))
-        self.tts_tabs.addTab(self._build_tts_tab_all_settings(), tr("ui_125", "⚙️ Усі налаштування"))
-        self.tts_tabs.addTab(self._build_tts_tab_ai_spellcheck(), tr("ui_126", "🪄 AI Орфографія"))
-        self.tts_tabs.addTab(self._build_tts_tab_selection_reader(), tr("ui_tts_tab_reader", "📖 Читання тексту"))
-        self.tts_tabs.addTab(self._build_tts_tab_twitch_chat(), tr("ui_tts_tab_twitch", "💬 Чат Twitch"))
+        self._deferred_tts_tabs: Dict[int, Tuple[QWidget, str]] = {}
+        self._tts_tabs_deferred_connected = False
+        deferred_tabs = (
+            (1, "_build_tts_tab_online", tr("ui_124", "🌐 Онлайн-голоси")),
+            (2, "_build_tts_tab_all_settings", tr("ui_125", "⚙️ Усі налаштування")),
+            (3, "_build_tts_tab_ai_spellcheck", tr("ui_126", "🪄 AI Орфографія")),
+            (4, "_build_tts_tab_selection_reader", tr("ui_tts_tab_reader", "📖 Читання тексту")),
+            (5, "_build_tts_tab_twitch_chat", tr("ui_tts_tab_twitch", "💬 Чат Twitch")),
+        )
+        if defer_hidden:
+            for t_idx, builder_name, tab_title in deferred_tabs:
+                host = QWidget()
+                host_lay = QVBoxLayout(host)
+                host_lay.setContentsMargins(0, 0, 0, 0)
+                host_lay.setSpacing(0)
+                self.tts_tabs.addTab(host, tab_title)
+                self._deferred_tts_tabs[t_idx] = (host, builder_name)
+            self.tts_tabs.currentChanged.connect(self._on_tts_tab_changed)
+            self._tts_tabs_deferred_connected = True
+        else:
+            for _t_idx, builder_name, tab_title in deferred_tabs:
+                self.tts_tabs.addTab(getattr(self, builder_name)(), tab_title)
         lay.addWidget(self.tts_tabs, 1)
 
         self._sync_tts_page_selectors()
         return page
+
+    def _on_tts_tab_changed(self, idx: int) -> None:
+        self._ensure_tts_tab_built(idx, sync_selectors=True)
+
+    def _ensure_tts_tab_built(self, idx: int, *, sync_selectors: bool = True) -> bool:
+        pending = getattr(self, "_deferred_tts_tabs", None)
+        if not pending or idx not in pending:
+            return False
+        host, builder_name = pending.pop(idx)
+        tab_widget = getattr(self, builder_name)()
+        host_lay = host.layout()
+        if host_lay is not None:
+            host_lay.addWidget(tab_widget)
+        if sync_selectors:
+            if idx == 1 and hasattr(self, "_populate_online_add_combo"):
+                self._populate_online_add_combo()
+            elif idx == 2:
+                prev_flag = getattr(self, "_building_initial_ui", False)
+                self._building_initial_ui = True
+                try:
+                    self._sync_tts_page_selectors()
+                finally:
+                    self._building_initial_ui = prev_flag
+                if hasattr(self, "_rebuild_voice_presets_ui"):
+                    self._rebuild_voice_presets_ui()
+            elif idx == 3 and hasattr(self, "_populate_ai_add_combo"):
+                self._populate_ai_add_combo()
+            elif idx == 4 and hasattr(self, "_refresh_selection_reader_voice_selectors"):
+                self._refresh_selection_reader_voice_selectors()
+            elif idx == 5 and hasattr(self, "_refresh_twitch_chat_voice_selectors"):
+                self._refresh_twitch_chat_voice_selectors()
+        return True
 
     def _on_test_voice_clicked(self) -> None:
         txt = self.test_voice_input.text().strip() or self._get_default_test_phrase()

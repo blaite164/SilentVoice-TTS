@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.ai_corrector import AI_PROVIDERS
 from core.i18n import (
     get_locales_dir,
     get_ui_language,
@@ -35,7 +34,6 @@ from core.i18n import (
     set_ui_language,
     tr,
 )
-from core.local_llm import stop_managed_llama_server, unload_saved_local_models
 from core.tts_manager import (
     FFMPEG_ENGINE_ID,
     get_engine_dsp_settings,
@@ -218,7 +216,6 @@ class MainWindow(
         self._ollama_install_check_timer = QTimer(self)
         self._ollama_install_check_timer.setInterval(2500)
         self._ollama_install_check_timer.timeout.connect(self._refresh_all_ollama_install_buttons)
-        self._ollama_install_check_timer.start()
         self._ai_test_buttons: Dict[str, QPushButton] = {}
         self._ollama_download_widgets: Dict[str, Dict[str, QWidget]] = {}
         self._socks5_checkboxes: List[QCheckBox] = []
@@ -259,46 +256,73 @@ class MainWindow(
         self.ollama_server_ready.connect(self._on_ollama_server_ready)
         self.local_llm_restore_finished.connect(self._on_local_llm_restore_finished)
         self.socks5_status_changed.connect(self._on_socks5_probe_done)
-        if bool(config.get("use_socks5_proxy", False)):
-            self._start_socks5_probe()
-        QTimer.singleShot(900, self._auto_connect_silero_bot)
-        QTimer.singleShot(1400, self._auto_sync_all_online_providers)
-        QTimer.singleShot(1600, self._auto_sync_all_ai_providers)
-        if bool(config.get("ai_spellcheck_enabled", False)):
-            QTimer.singleShot(1800, self._ensure_ollama_server)
-            QTimer.singleShot(2200, self._start_saved_local_llm_servers)
 
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
 
-        # 3. Запускаємо хук клавіатури та сервер субтитрів OBS
+        # Запускаємо хук клавіатури одразу — щоб гарячі клавіші працювали відразу після старту
         self.keyboard_hook.start()
-        if config.get("obs_enabled", True):
-            if QApplication.platformName() == "offscreen":
-                obs_server.start(int(config.get("obs_port", 8765)))
-            else:
-                QTimer.singleShot(450, lambda: obs_server.start(int(config.get("obs_port", 8765))))
 
         self.tg_bot_voice_detected.connect(self._on_tg_bot_voice_detected)
+        self.startup_update_found.connect(self._on_startup_update_found)
 
         self._first_run_lang_prompt_active = False
         self._first_run_help_scheduled = False
+        self._post_show_tasks_scheduled = False
         self._lang_net_retry_timer = QTimer(self)
         self._lang_net_retry_timer.setInterval(15000)
         self._lang_net_retry_timer.timeout.connect(self._check_pending_first_run_lang)
+        if QApplication.platformName() == "offscreen":
+            self._schedule_post_show_tasks()
+
+    def _schedule_post_show_tasks(self) -> None:
+        """Планує фонові задачі, добудову прихованих вкладок і автопрогрів ПІСЛЯ показу головного вікна."""
+        if getattr(self, "_post_show_tasks_scheduled", False) or getattr(self, "_quit_in_progress", False):
+            return
+        self._post_show_tasks_scheduled = True
+        is_offscreen = QApplication.platformName() == "offscreen"
+
+        def _hook_tg_speaker() -> None:
+            if getattr(self, "_quit_in_progress", False):
+                return
+            from core.telegram_silero import telegram_silero
+
+            telegram_silero.set_speaker_changed_callback(self.tg_bot_voice_detected.emit)
+
         if not bool(config.get("first_run_lang_checked", False)):
             self._lang_net_retry_timer.start()
-        from core.telegram_silero import telegram_silero
 
-        telegram_silero.set_speaker_changed_callback(self.tg_bot_voice_detected.emit)
+        if is_offscreen:
+            if config.get("obs_enabled", True):
+                obs_server.start(int(config.get("obs_port", 8765)))
+            _hook_tg_speaker()
+            self._connect_twitch_chat_bridge()
+            if bool(config.get("use_socks5_proxy", False)):
+                self._start_socks5_probe()
+        else:
+            if getattr(self, "_deferred_tts_tabs", None) or getattr(self, "_deferred_pages", None):
+                QTimer.singleShot(25, self._step_deferred_ui_build)
+            if bool(config.get("use_socks5_proxy", False)):
+                QTimer.singleShot(80, self._start_socks5_probe)
+            QTimer.singleShot(50, self._apply_window_capture_protection)
+            QTimer.singleShot(60, self._apply_native_win_icon)
+            QTimer.singleShot(280, self._connect_twitch_chat_bridge)
+            QTimer.singleShot(300, _hook_tg_speaker)
+            if config.get("obs_enabled", True):
+                QTimer.singleShot(450, lambda: obs_server.start(int(config.get("obs_port", 8765))))
 
-        QTimer.singleShot(150, self._apply_window_capture_protection)
-        QTimer.singleShot(160, self._apply_native_win_icon)
-        QTimer.singleShot(2200, lambda: tts_manager.schedule_smart_warmup(0.5, "startup"))
-        self.startup_update_found.connect(self._on_startup_update_found)
-        QTimer.singleShot(700, self._check_post_update_notice)
-        QTimer.singleShot(4500, self._auto_check_for_updates_on_startup)
+        QTimer.singleShot(500, lambda: tts_manager.schedule_smart_warmup(0.5, "startup"))
+        QTimer.singleShot(650, self._check_post_update_notice)
+        QTimer.singleShot(900, self._auto_connect_silero_bot)
+        QTimer.singleShot(1100, self._auto_sync_all_online_providers)
+        QTimer.singleShot(1300, self._auto_sync_all_ai_providers)
+        if not is_offscreen:
+            self._ollama_install_check_timer.start()
+        if bool(config.get("ai_spellcheck_enabled", False)):
+            QTimer.singleShot(1500, self._ensure_ollama_server)
+            QTimer.singleShot(1800, self._start_saved_local_llm_servers)
+        QTimer.singleShot(3500, self._auto_check_for_updates_on_startup)
 
     def eventFilter(self, watched, event) -> bool:
         """Знімає фокус із текстових та числових полів при натисканні Esc або при кліку поза полем вводу."""
@@ -345,13 +369,29 @@ class MainWindow(
         left_layout.setContentsMargins(14, 12, 8, 12)
         left_layout.setSpacing(10)
 
+        defer_hidden = (QApplication.platformName() != "offscreen") and not getattr(self, "_ui_built_once", False)
+        self._ui_built_once = True
+        self._deferred_pages: Dict[int, Tuple[QWidget, str]] = {}
         self.pages = QStackedWidget()
-        self.pages.addWidget(self._build_page_tts())         # 0: 🎙️ Голос та Озвучка (відкривається першою!)
-        self.pages.addWidget(self._build_page_phrases())     # 1: 💬 Швидкі фрази
-        self.pages.addWidget(self._build_page_hotkeys())     # 2: ⌨️ Кнопки та Ввід
-        self.pages.addWidget(self._build_page_overlay())     # 3: ✨ Текст на екрані
-        self.pages.addWidget(self._build_page_obs())         # 4: 🎬 Субтитри для OBS
-        self.pages.addWidget(self._build_page_audio())       # 5: 🔊 Звук та Система
+        self.pages.addWidget(self._build_page_tts(defer_hidden=defer_hidden))  # 0: 🎙️ Голос та Озвучка
+        deferred_pages = (
+            (1, "_build_page_phrases"),   # 1: 💬 Швидкі фрази
+            (2, "_build_page_hotkeys"),   # 2: ⌨️ Кнопки та Ввід
+            (3, "_build_page_overlay"),   # 3: ✨ Текст на екрані
+            (4, "_build_page_obs"),       # 4: 🎬 Субтитри для OBS
+            (5, "_build_page_audio"),     # 5: 🔊 Звук та Система
+        )
+        if defer_hidden:
+            for p_idx, builder_name in deferred_pages:
+                host = QWidget()
+                host_lay = QVBoxLayout(host)
+                host_lay.setContentsMargins(0, 0, 0, 0)
+                host_lay.setSpacing(0)
+                self.pages.addWidget(host)
+                self._deferred_pages[p_idx] = (host, builder_name)
+        else:
+            for _p_idx, builder_name in deferred_pages:
+                self.pages.addWidget(getattr(self, builder_name)())
 
         left_layout.addWidget(self.pages, 1)
         root_layout.addWidget(left_container, 1)
@@ -688,7 +728,72 @@ class MainWindow(
                     pass
         return phrases
 
+    def _ensure_page_built(self, index: int) -> bool:
+        pending = getattr(self, "_deferred_pages", None)
+        if not pending or index not in pending:
+            return False
+        host, builder_name = pending.pop(index)
+        page_w = getattr(self, builder_name)()
+        host_lay = host.layout()
+        if host_lay is not None:
+            host_lay.addWidget(page_w)
+        if index in (2, 3):
+            self._refresh_status_banners()
+        return True
+
+    def _ensure_all_deferred_ui_built(self) -> None:
+        if not getattr(self, "_deferred_tts_tabs", None) and not getattr(self, "_deferred_pages", None):
+            return
+        use_install_cache = hasattr(tts_manager, "begin_install_status_cache") and hasattr(tts_manager, "end_install_status_cache")
+        if use_install_cache:
+            tts_manager.begin_install_status_cache()
+        self._building_initial_ui = True
+        try:
+            for t_idx in list(getattr(self, "_deferred_tts_tabs", {}).keys()):
+                self._ensure_tts_tab_built(t_idx, sync_selectors=False)
+            for p_idx in list(getattr(self, "_deferred_pages", {}).keys()):
+                self._ensure_page_built(p_idx)
+        finally:
+            self._building_initial_ui = False
+            if use_install_cache:
+                tts_manager.end_install_status_cache()
+        self._sync_tts_page_selectors()
+        self._populate_api_add_combos()
+        self._refresh_status_banners()
+
+    def _step_deferred_ui_build(self) -> None:
+        if getattr(self, "_quit_in_progress", False):
+            return
+        use_install_cache = hasattr(tts_manager, "begin_install_status_cache") and hasattr(tts_manager, "end_install_status_cache")
+        if use_install_cache:
+            tts_manager.begin_install_status_cache()
+        try:
+            for t_idx in (2, 1, 3, 4, 5):
+                if t_idx in getattr(self, "_deferred_tts_tabs", {}):
+                    self._ensure_tts_tab_built(t_idx, sync_selectors=False)
+                    if not getattr(self, "_deferred_tts_tabs", None):
+                        prev_flag = getattr(self, "_building_initial_ui", False)
+                        self._building_initial_ui = True
+                        try:
+                            self._sync_tts_page_selectors()
+                        finally:
+                            self._building_initial_ui = prev_flag
+                        self._populate_api_add_combos()
+                    QTimer.singleShot(5, self._step_deferred_ui_build)
+                    return
+            for p_idx in (1, 2, 3, 4, 5):
+                if p_idx in getattr(self, "_deferred_pages", {}):
+                    self._ensure_page_built(p_idx)
+                    if getattr(self, "_deferred_pages", None):
+                        QTimer.singleShot(5, self._step_deferred_ui_build)
+                        return
+            self._refresh_status_banners()
+        finally:
+            if use_install_cache:
+                tts_manager.end_install_status_cache()
+
     def _on_sidebar_lang_changed(self) -> None:
+        self._ensure_all_deferred_ui_built()
         from core.config import sync_default_quick_phrases_for_lang
         from core.omnivoice_tags import sync_default_reaction_commands_for_lang
         lang = str(self.sidebar_lang_combo.currentData() or "uk").strip().lower() or "uk"
@@ -836,6 +941,8 @@ class MainWindow(
     def _populate_ai_add_combo(self) -> None:
         if not hasattr(self, "ai_add_combo"):
             return
+        from core.ai_corrector import AI_PROVIDERS
+
         cur = str(self.ai_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
         ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "groq", "gemini", "openai")
@@ -905,6 +1012,7 @@ class MainWindow(
                 self.sidebar_lang_combo.setMaximumWidth(16777215)
 
     def switch_page(self, index: int) -> None:
+        self._ensure_page_built(index)
         self.pages.setCurrentIndex(index)
         for i, btn in enumerate(self.nav_buttons):
             btn.setProperty("active", "true" if i == index else "false")
@@ -1062,6 +1170,8 @@ class MainWindow(
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        if not getattr(self, "_post_show_tasks_scheduled", False) and QApplication.platformName() != "offscreen":
+            QTimer.singleShot(30, self._schedule_post_show_tasks)
         if not getattr(self, "_first_run_help_scheduled", False) and not bool(config.get("first_run_help_shown", False)):
             self._first_run_help_scheduled = True
             QTimer.singleShot(500, self._maybe_show_first_run_help)
@@ -1210,6 +1320,8 @@ class MainWindow(
             shutdown_llama_tts()
         except Exception:
             pass
+        from core.local_llm import stop_managed_llama_server, unload_saved_local_models
+
         stop_managed_llama_server()
         _unload_items = list(config.get("ai_items", []))
         _unload_t = threading.Thread(
@@ -1223,11 +1335,12 @@ class MainWindow(
         self.keyboard_hook.stop()
         if getattr(self, "_vban_health_monitor", None) is not None:
             self._vban_health_monitor.shutdown()
-        try:
-            from core.twitch_chat import twitch_chat
-            twitch_chat.shutdown()
-        except Exception:
-            pass
+        if "core.twitch_chat" in sys.modules:
+            try:
+                from core.twitch_chat import twitch_chat
+                twitch_chat.shutdown()
+            except Exception:
+                pass
         audio_router.shutdown()
         try:
             tts_manager.flush_audio_cache()
@@ -1321,12 +1434,8 @@ class MainWindow(
 
         tts_manager.speech_started.connect(self._on_speech_started)
         tts_manager.history_updated.connect(self._refresh_history_list)
-        from core.twitch_chat import twitch_chat
-        tts_manager.phrase_spoken.connect(twitch_chat.send_message)
         self.twitch_chat_event_received.connect(self._on_twitch_chat_message)
-        twitch_chat.set_chat_message_callback(lambda msg: self.twitch_chat_event_received.emit(msg))
         self.twitch_moderation_received.connect(self._on_twitch_moderation)
-        twitch_chat.set_moderation_callback(lambda ev, u, mid: self.twitch_moderation_received.emit(ev, u, mid))
         tts_manager.status_changed.connect(self._on_tts_status_changed)
         tts_manager.error_occurred.connect(self._on_tts_error)
         tts_manager.download_progress.connect(self._on_model_download_progress)
@@ -1341,6 +1450,16 @@ class MainWindow(
         obs_server.external_stop_requested.connect(tts_manager.stop_current)
         obs_server.external_repeat_requested.connect(tts_manager.repeat_last)
         obs_server.external_quick_phrase_requested.connect(self._on_external_quick_index)
+
+    def _connect_twitch_chat_bridge(self) -> None:
+        if getattr(self, "_twitch_bridge_connected", False) or getattr(self, "_quit_in_progress", False):
+            return
+        self._twitch_bridge_connected = True
+        from core.twitch_chat import twitch_chat
+
+        tts_manager.phrase_spoken.connect(twitch_chat.send_message)
+        twitch_chat.set_chat_message_callback(lambda msg: self.twitch_chat_event_received.emit(msg))
+        twitch_chat.set_moderation_callback(lambda ev, u, mid: self.twitch_moderation_received.emit(ev, u, mid))
 
     def _on_tts_status_changed(self, s: str) -> None:
         text = str(s or "").strip()

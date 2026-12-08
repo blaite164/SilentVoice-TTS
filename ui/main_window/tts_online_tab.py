@@ -1148,6 +1148,8 @@ class TtsOnlineTabMixin:
         tts_manager.install_telethon_library(item_id)
 
     def _auto_connect_silero_bot(self) -> None:
+        if hasattr(self, "_ensure_tts_tab_built"):
+            self._ensure_tts_tab_built(1)
         if self._silero_connecting:
             return
         if str(config.get("app_language", "en")).strip().lower() != "ru":
@@ -1782,6 +1784,8 @@ class TtsOnlineTabMixin:
 
     def _auto_sync_all_online_providers(self) -> None:
         """Автоматично підтягує доступні голоси й моделі для всіх підключених онлайн TTS API."""
+        if hasattr(self, "_ensure_tts_tab_built"):
+            self._ensure_tts_tab_built(1)
         cur_lang = str(config.get("app_language", "uk")).strip().lower() or "uk"
         items: List[Dict[str, Any]] = list(config.get("online_items", []))
         for item in items:
