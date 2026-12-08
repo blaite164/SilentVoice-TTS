@@ -263,6 +263,23 @@ class OnlineTTSEnginesMixin:
         )
         try:
             audio_bytes = loop.run_until_complete(_fetch())
+        except Exception as exc:
+            if isinstance(exc, SynthesisCancelledError):
+                raise
+            cls_name = type(exc).__name__
+            low_msg = str(exc).lower()
+            if cls_name in ("ConnectionClosedBeforeAudio", "NoAudioReceived", "IncompleteAudio") or any(
+                m in low_msg
+                for m in ("closed the connection before sending any audio", "close code 1006", "no audio was received")
+            ):
+                raise RuntimeError(
+                    tr(
+                        "tts.err.edge_closed_no_audio",
+                        "Microsoft Edge-TTS розірвав з'єднання і не надіслав аудіо для голосу {voice}. Сервер Microsoft зараз перевантажений або тимчасово обмежує цей голос.",
+                        voice=voice_name,
+                    )
+                ) from exc
+            raise
         finally:
             loop.close()
 

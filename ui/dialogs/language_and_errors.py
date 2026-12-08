@@ -116,6 +116,7 @@ from core.tts_manager import (
     get_samples_for_engine,
     is_ffmpeg_installed,
     is_network_or_download_error,
+    is_online_tts_error,
     remove_custom_clone_sample,
     translate_error_message,
     tts_manager,
@@ -189,7 +190,10 @@ class ErrorPopupDialog(QDialog):
                 )
         translated = (translate_error_message(raw_text) or raw_text).strip() or raw_text
         self._full_text = translated
-        is_net_err = is_network_or_download_error(raw_text) or is_network_or_download_error(translated)
+        is_online_err = is_online_tts_error(raw_text) or is_online_tts_error(translated)
+        is_net_err = (not is_online_err) and (
+            is_network_or_download_error(raw_text) or is_network_or_download_error(translated)
+        )
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 18, 22, 18)
@@ -213,8 +217,8 @@ class ErrorPopupDialog(QDialog):
         )
         lay.addWidget(err_box)
 
-        # Якщо помилка пов'язана зі скачуванням або мережею — показуємо зрозумілу пораду про інтернет і мережеве підключення
-        if is_net_err:
+        # Показуємо відповідну підказку: окремо для онлайн-TTS та окремо для завантаження файлів моделей
+        if is_online_err or is_net_err:
             hint_card = QFrame()
             hint_card.setStyleSheet(
                 "QFrame { background-color: #232A3E; border: 1px solid #485685; border-radius: 10px; }"
@@ -223,8 +227,18 @@ class ErrorPopupDialog(QDialog):
             h_lay.setContentsMargins(14, 12, 14, 12)
             h_lay.setSpacing(8)
 
-            hint_lbl = QLabel(
-                tr(
+            if is_online_err:
+                hint_text = tr(
+                    "dlg.err.online_tts_hint",
+                    "<b>🌐 Чому не спрацювало онлайн-озвучення?</b><br>"
+                    "Зовнішній сервер голосу тимчасово недоступний, перевантажений або обмежив запити для вибраного голосу чи вашої мережі.<br><br>"
+                    "<b>💡 Що робити:</b><br>"
+                    "1. Спробуйте інший голос (наприклад, іншого диктора або мову) чи повторіть за хвилину.<br>"
+                    "2. Увімкніть локальний голос (Piper або Silero) як <b>Запасний TTS</b>, щоб озвучення не зупинялося під час збоїв онлайн-сервісів.<br>"
+                    "3. Якщо помилка не зникає, перевірте інтернет або проксі.",
+                )
+            else:
+                hint_text = tr(
                     "dlg_058",
                     "<b>🌐 Чому виникла ця помилка при завантаженні?</b><br>"
                     "Програма автоматично спробувала завантажити файли напряму та через додаткові сервери й дзеркала, "
@@ -233,7 +247,7 @@ class ErrorPopupDialog(QDialog):
                     "1. Перевірте, чи є підключення до інтернету.<br>"
                     "2. Спробуйте іншу мережу або перевірте налаштування підключення на комп'ютері.",
                 )
-            )
+            hint_lbl = QLabel(hint_text)
             hint_lbl.setWordWrap(True)
             hint_lbl.setTextFormat(Qt.TextFormat.RichText)
             hint_lbl.setStyleSheet("border: none; background: transparent; color: #E2E8F0; font-size: 13px;")

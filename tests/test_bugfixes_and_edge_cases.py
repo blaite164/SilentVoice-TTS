@@ -3104,6 +3104,77 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         self.assertEqual(sched_calls[0]["reason"], "selection_reader_changed:ui_active")
         self.assertEqual(sched_calls[0]["_retry"], 3)
 
+    def test_edge_tts_friendly_error_and_separate_online_dialog_hint(self) -> None:
+        from PySide6.QtCore import QObject
+        from PySide6.QtWidgets import QApplication, QLabel
+        from core.tts.specs import is_network_or_download_error, is_online_tts_error
+        from core.tts_manager import TTSEngineManager
+        from ui.dialogs.language_and_errors import ErrorPopupDialog
+
+        _app = QApplication.instance() or QApplication([])
+
+        class ConnectionClosedBeforeAudio(Exception):
+            pass
+
+        class _FailingCommunicate:
+            def __init__(self, text: str, voice: str = "", **_kw) -> None:
+                pass
+
+            async def stream(self):
+                if False:
+                    yield {}
+                raise ConnectionClosedBeforeAudio(
+                    "The service closed the connection before sending any audio (close code 1006, received: turn.start, response). "
+                    "See https://github.com/rany2/edge-tts/blob/master/TROUBLESHOOTING.md"
+                )
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        QObject.__init__(mgr)
+        mgr._cancel_batch = False
+
+        with (
+            patch("core.proxy_helper.get_edge_tts_proxy_config", return_value=(None, None)),
+            patch("edge_tts.Communicate", _FailingCommunicate),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                mgr._synth_edge_tts("Привет", "ru-RU-DmitryNeural", 1.0)
+
+        friendly_msg = str(ctx.exception)
+        self.assertIn("ru-RU-DmitryNeural", friendly_msg)
+        self.assertNotIn("rany2/edge-tts", friendly_msg)
+        self.assertNotIn("turn.start", friendly_msg)
+
+        # Online TTS errors are separated from model download errors
+        self.assertTrue(is_online_tts_error(friendly_msg))
+        self.assertTrue(is_online_tts_error("close code 1006, received: turn.start"))
+        self.assertFalse(is_online_tts_error("Помилка завантаження моделі з huggingface.co: timeout"))
+        self.assertFalse(is_online_tts_error("Бібліотека edge-tts не встановлена"))
+        self.assertTrue(is_network_or_download_error("Помилка завантаження моделі з huggingface.co: timeout"))
+
+        # ErrorPopupDialog shows online TTS advice for Edge-TTS error, NOT model download hint
+        dlg_online = ErrorPopupDialog(friendly_msg)
+        try:
+            labels_online = " ".join(lbl.text() for lbl in dlg_online.findChildren(QLabel)).lower()
+            self.assertIn("piper", labels_online)
+            self.assertNotIn("завантажити файли", labels_online)
+            self.assertNotIn("download error", labels_online)
+        finally:
+            dlg_online.close()
+            dlg_online.deleteLater()
+
+        # ErrorPopupDialog still shows download hint (dlg_058) for model download errors
+        dlg_dl = ErrorPopupDialog("Download timed out from huggingface.co")
+        try:
+            labels_dl = " ".join(lbl.text() for lbl in dlg_dl.findChildren(QLabel)).lower()
+            self.assertTrue(
+                "завантажити файли" in labels_dl or "download error" in labels_dl,
+                msg=f"Expected download hint in dialog labels, got: {labels_dl}",
+            )
+            self.assertNotIn("piper", labels_dl)
+        finally:
+            dlg_dl.close()
+            dlg_dl.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

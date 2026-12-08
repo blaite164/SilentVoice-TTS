@@ -1286,6 +1286,53 @@ def is_network_or_download_error(err_text: str) -> bool:
     return any(k in low for k in keywords)
 
 
+def is_online_tts_error(err_text: str) -> bool:
+    """Перевіряє, чи виникла помилка під час онлайн-синтезу голосу (а не завантаження файлів моделей)."""
+    low = str(err_text or "").lower()
+    if not low:
+        return False
+    install_or_download_markers = (
+        "не встановлен",
+        "not installed",
+        "nicht installiert",
+        "no está instalad",
+        "n'est pas install",
+        "nie jest zainstalow",
+        "встановлення",
+        "завантаження",
+        "download",
+        "pip ",
+        "huggingface.co",
+        "silero.ai",
+        "github.com/ggml",
+    )
+    if any(m in low for m in install_or_download_markers):
+        return False
+    online_tts_markers = (
+        "edge-tts",
+        "edge_tts",
+        "speech.platform.bing.com",
+        "rany2/edge-tts",
+        "close code 1006",
+        "код закриття 1006",
+        "turn.start",
+        "before sending any audio",
+        "перед надсиланням аудіо",
+        "no audio was received",
+        "elevenlabs",
+        "openai tts",
+        "google cloud tts",
+        "fish audio",
+        "gemini tts",
+        "azure tts",
+        "deepgram",
+        "local tts api",
+        "silero_voice_bot",
+        "silero bot",
+    )
+    return any(m in low for m in online_tts_markers)
+
+
 _SAMPLE_FEMALE_DIR_NAMES = {"female", "females", "жіночі", "жіночий", "женские", "женский"}
 
 
