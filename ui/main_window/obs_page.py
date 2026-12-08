@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 
-from ui.dialogs import HelpButton, ObsAnimationSettingsDialog, WrappingCheckBox, make_label_selectable
+from ui.dialogs import HelpButton, WrappingCheckBox, make_label_selectable
 
 from ._compat import config, obs_server
 from .styles import make_header_with_help
@@ -523,6 +523,8 @@ class ObsPageMixin:
         QDesktopServices.openUrl(QUrl(f"{url}{sep}preview=1"))
 
     def _open_obs_anim_settings(self, kind: str) -> None:
+        from ui.dialogs import ObsAnimationSettingsDialog
+
         anim_id = str(
             (self.obs_anim_combo.currentData() if kind == "entry" else self.obs_motion_combo.currentData())
             or ("typewriter" if kind == "entry" else "none")

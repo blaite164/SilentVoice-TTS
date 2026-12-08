@@ -14,7 +14,9 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import numpy as np
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 from core.config import ENGINES_DIR
 from core.i18n import tr

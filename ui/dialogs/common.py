@@ -2,19 +2,11 @@
 
 from __future__ import annotations
 
-import copy
-import random
-import shutil
-import socket
 import sys
 import threading
-import time
-import traceback
 import weakref
 import webbrowser
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import quote, unquote, urlsplit
 
 from PySide6.QtCore import (
     QAbstractAnimation,
@@ -26,7 +18,6 @@ from PySide6.QtCore import (
     QRectF,
     QSize,
     Qt,
-    QThread,
     QTimer,
     QUrl,
     QVariantAnimation,
@@ -34,7 +25,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
-    QConicalGradient,
     QCursor,
     QDesktopServices,
     QFont,
@@ -49,82 +39,31 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QAbstractSpinBox,
     QApplication,
     QBoxLayout,
     QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
-    QFormLayout,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLayout,
     QLineEdit,
     QListWidget,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QRadioButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
-    QSpinBox,
-    QStackedWidget,
-    QTabBar,
-    QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from core.ai_corrector import (
-    AI_PROVIDERS,
-    _call_ai_item,
-    fetch_ai_provider_models,
-    get_ai_item_title,
-    get_default_ai_prompt,
-    get_effective_ai_prompt,
-    get_last_ai_edit_result,
-)
-from core.config import BASE_DIR, BUNDLE_DIR, PHRASES_AUDIO_DIR, config
-from core.local_llm import (
-    LLAMA_MODEL_DIR,
-    download_recommended_gguf,
-    download_recommended_lmstudio_model,
-    find_local_gguf_model,
-    get_preferred_gguf_browse_dir,
-    is_lmstudio_installed,
-    list_lmstudio_models,
-    prune_ollama_when_local_model_active,
-    start_llama_cpp_server,
-    start_lmstudio_model,
-)
-from core.i18n import (
-    get_ui_language,
-    list_available_ui_languages,
-    set_ui_language,
-    tr,
-    translate_locale_file,
-    translate_ui_prompt_texts,
-)
-from core.omnivoice_tts import CLONE_GUIDE_SAMPLE_TEXTS
-from core.tts_manager import (
-    FFMPEG_ENGINE_ID,
-    get_clone_demo_samples,
-    get_samples_for_engine,
-    is_ffmpeg_installed,
-    is_network_or_download_error,
-    is_online_tts_error,
-    remove_custom_clone_sample,
-    translate_error_message,
-    tts_manager,
-)
-from core.win_api import KeyboardHookManager
+from core.config import BASE_DIR, BUNDLE_DIR, config
+from core.i18n import tr
 
 def _dlg_ns():
     """Повертає кореневий модуль пакета ui.dialogs для сумісності з mock.patch('ui.dialogs.X')."""

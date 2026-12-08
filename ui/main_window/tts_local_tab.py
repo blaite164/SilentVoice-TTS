@@ -33,8 +33,6 @@ from core.tts_manager import (
 from ui.dialogs import (
     ElidedLabel,
     HelpButton,
-    OmniVoiceSettingsDialog,
-    VoiceSamplesDialog,
 )
 from ui.overlay_window import ReactionInputController
 
@@ -318,19 +316,15 @@ class TtsLocalTabMixin:
             _fit_compact_action_btn(listen_btn)
             if is_clone_gguf:
                 listen_btn.clicked.connect(
-                    lambda checked=False, eid=eng_id, title=str(spec["title"]): VoiceSamplesDialog(
+                    lambda checked=False, eid=eng_id, title=str(spec["title"]): self._open_voice_samples_dialog(
                         eid,
                         title,
-                        self,
-                        on_select_sample=lambda p, e=eid: self._set_clone_ref_file(e, p),
-                        allow_install=tts_manager.is_engine_installed(eid),
-                        selected_sample_path=str(config.get(f"{eid}_ref_path", "") or ""),
-                        on_delete_sample=lambda _p, e=eid: self._on_clone_sample_deleted(e),
-                    ).exec()
+                        clone_picker=True,
+                    )
                 )
             else:
                 listen_btn.clicked.connect(
-                    lambda checked=False, eid=eng_id, title=spec["title"]: VoiceSamplesDialog(eid, title, self).exec()
+                    lambda checked=False, eid=eng_id, title=spec["title"]: self._open_voice_samples_dialog(eid, str(title))
                 )
             top_r.addWidget(listen_btn)
 
@@ -442,7 +436,25 @@ class TtsLocalTabMixin:
             res["settings_btn"] = settings_btn
         return res
 
+    def _open_voice_samples_dialog(self, engine_id: str, title: str, *, clone_picker: bool = False) -> None:
+        from ui.dialogs import VoiceSamplesDialog
+
+        if clone_picker:
+            VoiceSamplesDialog(
+                engine_id,
+                title,
+                self,
+                on_select_sample=lambda p, e=engine_id: self._set_clone_ref_file(e, p),
+                allow_install=tts_manager.is_engine_installed(engine_id),
+                selected_sample_path=str(config.get(f"{engine_id}_ref_path", "") or ""),
+                on_delete_sample=lambda _p, e=engine_id: self._on_clone_sample_deleted(e),
+            ).exec()
+        else:
+            VoiceSamplesDialog(engine_id, title, self).exec()
+
     def _open_omnivoice_settings_dialog(self) -> None:
+        from ui.dialogs import OmniVoiceSettingsDialog
+
         dlg = OmniVoiceSettingsDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._refresh_clone_card_ui("omnivoice")

@@ -36,13 +36,9 @@ from core.tts_manager import (
 )
 
 from ui.dialogs import (
-    AzureSettingsDialog,
     CollapsibleHeaderButton,
     DIALOG_STYLESHEET,
     HelpButton,
-    HotkeyCaptureDialog,
-    VoicePresetEditDialog,
-    WordReplacementsDialog,
     WrappingRowLayout,
     _find_scroll_area_and_content,
     sync_collapsible_parent_layout,
@@ -388,6 +384,8 @@ class TtsSettingsTabMixin:
             self.word_replacements_status_lbl.setText(tr("wr.status.empty", "Заміна слів, ніків та скорочень перед озвученням"))
 
     def _open_azure_settings_dialog(self, item_id: str) -> None:
+        from ui.dialogs import AzureSettingsDialog
+
         dlg = AzureSettingsDialog(item_id, self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._rebuild_online_cards()
@@ -427,6 +425,8 @@ class TtsSettingsTabMixin:
         self.all_prim_settings_btn.setVisible(show)
 
     def _open_word_replacements_dialog(self) -> None:
+        from ui.dialogs import WordReplacementsDialog
+
         dlg = WordReplacementsDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._refresh_word_replacements_badge()
@@ -797,6 +797,8 @@ class TtsSettingsTabMixin:
             return
         cur_hk = str(cur_p.get("hotkey", "") or "")
         pname = str(cur_p.get("name", ""))
+        from ui.dialogs import HotkeyCaptureDialog
+
         dlg = HotkeyCaptureDialog(
             self.keyboard_hook,
             cur_hk,
@@ -821,6 +823,8 @@ class TtsSettingsTabMixin:
         avail_titles = {str(a.get("id", "")): str(a.get("title", "")) for a in avail_engines}
         eng = str(cur_p.get("engine", "") or "")
         eng_title = avail_titles.get(eng) or str((ENGINE_SPECS.get(eng) or {}).get("title") or eng)
+
+        from ui.dialogs import VoicePresetEditDialog
 
         dlg = VoicePresetEditDialog(
             cur_p,

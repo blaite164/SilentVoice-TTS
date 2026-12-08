@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping
@@ -137,6 +136,8 @@ def build_export(source: Mapping[str, Any], categories: Iterable[str], include_a
 
 
 def write_export_file(path: str | Path, payload: Mapping[str, Any]) -> None:
+    import zipfile
+
     file_path = Path(path)
     temp_path = file_path.with_suffix(file_path.suffix + ".tmp")
     try:
@@ -173,6 +174,8 @@ def write_export_file(path: str | Path, payload: Mapping[str, Any]) -> None:
 
 
 def read_import_file(path: str | Path) -> Dict[str, Any]:
+    import zipfile
+
     file_path = Path(path)
     try:
         file_size = file_path.stat().st_size

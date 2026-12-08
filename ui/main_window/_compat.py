@@ -32,13 +32,17 @@ from core.win_api import (
     has_hardware_gpu as _real_has_hardware_gpu,
 )
 from ui.dialogs import (
-    FFmpegInstallDialog as _real_FFmpegInstallDialog,
     LocalModelDownloadNoticeDialog as _real_LocalModelDownloadNoticeDialog,
-    LocalModelsDialog as _real_LocalModelsDialog,
-    QuickPhraseDialog as _real_QuickPhraseDialog,
     Qwen3QuantChoiceDialog as _real_Qwen3QuantChoiceDialog,
     run_in_background as _real_run_in_background,
 )
+
+
+def _load_dialog_attr(attr_name: str) -> Any:
+    import importlib
+
+    _dialogs_mod = importlib.import_module("ui.dialogs")
+    return getattr(_dialogs_mod, attr_name)
 
 
 def mw_ns() -> Any:
@@ -57,18 +61,26 @@ def mw_attr(name: str, default: Any) -> Any:
 class _ModuleAttrProxy:
     """Прозоро делегує звернення, виклики та запис атрибутів до поточного символу в ui.main_window."""
 
-    def __init__(self, name: str, fallback: Any) -> None:
+    def __init__(self, name: str, fallback: Any, loader: Any = None) -> None:
         object.__setattr__(self, "_name", name)
         object.__setattr__(self, "_fallback", fallback)
+        object.__setattr__(self, "_loader", loader)
 
     def _resolve(self) -> Any:
         name = object.__getattribute__(self, "_name")
-        fallback = object.__getattribute__(self, "_fallback")
         ns = mw_ns()
-        if ns is not None and hasattr(ns, name):
-            val = getattr(ns, name)
-            if val is not self:
-                return val
+        if ns is not None:
+            ns_dict = getattr(ns, "__dict__", {})
+            if name in ns_dict:
+                val = ns_dict[name]
+                if val is not self:
+                    return val
+        fallback = object.__getattribute__(self, "_fallback")
+        if fallback is None:
+            loader = object.__getattribute__(self, "_loader")
+            if loader is not None:
+                fallback = loader()
+                object.__setattr__(self, "_fallback", fallback)
         return fallback
 
     def __getattr__(self, item: str) -> Any:
@@ -97,14 +109,26 @@ obs_server: Any = _ModuleAttrProxy("obs_server", _real_obs_server)
 requests: Any = _ModuleAttrProxy("requests", _real_requests)
 subprocess: Any = _ModuleAttrProxy("subprocess", _real_subprocess)
 QMenu: Any = _ModuleAttrProxy("QMenu", _real_QMenu)
-QuickPhraseDialog: Any = _ModuleAttrProxy("QuickPhraseDialog", _real_QuickPhraseDialog)
+QuickPhraseDialog: Any = _ModuleAttrProxy(
+    "QuickPhraseDialog",
+    None,
+    lambda: _load_dialog_attr("QuickPhraseDialog"),
+)
 LocalModelDownloadNoticeDialog: Any = _ModuleAttrProxy("LocalModelDownloadNoticeDialog", _real_LocalModelDownloadNoticeDialog)
-LocalModelsDialog: Any = _ModuleAttrProxy("LocalModelsDialog", _real_LocalModelsDialog)
+LocalModelsDialog: Any = _ModuleAttrProxy(
+    "LocalModelsDialog",
+    None,
+    lambda: _load_dialog_attr("LocalModelsDialog"),
+)
 Qwen3QuantChoiceDialog: Any = _ModuleAttrProxy("Qwen3QuantChoiceDialog", _real_Qwen3QuantChoiceDialog)
 has_hardware_gpu: Any = _ModuleAttrProxy("has_hardware_gpu", _real_has_hardware_gpu)
 get_discrete_gpu_vram_gb: Any = _ModuleAttrProxy("get_discrete_gpu_vram_gb", _real_get_discrete_gpu_vram_gb)
 is_ffmpeg_installed: Any = _ModuleAttrProxy("is_ffmpeg_installed", _real_is_ffmpeg_installed)
-FFmpegInstallDialog: Any = _ModuleAttrProxy("FFmpegInstallDialog", _real_FFmpegInstallDialog)
+FFmpegInstallDialog: Any = _ModuleAttrProxy(
+    "FFmpegInstallDialog",
+    None,
+    lambda: _load_dialog_attr("FFmpegInstallDialog"),
+)
 get_core_audio_active_all_device_names: Any = _ModuleAttrProxy(
     "get_core_audio_active_all_device_names",
     _real_get_core_audio_active_all_device_names,

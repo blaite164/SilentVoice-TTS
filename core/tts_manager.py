@@ -7,7 +7,6 @@ core/tts_manager.py — Асинхронний менеджер синтезу �
 
 from __future__ import annotations
 
-import asyncio
 import base64
 from collections import deque
 import concurrent.futures
@@ -23,7 +22,6 @@ import random
 import re
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -31,8 +29,6 @@ import time
 import traceback
 import types
 import urllib.parse
-import urllib.request
-import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -226,6 +222,9 @@ class TTSEngineManager(
         self._download_lock = threading.RLock()
         self._downloading_engines: set[str] = set()
         self._download_progress_state: Dict[str, Tuple[int, str]] = {}
+        self._install_status_batch_lock = threading.Lock()
+        self._install_status_batch_depth: int = 0
+        self._install_status_batch_cache: Optional[Dict[Tuple[str, str], bool]] = None
 
         # Постійна HTTP/TLS-сесія (Keep-Alive) створюється ліниво при першому зверненні
         self._http_session_obj: Any = None
@@ -2998,12 +2997,36 @@ class TTSEngineManager(
 
 
 
+    def begin_install_status_cache(self) -> None:
+        """Тимчасово кешує `is_engine_installed` у межах одного проходу побудови UI."""
+        with self._install_status_batch_lock:
+            self._install_status_batch_depth += 1
+            if self._install_status_batch_cache is None:
+                self._install_status_batch_cache = {}
+
+    def end_install_status_cache(self) -> None:
+        """Завершує та очищає пакетний кеш `is_engine_installed`."""
+        with self._install_status_batch_lock:
+            if self._install_status_batch_depth > 0:
+                self._install_status_batch_depth -= 1
+            if self._install_status_batch_depth == 0:
+                self._install_status_batch_cache = None
+
     def is_engine_installed(self, engine_id: str) -> bool:
         """Перевіряє, чи встановлений локальний движок для поточної обраної мови."""
+        cur_lang = self._current_lang() if engine_id == "qwen3_tts" else ""
+        cache_key = (engine_id, cur_lang)
+        with self._install_status_batch_lock:
+            cache = self._install_status_batch_cache
+            if cache is not None and cache_key in cache:
+                return cache[cache_key]
         eng = self._engines.get(engine_id)
-        if eng is not None:
-            return eng.is_installed()
-        return False
+        res = eng.is_installed() if eng is not None else False
+        with self._install_status_batch_lock:
+            cache = self._install_status_batch_cache
+            if cache is not None:
+                cache[cache_key] = bool(res)
+        return res
 
     def unload_idle_engines(self, max_idle_sec: Optional[float] = None) -> int:
         """Вивантажує неактивні in-process моделі, які більше не вибрані в конфігу та простоюють."""

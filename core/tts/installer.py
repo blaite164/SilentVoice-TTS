@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 from collections import deque
 import concurrent.futures
@@ -17,7 +16,6 @@ import random
 import re
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -25,8 +23,6 @@ import time
 import traceback
 import types
 import urllib.parse
-import urllib.request
-import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -267,6 +263,8 @@ class ModelInstallerMixin:
             _emit_progress(90, tr("tts.dl.ffmpeg_extracting", "Розпакування ffmpeg.exe..."))
             tmp_exe = (tm_ns() or sys.modules[__name__]).FFMPEG_DIR / "ffmpeg.exe.tmp"
             extracted = False
+            import zipfile
+
             with zipfile.ZipFile(zip_path, "r") as zf:
                 for member in zf.infolist():
                     if member.is_dir():

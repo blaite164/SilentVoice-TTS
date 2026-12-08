@@ -122,7 +122,11 @@ class PhrasesPageMixin:
         # Згортуваний блок звукових команд та реакцій (/ \ |) у стилі блоку VBAN
         from ui.reaction_commands import ReactionCommandsCard
 
-        self.reaction_commands_card = ReactionCommandsCard(keyboard_hook=self.keyboard_hook, combo_cls=VoiceComboBox)
+        self.reaction_commands_card = ReactionCommandsCard(
+            keyboard_hook=self.keyboard_hook,
+            combo_cls=VoiceComboBox,
+            defer_list=(QApplication.platformName() != "offscreen"),
+        )
         self.reaction_commands_card.commands_changed.connect(self._on_reaction_commands_changed)
         self.reaction_commands_card.style_changed_preview.connect(self._on_reaction_style_preview)
         lay.addWidget(self.reaction_commands_card)

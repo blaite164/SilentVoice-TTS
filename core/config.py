@@ -418,6 +418,18 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 }
 
 
+def _fast_config_copy(val: Any) -> Any:
+    """Швидке незалежне копіювання JSON-сумісних словників і списків без витрат copy.deepcopy."""
+    val_type = type(val)
+    if val_type is dict:
+        return {k: _fast_config_copy(v) for k, v in val.items()}
+    if val_type is list:
+        return [_fast_config_copy(x) for x in val]
+    if val_type in (str, int, float, bool) or val is None:
+        return val
+    return copy.deepcopy(val)
+
+
 class ConfigManager:
     """Потокобезпечний менеджер конфігурації з автозбереженням у JSON."""
 
@@ -470,7 +482,7 @@ class ConfigManager:
     @staticmethod
     def _merge_loaded_dict(raw: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
         raw_plain, needs_dpapi_migration = unprotect_config_dict(raw)
-        merged = copy.deepcopy(DEFAULT_CONFIG)
+        merged = _fast_config_copy(DEFAULT_CONFIG)
         for k, v in raw_plain.items():
             merged[k] = v
         if "first_run_lang_checked" not in raw_plain and (
@@ -620,10 +632,19 @@ class ConfigManager:
             self.save()
             return recents
 
+    def get_subset(self, *keys: str) -> Dict[str, Any]:
+        """Повертає швидкий ізольований зріз лише наявних у конфігурації ключів."""
+        with self._lock:
+            out: Dict[str, Any] = {}
+            for key in keys:
+                if key in self._data:
+                    out[key] = _fast_config_copy(self._data[key])
+            return out
+
     @property
     def data(self) -> Dict[str, Any]:
         with self._lock:
-            return copy.deepcopy(self._data)
+            return _fast_config_copy(self._data)
 
 
 def sync_default_quick_phrases_for_lang(lang: str) -> bool:

@@ -55,9 +55,6 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from PySide6.QtCore import QEvent, QMessageLogContext, QObject, QTimer, QtMsgType, Signal, qInstallMessageHandler
-from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QComboBox, QLineEdit
-
 from core.app_logger import (
     MAX_LOG_FILES,
     UIWatchdog,
@@ -78,9 +75,38 @@ from core.i18n import (
     set_ui_language,
     tr,
 )
-from core.updater import APP_VERSION, DEFAULT_GITHUB_REPO
-from core.win_api import is_running_as_admin, restart_as_admin
-from ui.main_window import MainWindow, create_app_icon
+
+
+def _fast_is_running_as_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _fast_restart_as_admin() -> bool:
+    try:
+        from ctypes import wintypes
+
+        shell32 = ctypes.windll.shell32
+        shell32.ShellExecuteW.argtypes = [
+            wintypes.HWND,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            ctypes.c_int,
+        ]
+        shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+        if getattr(sys, "frozen", False):
+            exe = sys.executable
+            params = " ".join(f'"{a}"' for a in sys.argv[1:])
+        else:
+            exe = sys.executable
+            params = f'"{os.path.abspath(__file__)}" ' + " ".join(f'"{a}"' for a in sys.argv[1:])
+        return int(shell32.ShellExecuteW(None, "runas", exe, params, None, 1)) > 32
+    except Exception:
+        return False
 
 CRASH_LOG_PATH = DATA_DIR / "crash.log"
 LOGS_DIR = DATA_DIR / "logs"
@@ -220,29 +246,6 @@ def _unraisable_excepthook(unraisable) -> None:
         print(f"{header} {unraisable.exc_value}", file=sys.stderr, flush=True)
 
 
-def _qt_message_handler(mode: QtMsgType, context: QMessageLogContext, message: str) -> None:
-    """Перенаправляє попередження та помилки Qt у лог, а критичні/фатальні — також у crash.log."""
-    if "QFont::setPointSize: Point size <= 0" in message:
-        return
-    if mode in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
-        level = "FATAL" if mode == QtMsgType.QtFatalMsg else "CRITICAL"
-        _write_crash_log(f"[Qt {level}] {message}")
-        if mode == QtMsgType.QtFatalMsg:
-            record_pending_crash(
-                DATA_DIR,
-                kind="crash",
-                summary=f"QtFatal: {message}",
-                session_log_name=APP_LOG_PATH.name,
-            )
-    if mode in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
-        print(f"[Qt] {message}", file=sys.stderr, flush=True)
-
-
-class _IpcShowBridge(QObject):
-    show_requested = Signal()
-    quit_requested = Signal()
-
-
 def _activate_existing_instance() -> bool:
     """Надсилає запущеному екземпляру SilentVoice сигнал показати/активувати вікно."""
     try:
@@ -305,7 +308,6 @@ def main() -> int:
     sys.excepthook = _console_excepthook
     threading.excepthook = _thread_excepthook
     sys.unraisablehook = _unraisable_excepthook
-    qInstallMessageHandler(_qt_message_handler)
 
     if "--verify-imports" in sys.argv:
         ok = True
@@ -401,10 +403,10 @@ def main() -> int:
     # ("run_as_admin": false) або запустити з аргументом `--no-admin-relaunch`.
     if (
         bool(config.get("run_as_admin", True))
-        and not is_running_as_admin()
+        and not _fast_is_running_as_admin()
         and "--no-admin-relaunch" not in sys.argv
     ):
-        if restart_as_admin():
+        if _fast_restart_as_admin():
             return 0
 
     # Захист від повторного запуску (Single-Instance Mutex + IPC для активації вже відкритого вікна)
@@ -415,11 +417,42 @@ def main() -> int:
     except Exception:
         _mutex_already_exists = False
 
+    if _mutex_already_exists:
+        print("[SilentVoice] Програма вже запущена — активуємо існуюче вікно.", flush=True)
+        _activate_existing_instance()
+        return 0
+
     # Встановлюємо AppUserModelID для коректної іконки на панелі завдань Windows
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SilentVoice.TTS.DesktopApp.1")
     except Exception:
         pass
+
+    from PySide6.QtCore import QEvent, QMessageLogContext, QObject, QTimer, QtMsgType, Signal, qInstallMessageHandler
+    from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QComboBox, QLineEdit
+
+    def _qt_message_handler(mode: QtMsgType, context: QMessageLogContext, message: str) -> None:
+        """Перенаправляє попередження та помилки Qt у лог, а критичні/фатальні — також у crash.log."""
+        if "QFont::setPointSize: Point size <= 0" in message:
+            return
+        if mode in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+            level = "FATAL" if mode == QtMsgType.QtFatalMsg else "CRITICAL"
+            _write_crash_log(f"[Qt {level}] {message}")
+            if mode == QtMsgType.QtFatalMsg:
+                record_pending_crash(
+                    DATA_DIR,
+                    kind="crash",
+                    summary=f"QtFatal: {message}",
+                    session_log_name=APP_LOG_PATH.name,
+                )
+        if mode in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+            print(f"[Qt] {message}", file=sys.stderr, flush=True)
+
+    qInstallMessageHandler(_qt_message_handler)
+
+    class _IpcShowBridge(QObject):
+        show_requested = Signal()
+        quit_requested = Signal()
 
     app = QApplication(sys.argv)
 
@@ -449,11 +482,6 @@ def main() -> int:
         install_global_dialog_centering(app)
     except Exception:
         pass
-
-    if _mutex_already_exists:
-        print("[SilentVoice] Програма вже запущена — активуємо існуюче вікно.", flush=True)
-        _activate_existing_instance()
-        return 0
 
     pending_crash_report = consume_pending_crash_report(DATA_DIR, CRASH_LOG_PATH, LOGS_DIR)
     if str(config.get("pending_update_target_version", "") or "").strip():
@@ -492,6 +520,8 @@ def main() -> int:
             pass
 
     app.setProperty("_release_instance_lock", _release_instance_lock)
+
+    from ui.main_window import MainWindow, create_app_icon
 
     app.setApplicationName("SilentVoice TTS")
     app.setOrganizationName("SilentVoice")
@@ -648,6 +678,7 @@ def main() -> int:
     if pending_crash_report is not None:
         def _show_pending_crash_dialog() -> None:
             try:
+                from core.updater import APP_VERSION, DEFAULT_GITHUB_REPO
                 from ui.dialogs import CrashReportDialog
 
                 dlg = CrashReportDialog(

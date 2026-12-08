@@ -36,11 +36,7 @@ from core.tts_manager import (
 )
 
 from ui.dialogs import (
-    AddSileroVoiceDialog,
-    ApiGuideDialog,
     HelpButton,
-    OnlineVoiceSamplesDialog,
-    TelegramAuthDialog,
     make_label_selectable,
     open_non_modal_dialog,
 )
@@ -233,7 +229,7 @@ class TtsOnlineTabMixin:
                     lambda checked=False, p=prov_key: open_non_modal_dialog(
                         self,
                         ("api_guide", p),
-                        lambda prov=p: ApiGuideDialog(prov, self),
+                        lambda prov=p: self._create_api_guide_dialog(prov),
                     )
                 )
                 top_r.addWidget(guide_btn)
@@ -445,7 +441,7 @@ class TtsOnlineTabMixin:
                 lambda checked=False, p=prov_key: open_non_modal_dialog(
                     self,
                     ("api_guide", p),
-                    lambda prov=p: ApiGuideDialog(prov, self),
+                    lambda prov=p: self._create_api_guide_dialog(prov),
                 )
             )
             top_r.addWidget(guide_btn)
@@ -866,7 +862,7 @@ class TtsOnlineTabMixin:
             lambda checked=False: open_non_modal_dialog(
                 self,
                 ("api_guide", "silero_bot"),
-                lambda: ApiGuideDialog("silero_bot", self),
+                lambda: self._create_api_guide_dialog("silero_bot"),
             )
         )
         top_r.addWidget(guide_btn)
@@ -1219,6 +1215,8 @@ class TtsOnlineTabMixin:
             config.set("online_items", items)
 
     def _on_silero_connect_dialog(self, item_id: str) -> None:
+        from ui.dialogs import TelegramAuthDialog
+
         dlg = TelegramAuthDialog(item_id, self)
         if dlg.exec() == TelegramAuthDialog.DialogCode.Accepted:
             self._silero_error = ""
@@ -1329,6 +1327,8 @@ class TtsOnlineTabMixin:
         QTimer.singleShot(0, self._refresh_silero_ui_deferred)
 
     def _on_silero_add_voice(self, item_id: str) -> None:
+        from ui.dialogs import AddSileroVoiceDialog
+
         if not QDesktopServices.openUrl(QUrl("tg://resolve?domain=silero_voice_bot&startapp")):
             QDesktopServices.openUrl(QUrl("https://t.me/silero_voice_bot?startapp"))
         item = next((x for x in config.get("online_items", []) if str(x.get("id")) == item_id), {})
@@ -1388,6 +1388,8 @@ class TtsOnlineTabMixin:
         QTimer.singleShot(0, self._refresh_silero_ui_deferred)
 
     def _open_online_voice_samples_dialog(self) -> None:
+        from ui.dialogs import OnlineVoiceSamplesDialog
+
         initial_prov = str(self.online_add_combo.currentData() or "").strip() if hasattr(self, "online_add_combo") else ""
         OnlineVoiceSamplesDialog(self, initial_provider=initial_prov).exec()
 

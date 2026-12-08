@@ -7,7 +7,6 @@ core/telegram_silero.py — Клієнт Telegram (Telethon MTProto) для вз
 
 from __future__ import annotations
 
-import asyncio
 import datetime
 import importlib.util
 import io
@@ -24,8 +23,11 @@ from urllib.parse import unquote, urlparse
 
 from core.config import DATA_DIR, config
 from core.i18n import tr
+from core.lazy_import import lazy_module
 from core.proxy_helper import format_socks5_url, get_active_socks5_url
 from core.secret_store import DPAPI_PREFIX, is_dpapi_available, protect_secret, unprotect_secret
+
+asyncio = lazy_module("asyncio")
 
 BOT_USERNAME = "silero_voice_bot"
 SESSION_PATH_BASE = DATA_DIR / "telegram_silero"

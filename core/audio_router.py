@@ -15,8 +15,6 @@ import queue
 import sys
 import threading
 import time
-import urllib.request
-import zipfile
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
@@ -975,6 +973,9 @@ def download_and_install_vbcable(progress_cb: Optional[Callable[[int, str], None
     url = "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip"
 
     try:
+        import urllib.request
+        import zipfile
+
         if progress_cb:
             progress_cb(10, tr("vbcable.downloading", "Завантаження офіційного драйвера VB-Cable..."))
 

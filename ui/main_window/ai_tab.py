@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox as QtComboBox,
     QDialog,
@@ -48,7 +49,7 @@ from core.local_llm import (
     start_lmstudio_model,
 )
 
-from ui.dialogs import AICorrectorTestDialog, AISettingsDialog, ApiGuideDialog, HelpButton, make_label_selectable, open_non_modal_dialog
+from ui.dialogs import HelpButton, make_label_selectable, open_non_modal_dialog
 
 from ._compat import (
     LocalModelsDialog,
@@ -305,6 +306,8 @@ class AiTabMixin:
                     status.setText(tr("ui_ollama_start_failed", "⚠️ Не вдалося запустити Ollama. Перевірте встановлення."))
 
     def _open_ai_settings_dialog(self) -> None:
+        from ui.dialogs import AISettingsDialog
+
         dlg = AISettingsDialog(self)
         if dlg.exec():
             remaining_ids = {
@@ -380,7 +383,7 @@ class AiTabMixin:
                 lambda checked=False, p=prov_key: open_non_modal_dialog(
                     self,
                     ("api_guide", p),
-                    lambda prov=p: ApiGuideDialog(prov, self),
+                    lambda prov=p: self._create_api_guide_dialog(prov),
                 )
             )
             top_r.addWidget(guide_btn)
@@ -700,7 +703,14 @@ class AiTabMixin:
             ready = has_model and (not spec.get("needs_key", True) or bool(str(item.get("api_key", "")).strip()))
         btn.setVisible(ready)
 
+    def _create_api_guide_dialog(self, provider_key: str):
+        from ui.dialogs import ApiGuideDialog
+
+        return ApiGuideDialog(provider_key, self)
+
     def _open_ai_test_dialog(self, item_id: str) -> None:
+        from ui.dialogs import AICorrectorTestDialog
+
         item = next((dict(x) for x in config.get("ai_items", []) if str(x.get("id", "")) == item_id), None)
         if item:
             AICorrectorTestDialog(item, self).exec()
@@ -713,15 +723,11 @@ class AiTabMixin:
         cls._ollama_exe_cache = None
 
     @classmethod
-    def _ollama_executable(cls) -> Optional[str]:
+    def _ollama_executable(cls, *, allow_path_scan: bool = True) -> Optional[str]:
         now = time.monotonic()
         cached = cls._ollama_exe_cache
         if cached is not None and (now - cached[0]) < cls._OLLAMA_EXE_CACHE_TTL_SEC:
             return cached[1]
-        executable = shutil.which("ollama")
-        if executable:
-            cls._ollama_exe_cache = (now, executable)
-            return executable
         for candidate in (
             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe"),
             os.path.join(os.environ.get("ProgramFiles", "C:\\Program Files"), "Ollama", "ollama.exe"),
@@ -729,6 +735,12 @@ class AiTabMixin:
             if candidate and os.path.isfile(candidate):
                 cls._ollama_exe_cache = (now, candidate)
                 return candidate
+        if not allow_path_scan:
+            return None
+        executable = shutil.which("ollama")
+        if executable:
+            cls._ollama_exe_cache = (now, executable)
+            return executable
         cls._ollama_exe_cache = (now, None)
         return None
 
@@ -737,7 +749,11 @@ class AiTabMixin:
         if not buttons:
             return
         install_btn, remove_btn = buttons
-        installed = self._ollama_executable() is not None
+        defer_path_scan = bool(getattr(self, "_building_initial_ui", False)) and QApplication.platformName() != "offscreen"
+        installed = self._ollama_executable(allow_path_scan=not defer_path_scan) is not None
+        if defer_path_scan and not installed and not getattr(self, "_ollama_bg_probe_scheduled", False):
+            self._ollama_bg_probe_scheduled = True
+            QTimer.singleShot(550, lambda: threading.Thread(target=self._ollama_executable, daemon=True, name="OllamaExeProbe").start())
         install_btn.setVisible(not installed)
         remove_btn.setVisible(installed)
 

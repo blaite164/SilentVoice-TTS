@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 from collections import deque
 import concurrent.futures
@@ -19,7 +18,6 @@ import random
 import re
 import shutil
 import socket
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -27,14 +25,12 @@ import time
 import traceback
 import types
 import urllib.parse
-import urllib.request
-from xml.sax.saxutils import escape as _xml_escape
-import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from core.lazy_import import lazy_module
 
+asyncio = lazy_module("asyncio")
 np = lazy_module("numpy")
 requests = lazy_module("requests")
 sf = lazy_module("soundfile")
@@ -546,6 +542,8 @@ class OnlineTTSEnginesMixin:
         pitch_pct: int = 0,
     ) -> str:
         """Формує SSML-документ для Azure Cognitive Services TTS з підтримкою стилів, інтенсивності та ролей."""
+        from xml.sax.saxutils import escape as _xml_escape
+
         v_clean = str(voice_name or "en-US-JennyNeural").strip()
         parts = v_clean.split("-")
         locale = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 else "en-US"

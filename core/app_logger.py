@@ -17,7 +17,6 @@ import sys
 import threading
 import time
 import traceback
-import zipfile
 from pathlib import Path
 from typing import Any, Callable, TextIO
 from urllib.parse import urlencode
@@ -668,6 +667,8 @@ def build_crash_report_zip(
         if candidate.is_file():
             session_log_path = candidate
 
+    import zipfile
+
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("system_info.txt", "\n".join(sys_lines) + "\n")
         if crash_log_path.is_file() and crash_log_path.stat().st_size > 0:
@@ -714,6 +715,8 @@ def build_diagnostics_zip(
         ]
         candidates.sort(key=lambda p: (p.stat().st_mtime if p.exists() else 0.0, p.name), reverse=True)
         log_files = candidates[: max(1, int(max_logs))]
+
+    import zipfile
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("system_info.txt", "\n".join(sys_lines) + "\n")

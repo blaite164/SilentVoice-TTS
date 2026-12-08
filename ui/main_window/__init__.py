@@ -22,10 +22,7 @@ from core.obs_server import obs_server
 from core.tts_manager import is_ffmpeg_installed, tts_manager
 from core.win_api import get_discrete_gpu_vram_gb, has_hardware_gpu
 from ui.dialogs import (
-    FFmpegInstallDialog,
     LocalModelDownloadNoticeDialog,
-    LocalModelsDialog,
-    QuickPhraseDialog,
     Qwen3QuantChoiceDialog,
     run_in_background,
 )
@@ -119,3 +116,27 @@ __all__ = [
     "get_input_devices",
     "run_in_background",
 ]
+
+
+_LAZY_DIALOG_ATTRS = frozenset({
+    "FFmpegInstallDialog",
+    "LocalModelsDialog",
+    "QuickPhraseDialog",
+})
+
+
+def __getattr__(name: str):
+    if name in _LAZY_DIALOG_ATTRS:
+        import importlib
+
+        _dialogs_mod = importlib.import_module("ui.dialogs")
+        val = getattr(_dialogs_mod, name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+if False:  # pragma: no cover — статична видимість відкладених експортів
+    FFmpegInstallDialog: Any
+    LocalModelsDialog: Any
+    QuickPhraseDialog: Any

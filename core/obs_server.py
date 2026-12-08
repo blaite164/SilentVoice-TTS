@@ -6,7 +6,6 @@ core/obs_server.py — Вбудований локальний HTTP + WebSocket 
 
 from __future__ import annotations
 
-import asyncio
 import copy
 import json
 import socket
@@ -18,6 +17,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from core.lazy_import import lazy_module
 from PySide6.QtCore import QObject, Signal
 
+asyncio = lazy_module("asyncio")
 web = lazy_module("aiohttp.web")
 
 from core.config import OBS_TEMPLATES_DIR, config

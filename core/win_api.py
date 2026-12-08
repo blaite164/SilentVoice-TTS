@@ -24,7 +24,6 @@ import winreg
 from typing import Deque, Dict, FrozenSet, List, Optional, Set, Tuple
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QGuiApplication
 
 from core.omnivoice_tags import (
     OmniVoiceTagSpec,
@@ -2074,6 +2073,8 @@ class KeyboardHookManager(QObject):
                         # Ctrl+V — вставка з буфера обміну
                         if vk == ord("V") and "ctrl" in mods and not ("alt" in mods):
                             try:
+                                from PySide6.QtGui import QGuiApplication
+
                                 cb = QGuiApplication.clipboard()
                                 if cb and cb.text():
                                     clean_paste = cb.text().replace("\r", " ").replace("\n", " ")

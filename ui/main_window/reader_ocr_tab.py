@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 
-from ui.dialogs import ErrorPopupDialog, HelpButton, make_label_selectable
+from ui.dialogs import HelpButton, make_label_selectable
 
 from ._compat import config, tts_manager
 from .styles import _fit_compact_action_btn
@@ -645,6 +645,8 @@ class ReaderOcrTabMixin:
             self.ocr_enable_chk.setChecked(True)
         self._refresh_ocr_ui_state()
         if not ok and err_msg:
+            from ui.dialogs import ErrorPopupDialog
+
             ErrorPopupDialog(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"), self).show()
 
     def _ensure_ocr_coordinator(self):

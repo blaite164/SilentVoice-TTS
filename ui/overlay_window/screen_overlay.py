@@ -162,9 +162,23 @@ class ScreenOverlayWindow(QWidget):
         if style is not None:
             self.set_tag_hint_style(style)
         ui_lang = str(config.get("app_language") or config.get("ui_language") or "uk")
-        specs = build_active_reaction_specs(config.data, ui_lang=ui_lang)
+        cfg_snap = (
+            config.get_subset(
+                "reaction_commands",
+                "active_engine",
+                "fallback_engine",
+                "twitch_chat_tts_engine",
+                "selection_reader_tts_engine",
+                "reaction_omnivoice_enabled",
+                "app_language",
+                "ui_language",
+            )
+            if callable(getattr(config, "get_subset", None))
+            else config.data
+        )
+        specs = build_active_reaction_specs(cfg_snap, ui_lang=ui_lang)
         if not specs:
-            specs = build_all_configured_reaction_specs(config.data, ui_lang=ui_lang)
+            specs = build_all_configured_reaction_specs(cfg_snap, ui_lang=ui_lang)
         if not specs:
             specs = list(OMNIVOICE_REACTION_TAGS)
 
@@ -226,7 +240,21 @@ class ScreenOverlayWindow(QWidget):
             self._tag_picker.hide_picker()
             return
         ui_lang = str(config.get("app_language") or config.get("ui_language") or "uk")
-        active_specs = build_active_reaction_specs(config.data, ui_lang=ui_lang)
+        cfg_snap = (
+            config.get_subset(
+                "reaction_commands",
+                "active_engine",
+                "fallback_engine",
+                "twitch_chat_tts_engine",
+                "selection_reader_tts_engine",
+                "reaction_omnivoice_enabled",
+                "app_language",
+                "ui_language",
+            )
+            if callable(getattr(config, "get_subset", None))
+            else config.data
+        )
+        active_specs = build_active_reaction_specs(cfg_snap, ui_lang=ui_lang)
         if not active_specs:
             self._tag_picker.hide_picker()
             return
@@ -637,10 +665,15 @@ class ScreenOverlayWindow(QWidget):
             display_text = "… " + tail
         if self._mode in ("typing", "speaking") and display_text and "[" in display_text:
             ui_lang_cur = str(config.get("app_language") or config.get("ui_language") or "uk")
-            rc_raw = config.data.get("reaction_commands")
+            rc_raw = config.get("reaction_commands")
             rc_key = (id(rc_raw), len(rc_raw) if isinstance(rc_raw, list) else -1, ui_lang_cur)
             if self._cached_rc_specs_key != rc_key or self._cached_rc_specs is None:
-                self._cached_rc_specs = build_all_configured_reaction_specs(config.data, ui_lang=ui_lang_cur)
+                cfg_snap = (
+                    config.get_subset("reaction_commands", "app_language", "ui_language")
+                    if callable(getattr(config, "get_subset", None))
+                    else config.data
+                )
+                self._cached_rc_specs = build_all_configured_reaction_specs(cfg_snap, ui_lang=ui_lang_cur)
                 self._cached_rc_specs_key = rc_key
             display_text = format_tags_for_display(display_text, specs=self._cached_rc_specs, ui_lang=ui_lang_cur)
 

@@ -9,7 +9,6 @@ import gzip
 import json
 import os
 import re
-import sqlite3
 import sys
 import threading
 import types
@@ -19,6 +18,7 @@ from typing import Any, Dict, Optional, Tuple
 from core.lazy_import import lazy_module
 
 np = lazy_module("numpy")
+sqlite3 = lazy_module("sqlite3")
 
 from core.i18n import tr
 from core.text_normalizer import adapt_text_for_local_tts, format_stress_marks

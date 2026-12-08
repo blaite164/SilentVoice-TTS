@@ -35,7 +35,6 @@ from core.win_api import set_window_capture_excluded
 from ui.dialogs import (
     CollapsibleHeaderButton,
     HelpButton,
-    HotkeyCaptureDialog,
     WrappingCheckBox,
     confirm_and_open_external_url,
     make_label_selectable,
@@ -459,6 +458,8 @@ class HotkeysOverlayPageMixin:
         from_ocr_tab: bool = False,
     ) -> None:
         cur = str(config.get(cfg_key, ""))
+        from ui.dialogs import HotkeyCaptureDialog
+
         dlg = HotkeyCaptureDialog(self.keyboard_hook, cur, label_text, self)
         if dlg.exec() == HotkeyCaptureDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             config.set(cfg_key, dlg.recorded_hotkey)

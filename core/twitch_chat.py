@@ -11,8 +11,6 @@ import socket
 import ssl
 import threading
 import time
-import urllib.error
-import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 TWITCH_IRC_HOST = "irc.chat.twitch.tv"
@@ -358,6 +356,9 @@ def format_and_filter_chat_message(
 
 def resolve_token_login(raw_token: str, timeout: float = 6.0) -> str:
     """Resolve the Twitch account username from an OAuth token via id.twitch.tv/oauth2/validate."""
+    import urllib.error
+    import urllib.request
+
     oauth = normalize_twitch_token(raw_token)
     secret = oauth[6:]
     req = urllib.request.Request(

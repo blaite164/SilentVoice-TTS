@@ -50,7 +50,6 @@ from core.tts_manager import tts_manager
 from ui.dialogs import (
     CollapsibleHeaderButton,
     DIALOG_STYLESHEET,
-    HotkeyCaptureDialog,
     SmoothDragReorderListWidget,
     WrappingCheckBox,
     WrappingRowLayout,
@@ -71,6 +70,24 @@ _STYLE_LABEL_KEYS: Dict[str, tuple[str, str]] = {
 }
 
 _QUICK_EMOJIS: tuple[str, ...] = ("😂", "😮‍💨", "😮", "😯", "😲", "🤔", "👍", "😤", "🔥", "💀", "🎉", "🎵")
+
+
+def _rc_cfg_snapshot() -> Dict[str, Any]:
+    """Повертає легкий зріз конфігурації лише з ключами звукових команд і рушіїв."""
+    get_subset = getattr(config, "get_subset", None)
+    if callable(get_subset):
+        return get_subset(
+            "reaction_commands",
+            "reaction_whisper_seeded",
+            "active_engine",
+            "fallback_engine",
+            "twitch_chat_tts_engine",
+            "selection_reader_tts_engine",
+            "reaction_omnivoice_enabled",
+            "app_language",
+            "ui_language",
+        )
+    return config.data
 
 
 def _copy_audio_to_reaction_dir(src_path: Path) -> str:
@@ -453,6 +470,8 @@ class ReactionCommandDialog(QDialog):
     def _on_record_hotkey(self) -> None:
         if self._hook is None:
             return
+        from ui.dialogs import HotkeyCaptureDialog
+
         dlg = HotkeyCaptureDialog(
             self._hook,
             self.hk_edit.text(),
@@ -515,10 +534,12 @@ class ReactionCommandsCard(QFrame):
         keyboard_hook: Any = None,
         *,
         combo_cls: Any = QComboBox,
+        defer_list: bool = False,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self._hook = keyboard_hook
+        self._list_deferred = False
         self.setProperty("class", "card")
 
         root = QVBoxLayout(self)
@@ -633,9 +654,37 @@ class ReactionCommandsCard(QFrame):
 
         self.expand_btn.toggled.connect(self._on_expand_toggled)
         self._ensure_seeded()
-        self.rebuild_list()
+        if defer_list:
+            self._list_deferred = True
+            self._refresh_deferred_status_badge()
+        else:
+            self.rebuild_list()
+
+    def _refresh_deferred_status_badge(self) -> None:
+        snap = _rc_cfg_snapshot()
+        items = load_reaction_command_items(snap, self._ui_lang())
+        ov_enabled = self._sync_omnivoice_checkbox_state()
+        whisper_visible = is_omnivoice_whisper_command_visible(snap)
+        active_count = 0
+        for it in items:
+            if is_whisper_reaction_item(it) and not whisper_visible:
+                continue
+            can_use = is_reaction_item_playable(it, ov_enabled, base_dir=BASE_DIR)
+            if can_use and bool(it.get("enabled", True)):
+                active_count += 1
+        self._apply_status_badge(active_count)
+
+    def _apply_status_badge(self, active_count: int) -> None:
+        if active_count > 0:
+            self.status_badge.setText(tr("rc.card.badge_active", "🟢 {n} активних", n=active_count))
+            self.status_badge.setStyleSheet("font-size: 12px; color: #4ADE80;")
+        else:
+            self.status_badge.setText(tr("rc.card.badge_none", "⚪ Немає активних"))
+            self.status_badge.setStyleSheet("font-size: 12px; color: #AAB4C8;")
 
     def _on_expand_toggled(self, checked: bool) -> None:
+        if checked and self._list_deferred:
+            self.rebuild_list()
         toggle_collapsible_widget(self.expand_btn, self.body, checked)
         if checked:
             QTimer.singleShot(0, self.cmd_list.fit_rows_to_viewport)
@@ -649,7 +698,8 @@ class ReactionCommandsCard(QFrame):
             config.set("reaction_commands", get_default_reaction_commands(lang))
             config.set("reaction_whisper_seeded", True)
         else:
-            items = load_reaction_command_items(config.data, lang)
+            snap = _rc_cfg_snapshot()
+            items = load_reaction_command_items(snap, lang)
             changed = False
             if not bool(config.get("reaction_whisper_seeded", False)):
                 if not any(is_whisper_reaction_item(it) for it in items):
@@ -658,12 +708,13 @@ class ReactionCommandsCard(QFrame):
                 config.set("reaction_whisper_seeded", True)
             if changed:
                 config.set("reaction_commands", items)
-            synced = sync_default_reaction_commands_for_lang(config.data, lang)
+                snap["reaction_commands"] = items
+            synced = sync_default_reaction_commands_for_lang(snap, lang)
             if synced is not None:
                 config.set("reaction_commands", synced)
 
     def _get_items(self) -> List[Dict[str, Any]]:
-        return load_reaction_command_items(config.data, self._ui_lang())
+        return load_reaction_command_items(_rc_cfg_snapshot(), self._ui_lang())
 
     def _save_items(self, items: List[Dict[str, Any]]) -> None:
         config.set("reaction_commands", items)
@@ -780,6 +831,8 @@ class ReactionCommandsCard(QFrame):
             return
         cur_hk = str(items[idx].get("hotkey") or "")
         cmd_name = str(items[idx].get("command") or "")
+        from ui.dialogs import HotkeyCaptureDialog
+
         dlg = HotkeyCaptureDialog(
             self._hook,
             cur_hk,
@@ -839,9 +892,11 @@ class ReactionCommandsCard(QFrame):
         self._save_items(get_default_reaction_commands(self._ui_lang()))
 
     def rebuild_list(self) -> None:
-        items = self._get_items()
+        self._list_deferred = False
+        snap = _rc_cfg_snapshot()
+        items = load_reaction_command_items(snap, self._ui_lang())
         ov_enabled = self._sync_omnivoice_checkbox_state()
-        whisper_visible = is_omnivoice_whisper_command_visible(config.data)
+        whisper_visible = is_omnivoice_whisper_command_visible(snap)
 
         self.cmd_list.clear()
         active_count = 0
@@ -1051,12 +1106,7 @@ class ReactionCommandsCard(QFrame):
         self.cmd_list.setFixedHeight(vis_rows * 50 + 12)
         self.cmd_list.fit_rows_to_viewport()
 
-        if active_count > 0:
-            self.status_badge.setText(tr("rc.card.badge_active", "🟢 {n} активних", n=active_count))
-            self.status_badge.setStyleSheet("font-size: 12px; color: #4ADE80;")
-        else:
-            self.status_badge.setText(tr("rc.card.badge_none", "⚪ Немає активних"))
-            self.status_badge.setStyleSheet("font-size: 12px; color: #AAB4C8;")
+        self._apply_status_badge(active_count)
 
         if self.expand_btn.isChecked():
             sync_collapsible_parent_layout(self.body)

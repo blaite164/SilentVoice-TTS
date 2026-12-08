@@ -44,10 +44,7 @@ from core.tts_manager import (
 from core.win_api import KeyboardHookManager
 
 from ui.dialogs import (
-    DonateDialog,
-    ErrorPopupDialog,
     HelpButton,
-    LanguageConfirmDialog,
     close_registered_non_modal_dialogs,
 )
 from ui.overlay_window import FallbackInputWindow, ScreenOverlayWindow, find_screen_for_rect
@@ -123,6 +120,7 @@ class MainWindow(
     startup_update_found = Signal(object)
     vbcable_progress = Signal(int)
     vbcable_finished = Signal(bool, str)
+    audio_devices_probed = Signal(object)
 
     def __init__(self) -> None:
         super().__init__()
@@ -238,9 +236,14 @@ class MainWindow(
 
         # 2. Будуємо інтерфейс (робоча зона зліва + компактна панель кнопок справа)
         self._building_initial_ui = True
+        use_install_cache = hasattr(tts_manager, "begin_install_status_cache") and hasattr(tts_manager, "end_install_status_cache")
+        if use_install_cache:
+            tts_manager.begin_install_status_cache()
         try:
             self._build_ui()
         finally:
+            if use_install_cache:
+                tts_manager.end_install_status_cache()
             self._building_initial_ui = False
         # Синхронізуємо хук один раз після `_build_ui()`, оскільки `ReactionCommandsCard._ensure_seeded()`
         # міг додати нові вбудовані команди (зокрема `rc_whisper`) або оновити їхню мову у `config.data`
@@ -275,7 +278,7 @@ class MainWindow(
             if QApplication.platformName() == "offscreen":
                 obs_server.start(int(config.get("obs_port", 8765)))
             else:
-                QTimer.singleShot(40, lambda: obs_server.start(int(config.get("obs_port", 8765))))
+                QTimer.singleShot(450, lambda: obs_server.start(int(config.get("obs_port", 8765))))
 
         self.tg_bot_voice_detected.connect(self._on_tg_bot_voice_detected)
 
@@ -763,6 +766,8 @@ class MainWindow(
         """
         if bool(config.get("language_confirmed", False)):
             return True
+        from ui.dialogs import LanguageConfirmDialog
+
         dlg = LanguageConfirmDialog(self)
         if dlg.exec() != LanguageConfirmDialog.DialogCode.Accepted:
             return False
@@ -1533,6 +1538,8 @@ class MainWindow(
         )
         print(f"[UI Error] {clean_err}", file=sys.stderr, flush=True)
         self.live_status_label.setText(f"⚠️ {clean_err[:55]}")
+        from ui.dialogs import ErrorPopupDialog
+
         ErrorPopupDialog(clean_err, tr("ui_441", "Помилка"), self).exec()
         if hasattr(self, "chk_download_bypass"):
             self.chk_download_bypass.setChecked(bool(config.get("use_download_bypass", True)))
@@ -1571,4 +1578,6 @@ class MainWindow(
             )
 
     def _open_donate_dialog(self) -> None:
+        from ui.dialogs import DonateDialog
+
         DonateDialog(self).exec()

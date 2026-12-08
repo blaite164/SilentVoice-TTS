@@ -65,14 +65,9 @@ from core.win_api import (
 )
 
 from ui.dialogs import (
-    AppUpdateDialog,
     CollapsibleHeaderButton,
     ElidedLabel,
-    ErrorPopupDialog,
     HelpButton,
-    ProxySettingsDialog,
-    SettingsTransferDialog,
-    Socks5SettingsDialog,
     WrappingCheckBox,
     WrappingRowLayout,
     make_label_selectable,
@@ -947,18 +942,58 @@ class AudioSystemPageMixin:
         lay.addStretch(1)
         scroll.setWidget(content)
 
+        if hasattr(self, "audio_devices_probed") and not getattr(self, "_audio_probe_connected", False):
+            self.audio_devices_probed.connect(self._on_audio_devices_probed)
+            self._audio_probe_connected = True
+
         if QApplication.platformName() == "offscreen":
             self._last_core_audio_devices: Tuple[Tuple[str, ...], Tuple[str, ...]] = get_core_audio_active_all_device_names()
             self._populate_audio_devices()
         else:
             self._last_core_audio_devices = ((), ())
-            QTimer.singleShot(25, self._populate_audio_devices)
+            QTimer.singleShot(180, self._start_audio_device_probe)
         if not hasattr(self, "_audio_dev_poll_timer"):
             self._audio_dev_poll_timer = QTimer(self)
             self._audio_dev_poll_timer.setInterval(2500)
             self._audio_dev_poll_timer.timeout.connect(self._poll_audio_device_changes)
             self._audio_dev_poll_timer.start()
         return scroll
+
+    def _start_audio_device_probe(self, refresh_backend: bool = False) -> None:
+        """Асинхронно збирає список аудіопристроїв і статус VB-Cable у фоновому потоці без фризу UI."""
+        if getattr(self, "_quit_in_progress", False):
+            return
+        if getattr(self, "_audio_probe_busy", False):
+            if refresh_backend:
+                self._audio_probe_pending_refresh = True
+            return
+        self._audio_probe_busy = True
+
+        def _worker() -> None:
+            snapshot = None
+            try:
+                if refresh_backend:
+                    audio_router.refresh_devices()
+                live_devs = get_core_audio_active_all_device_names()
+                vb_ok, vb_name = check_vbcable_installed()
+                devices = get_output_devices()
+                in_devices = get_input_devices()
+                snapshot = (live_devs, vb_ok, vb_name, devices, in_devices)
+            except Exception:
+                snapshot = None
+            if not getattr(self, "_quit_in_progress", False):
+                self._safe_emit(self.audio_devices_probed, snapshot)
+
+        threading.Thread(target=_worker, daemon=True, name="StartupAudioProbe").start()
+
+    def _on_audio_devices_probed(self, snapshot: object) -> None:
+        self._audio_probe_busy = False
+        pending_refresh = bool(getattr(self, "_audio_probe_pending_refresh", False))
+        self._audio_probe_pending_refresh = False
+        if isinstance(snapshot, tuple) and len(snapshot) == 5 and not getattr(self, "_quit_in_progress", False):
+            self._populate_audio_devices(_preprobed=snapshot)
+        if pending_refresh and not getattr(self, "_quit_in_progress", False):
+            self._start_audio_device_probe(refresh_backend=True)
 
     def _poll_audio_device_changes(self) -> None:
         """Автоматично підхоплює підключення/відключення навушників і мікрофонів, коли відкрита вкладка звуку."""
@@ -969,15 +1004,20 @@ class AudioSystemPageMixin:
         live = get_core_audio_active_all_device_names()
         if (live[0] or live[1]) and live != getattr(self, "_last_core_audio_devices", ((), ())):
             self._last_core_audio_devices = live
-            self._populate_audio_devices(refresh_backend=True)
+            self._start_audio_device_probe(refresh_backend=True)
 
-    def _populate_audio_devices(self, refresh_backend: bool = False) -> None:
-        if refresh_backend:
-            audio_router.refresh_devices()
-        live_devs = get_core_audio_active_all_device_names()
+    def _populate_audio_devices(self, refresh_backend: bool = False, _preprobed: Optional[Any] = None) -> None:
+        if isinstance(_preprobed, tuple) and len(_preprobed) == 5:
+            live_devs, vb_ok, vb_name, devices, in_devices = _preprobed
+        else:
+            if refresh_backend:
+                audio_router.refresh_devices()
+            live_devs = get_core_audio_active_all_device_names()
+            vb_ok, vb_name = check_vbcable_installed()
+            devices = get_output_devices()
+            in_devices = get_input_devices()
         if live_devs[0] or live_devs[1]:
             self._last_core_audio_devices = live_devs
-        vb_ok, vb_name = check_vbcable_installed()
         if hasattr(self, "install_vb_btn"):
             self.install_vb_btn.setVisible(not vb_ok)
         if vb_ok:
@@ -987,8 +1027,6 @@ class AudioSystemPageMixin:
             self.vbcable_status_lbl.setText(tr("ui_414", "⚠️ Віртуальний мікрофон (VB-Cable) ще не встановлено"))
             self.vbcable_status_lbl.setStyleSheet("color: #FBBF24; font-weight: 700; font-size: 13px;")
 
-        devices = get_output_devices()
-        in_devices = get_input_devices()
         cur_prim = str(config.get("primary_output_device", ""))
         cur_sec = str(config.get("secondary_output_device", ""))
         cur_mic = str(config.get("mic_passthrough_device", ""))
@@ -1119,11 +1157,15 @@ class AudioSystemPageMixin:
         if ok:
             QMessageBox.information(self, tr("ui_419", "Віртуальний мікрофон VB-Cable"), msg)
         else:
+            from ui.dialogs import ErrorPopupDialog
+
             ErrorPopupDialog(msg, tr("ui_420", "Помилка встановлення VB-Cable"), self).exec()
             if hasattr(self, "chk_download_bypass"):
                 self.chk_download_bypass.setChecked(bool(config.get("use_download_bypass", True)))
 
     def _open_proxy_settings_dialog(self) -> None:
+        from ui.dialogs import ProxySettingsDialog
+
         dlg = ProxySettingsDialog(self)
         if dlg.exec() == ProxySettingsDialog.DialogCode.Accepted:
             if hasattr(self, "chk_download_bypass"):
@@ -1190,6 +1232,8 @@ class AudioSystemPageMixin:
         return bar
 
     def _open_socks5_settings_dialog(self) -> None:
+        from ui.dialogs import Socks5SettingsDialog
+
         dlg = Socks5SettingsDialog(self)
         dlg.socks5_saved.connect(self._on_socks5_settings_saved)
         dlg.exec()
@@ -1340,6 +1384,8 @@ class AudioSystemPageMixin:
         self._show_easter_egg_dialog("alexxa", AlexxaEasterEggDialog)
 
     def _open_update_dialog(self, initial_release: Optional[Any] = None) -> None:
+        from ui.dialogs import AppUpdateDialog
+
         dlg = AppUpdateDialog(
             initial_release=initial_release,
             on_quit_for_install=self.force_quit_app,
@@ -1400,6 +1446,8 @@ class AudioSystemPageMixin:
             pass
 
     def _export_settings_profile(self) -> None:
+        from ui.dialogs import SettingsTransferDialog
+
         dialog = SettingsTransferDialog(list(TRANSFER_CATEGORIES), mode="export", parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -1460,6 +1508,8 @@ class AudioSystemPageMixin:
 
         available = [key for key in TRANSFER_CATEGORIES if key in payload.get("categories", {})]
         has_api_keys = bool(payload.get("contains_api_keys", False))
+        from ui.dialogs import SettingsTransferDialog
+
         dialog = SettingsTransferDialog(
             available,
             include_api_keys_available=has_api_keys,
