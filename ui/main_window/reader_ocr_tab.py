@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -553,8 +553,8 @@ class ReaderOcrTabMixin:
             if st is not None:
                 st.unpolish(self.ocr_action_btn)
                 st.polish(self.ocr_action_btn)
-            target_w = max(self.ocr_rec_btn.sizeHint().width(), self.ocr_action_btn.sizeHint().width())
-            self.ocr_action_btn.setFixedWidth(target_w)
+            self._sync_ocr_action_btn_size()
+            QTimer.singleShot(0, self._sync_ocr_action_btn_size)
         else:
             self.ocr_action_btn.setMinimumWidth(0)
             self.ocr_action_btn.setMaximumWidth(16777215)
@@ -565,6 +565,19 @@ class ReaderOcrTabMixin:
         self.ocr_cancel_dl_btn.setVisible(busy)
         self.ocr_prog_bar.setVisible(busy)
         self.ocr_prog_label.setVisible(busy)
+
+    def _sync_ocr_action_btn_size(self) -> None:
+        if not hasattr(self, "ocr_action_btn") or not hasattr(self, "ocr_rec_btn"):
+            return
+        from core.ocr_engine import is_ocr_installed
+
+        if is_ocr_installed() and not getattr(self, "_ocr_download_busy", False):
+            self.ocr_action_btn.setMinimumWidth(0)
+            self.ocr_action_btn.setMaximumWidth(16777215)
+            self.ocr_rec_btn.ensurePolished()
+            self.ocr_action_btn.ensurePolished()
+            target_w = max(self.ocr_rec_btn.sizeHint().width(), self.ocr_action_btn.sizeHint().width())
+            self.ocr_action_btn.setFixedWidth(target_w)
 
     def _save_ocr_settings(self, *_args: Any) -> None:
         if not hasattr(self, "ocr_enable_chk"):
