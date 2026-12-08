@@ -277,6 +277,9 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
             ocr_win.text_submitted.connect(spoken.append)
 
             try:
+                self.assertIs(ocr_win.copy_btn.parent(), ocr_win.container)
+                self.assertFalse(ocr_win.copy_btn.isWindow())
+                self.assertFalse(ocr_win.isVisible())
                 self.assertTrue(normal_win.copy_btn.isHidden())
                 self.assertFalse(ocr_win.copy_btn.isHidden())
 

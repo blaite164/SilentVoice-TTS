@@ -158,13 +158,13 @@ class FallbackInputWindow(QWidget):
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(5)
 
-        self.top_lbl = QLabel("")
+        self.top_lbl = QLabel("", self.container)
         self.top_lbl.setMouseTracking(True)
         self.top_lbl.setCursor(Qt.CursorShape.SizeAllCursor)
         top_row.addWidget(self.top_lbl, 1)
 
         def _make_top_btn(icon: str, obj_name: str, tip: str, slot) -> QPushButton:
-            btn = QPushButton(icon)
+            btn = QPushButton(icon, self.container)
             btn.setObjectName(obj_name)
             btn.setFixedSize(24, 24)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -185,7 +185,6 @@ class FallbackInputWindow(QWidget):
             tr("ocr.window.copy_tooltip", "Скопіювати текст (або виділену частину)"),
             self._on_copy_clicked,
         )
-        self.copy_btn.setVisible(self._ocr_mode)
         speak_tip = (
             tr("ocr.window.speak_tooltip", "Озвучити текст (або виділену частину) (Enter)")
             if self._ocr_mode
@@ -197,9 +196,10 @@ class FallbackInputWindow(QWidget):
         self.close_btn = _make_top_btn("✕", "closeBtn", tr("overlay.close_tooltip", "Закрити вікно (Esc)"), self._on_close_clicked)
 
         lay.addLayout(top_row)
+        self.copy_btn.setVisible(self._ocr_mode)
 
         # Основна область: багаторядкове масштабоване поле вводу на всю ширину й висоту
-        self.input_edit = _ExpandingInputEdit()
+        self.input_edit = _ExpandingInputEdit(self.container)
         self._reaction_ctrl = ReactionInputController(
             self.input_edit,
             anchor_widget=self,
