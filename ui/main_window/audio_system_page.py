@@ -945,8 +945,12 @@ class AudioSystemPageMixin:
         lay.addStretch(1)
         scroll.setWidget(content)
 
-        self._last_core_audio_devices: Tuple[Tuple[str, ...], Tuple[str, ...]] = get_core_audio_active_all_device_names()
-        self._populate_audio_devices()
+        if QApplication.platformName() == "offscreen":
+            self._last_core_audio_devices: Tuple[Tuple[str, ...], Tuple[str, ...]] = get_core_audio_active_all_device_names()
+            self._populate_audio_devices()
+        else:
+            self._last_core_audio_devices = ((), ())
+            QTimer.singleShot(25, self._populate_audio_devices)
         if not hasattr(self, "_audio_dev_poll_timer"):
             self._audio_dev_poll_timer = QTimer(self)
             self._audio_dev_poll_timer.setInterval(2500)

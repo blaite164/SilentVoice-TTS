@@ -15,8 +15,10 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from aiohttp import WSMsgType, web
+from core.lazy_import import lazy_module
 from PySide6.QtCore import QObject, Signal
+
+web = lazy_module("aiohttp.web")
 
 from core.config import OBS_TEMPLATES_DIR, config
 from core.obs_animations import (
@@ -3043,6 +3045,8 @@ class OBSSubtitleServer(QObject):
                 )
             )
         try:
+            from aiohttp import WSMsgType
+
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT and request.query.get("preview") == "1":
                     try:

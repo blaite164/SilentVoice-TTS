@@ -10,7 +10,9 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-import requests
+from core.lazy_import import lazy_module
+
+requests = lazy_module("requests")
 
 _SHA256_HEX_RE = re.compile(r"\b([a-fA-F0-9]{64})\b")
 _URL_SHA256_LOCK = threading.Lock()

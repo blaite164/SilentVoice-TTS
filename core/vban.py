@@ -12,7 +12,9 @@ import threading
 import time
 from typing import Callable, Optional
 
-import numpy as np
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 RATE = 48_000
 SAMPLE_RATE_INDEX = 3  # 48 kHz, audio sub-protocol (VBAN SR index 3)

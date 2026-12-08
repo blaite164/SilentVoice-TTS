@@ -8,7 +8,9 @@ from abc import ABC, abstractmethod
 import time
 from typing import Any, Optional, Tuple
 
-import numpy as np
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 
 class TTSEngineAdapter(ABC):

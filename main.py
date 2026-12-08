@@ -80,7 +80,6 @@ from core.i18n import (
 )
 from core.updater import APP_VERSION, DEFAULT_GITHUB_REPO
 from core.win_api import is_running_as_admin, restart_as_admin
-from ui.dialogs import CrashReportDialog, ErrorPopupDialog, FirstRunLanguageDialog
 from ui.main_window import MainWindow, create_app_icon
 
 CRASH_LOG_PATH = DATA_DIR / "crash.log"
@@ -183,6 +182,8 @@ def _console_excepthook(exc_type, exc_value, exc_tb) -> None:
         sys.stderr.flush()
     try:
         if QApplication.instance() is not None:
+            from ui.dialogs import ErrorPopupDialog
+
             err_msg = str(exc_value).strip() or "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).strip()
             ErrorPopupDialog(err_msg, tr("err.system_title", "Системна помилка")).exec()
     except Exception:
@@ -503,6 +504,8 @@ def main() -> int:
     if sim_arg:
         from PySide6.QtCore import QLocale
         from core.config import CONFIG_FILE
+        from ui.dialogs import FirstRunLanguageDialog
+
         sim_code = sim_arg.split("=", 1)[1].strip().lower() or "it"
         ql = QLocale(sim_code)
         nat = (ql.nativeLanguageName() or "").strip()
@@ -527,6 +530,8 @@ def main() -> int:
             })
             sync_default_quick_phrases_for_lang(sys_code)
         elif has_internet_connection():
+            from ui.dialogs import FirstRunLanguageDialog
+
             dlg = FirstRunLanguageDialog(sys_code, native_name, eng_name)
             dlg.exec()
         else:
@@ -643,6 +648,8 @@ def main() -> int:
     if pending_crash_report is not None:
         def _show_pending_crash_dialog() -> None:
             try:
+                from ui.dialogs import CrashReportDialog
+
                 dlg = CrashReportDialog(
                     report_info=pending_crash_report,
                     data_dir=DATA_DIR,

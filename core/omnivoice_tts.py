@@ -36,11 +36,11 @@ import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 import zipfile
 
-import numpy as np
-import requests
-from requests.adapters import HTTPAdapter
-import soundfile as sf
-from urllib3.connection import HTTPConnection
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
+requests = lazy_module("requests")
+sf = lazy_module("soundfile")
 
 from core.checksums import (
     get_registered_url_sha256,
@@ -1132,39 +1132,60 @@ def _force_close_socket(sock: Any) -> None:
         pass
 
 
-class _TrackableHTTPConnection(HTTPConnection):
-    """HTTPConnection subclass that exposes its raw socket for instant cancellation."""
-
-    _manager: Optional["_OmniVoiceServerManager"] = None
-
-    def connect(self) -> None:
-        super().connect()
-        mgr = self._manager
-        if mgr is not None and self.sock is not None:
-            mgr._register_thread_socket(self.sock)
-
-    def endheaders(self, message_body: Any = None, *, encode_chunked: bool = False) -> None:
-        mgr = self._manager
-        if mgr is not None and self.sock is not None:
-            mgr._register_thread_socket(self.sock)
-        super().endheaders(message_body, encode_chunked=encode_chunked)
+_TRACKABLE_HTTP_CONNECTION_CLS: Any = None
 
 
-class _TrackableHTTPAdapter(HTTPAdapter):
-    def __init__(self, manager: "_OmniVoiceServerManager", *args: Any, **kwargs: Any) -> None:
-        self._manager = manager
-        super().__init__(*args, **kwargs)
+def _get_trackable_http_connection_cls() -> Any:
+    """Ліниво створює клас HTTPConnection для відстеження активних сокетів без раннього імпорту urllib3."""
+    global _TRACKABLE_HTTP_CONNECTION_CLS
+    if _TRACKABLE_HTTP_CONNECTION_CLS is None:
+        from urllib3.connection import HTTPConnection
 
-    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
-        super().init_poolmanager(*args, **kwargs)
-        conn_cls = type("_OVTrackableConn", (_TrackableHTTPConnection,), {"_manager": self._manager})
-        self.poolmanager.pool_classes_by_scheme = dict(self.poolmanager.pool_classes_by_scheme)
-        http_pool = self.poolmanager.pool_classes_by_scheme["http"]
-        self.poolmanager.pool_classes_by_scheme["http"] = type(
-            "_OVTrackablePool",
-            (http_pool,),
-            {"ConnectionCls": conn_cls},
-        )
+        class _TrackableHTTPConnection(HTTPConnection):
+            _manager: Optional["_OmniVoiceServerManager"] = None
+
+            def connect(self) -> None:
+                super().connect()
+                mgr = self._manager
+                if mgr is not None and self.sock is not None:
+                    mgr._register_thread_socket(self.sock)
+
+            def endheaders(self, message_body: Any = None, *, encode_chunked: bool = False) -> None:
+                mgr = self._manager
+                if mgr is not None and self.sock is not None:
+                    mgr._register_thread_socket(self.sock)
+                super().endheaders(message_body, encode_chunked=encode_chunked)
+
+        _TRACKABLE_HTTP_CONNECTION_CLS = _TrackableHTTPConnection
+    return _TRACKABLE_HTTP_CONNECTION_CLS
+
+
+def _build_omnivoice_http_session(manager: "_OmniVoiceServerManager") -> Any:
+    """Ліниво створює HTTP-сесію OmniVoice із відстеженням сокетів для миттєвої зупинки."""
+    from requests.adapters import HTTPAdapter
+
+    trackable_conn_cls = _get_trackable_http_connection_cls()
+
+    class _TrackableHTTPAdapter(HTTPAdapter):
+        def __init__(self, mgr: "_OmniVoiceServerManager", *args: Any, **kwargs: Any) -> None:
+            self._manager = mgr
+            super().__init__(*args, **kwargs)
+
+        def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+            super().init_poolmanager(*args, **kwargs)
+            conn_cls = type("_OVTrackableConn", (trackable_conn_cls,), {"_manager": self._manager})
+            self.poolmanager.pool_classes_by_scheme = dict(self.poolmanager.pool_classes_by_scheme)
+            http_pool = self.poolmanager.pool_classes_by_scheme["http"]
+            self.poolmanager.pool_classes_by_scheme["http"] = type(
+                "_OVTrackablePool",
+                (http_pool,),
+                {"ConnectionCls": conn_cls},
+            )
+
+    sess = requests.Session()
+    sess.trust_env = False
+    sess.mount("http://", _TrackableHTTPAdapter(manager, pool_connections=4, pool_maxsize=4))
+    return sess
 
 
 def _trim_omnivoice_trailing_silence(
@@ -1252,10 +1273,20 @@ class _OmniVoiceServerManager:
         self._active_sockets: Dict[int, Tuple[Any, bool]] = {}
         self._active_responses: Dict[int, Tuple[Any, bool]] = {}
 
-        self._session = requests.Session()
-        self._session.trust_env = False
-        adapter = _TrackableHTTPAdapter(self, pool_connections=4, pool_maxsize=4)
-        self._session.mount("http://", adapter)
+        self._session_lock = threading.Lock()
+        self._session_obj: Any = None
+
+    @property
+    def _session(self) -> Any:
+        if self._session_obj is None:
+            with self._session_lock:
+                if self._session_obj is None:
+                    self._session_obj = _build_omnivoice_http_session(self)
+        return self._session_obj
+
+    @_session.setter
+    def _session(self, value: Any) -> None:
+        self._session_obj = value
 
     def _register_thread_socket(self, sock: Any) -> None:
         if not getattr(self._req_local, "active", False):
@@ -2281,3 +2312,9 @@ def synthesize_omnivoice_tts_stream(
             if len(chunk) > 0:
                 emitted_any = True
                 yield chunk, sr
+
+
+def __getattr__(name: str) -> Any:
+    if name == "_TrackableHTTPConnection":
+        return _get_trackable_http_connection_cls()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

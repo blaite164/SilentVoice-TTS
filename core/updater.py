@@ -22,11 +22,12 @@ import time
 from typing import Callable, List, Optional, Tuple
 from urllib.parse import quote, urlsplit
 
-import requests
-
 from core.config import DATA_DIR, config
 from core.i18n import get_ui_language, tr
+from core.lazy_import import lazy_module
 from core.proxy_helper import get_active_api_proxies
+
+requests = lazy_module("requests")
 
 APP_VERSION = "1.2.0"
 _INNO_SUPPORTED_LANGS = {

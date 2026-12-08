@@ -30,9 +30,11 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-import numpy as np
-import requests
-import soundfile as sf
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
+requests = lazy_module("requests")
+sf = lazy_module("soundfile")
 
 from core.config import BASE_DIR, BUNDLE_DIR, DATA_DIR, ENGINES_DIR, SAMPLES_DIR, TTS_CACHE_DIR, config
 from core.i18n import get_ui_language, tr

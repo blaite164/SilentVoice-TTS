@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from typing import Any, List, Optional, Tuple
 
-import numpy as np
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 from core.i18n import tr
 from core.text_normalizer import (

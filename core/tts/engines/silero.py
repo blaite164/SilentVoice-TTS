@@ -10,7 +10,9 @@ import sys
 import threading
 from typing import Any, Optional, Tuple
 
-import numpy as np
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 from core.i18n import tr
 from core.text_normalizer import adapt_text_for_local_tts, format_stress_marks

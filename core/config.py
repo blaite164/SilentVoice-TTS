@@ -576,8 +576,12 @@ class ConfigManager:
 
     def update(self, values: Dict[str, Any], auto_save: bool = True) -> None:
         with self._lock:
+            changed = any(
+                (k not in self._data) or isinstance(v, (dict, list, set)) or (self._data[k] != v)
+                for k, v in values.items()
+            )
             self._data.update(values)
-            if auto_save:
+            if auto_save and changed:
                 self.save()
 
     def schedule_save(self, delay_sec: float = 0.22) -> None:

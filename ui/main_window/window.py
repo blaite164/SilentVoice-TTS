@@ -234,11 +234,14 @@ class MainWindow(
         self.fallback_window = FallbackInputWindow()
         self.ocr_window = FallbackInputWindow(ocr_mode=True)
         self.keyboard_hook = KeyboardHookManager(self)
-        self.keyboard_hook.update_from_config(config.data)
 
         # 2. Будуємо інтерфейс (робоча зона зліва + компактна панель кнопок справа)
-        self._build_ui()
-        # Повторно синхронізуємо хук після `_build_ui()`, оскільки `ReactionCommandsCard._ensure_seeded()`
+        self._building_initial_ui = True
+        try:
+            self._build_ui()
+        finally:
+            self._building_initial_ui = False
+        # Синхронізуємо хук один раз після `_build_ui()`, оскільки `ReactionCommandsCard._ensure_seeded()`
         # міг додати нові вбудовані команди (зокрема `rc_whisper`) або оновити їхню мову у `config.data`
         self.keyboard_hook.update_from_config(config.data)
         self._setup_tray()
@@ -268,7 +271,10 @@ class MainWindow(
         # 3. Запускаємо хук клавіатури та сервер субтитрів OBS
         self.keyboard_hook.start()
         if config.get("obs_enabled", True):
-            obs_server.start(int(config.get("obs_port", 8765)))
+            if QApplication.platformName() == "offscreen":
+                obs_server.start(int(config.get("obs_port", 8765)))
+            else:
+                QTimer.singleShot(40, lambda: obs_server.start(int(config.get("obs_port", 8765))))
 
         self.tg_bot_voice_detected.connect(self._on_tg_bot_voice_detected)
 

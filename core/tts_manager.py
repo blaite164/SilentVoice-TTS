@@ -36,10 +36,12 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-import numpy as np
-import requests
-import soundfile as sf
+from core.lazy_import import lazy_module
 from PySide6.QtCore import QObject, Signal
+
+np = lazy_module("numpy")
+requests = lazy_module("requests")
+sf = lazy_module("soundfile")
 
 from core.ai_corrector import correct_text_with_ai
 from core.audio_router import audio_router
@@ -225,13 +227,12 @@ class TTSEngineManager(
         self._downloading_engines: set[str] = set()
         self._download_progress_state: Dict[str, Tuple[int, str]] = {}
 
-        # Постійна HTTP/TLS-сесія (Keep-Alive) для швидкого синтезу без повторного handshake
-        self._http_session = requests.Session()
-        from requests.adapters import HTTPAdapter
-        _adapter = HTTPAdapter(pool_connections=8, pool_maxsize=16, max_retries=1)
-        self._http_session.mount("https://", _adapter)
-        self._http_session.mount("http://", _adapter)
-        threading.Thread(target=self._prewarm_http_connections, daemon=True, name="TTSPrewarm").start()
+        # Постійна HTTP/TLS-сесія (Keep-Alive) створюється ліниво при першому зверненні
+        self._http_session_obj: Any = None
+        self._http_session_lock = threading.Lock()
+        _prewarm_timer = threading.Timer(1.5, self._prewarm_http_connections)
+        _prewarm_timer.daemon = True
+        _prewarm_timer.start()
 
         self._engines_dir = ENGINES_DIR
         self._engines: Dict[str, TTSEngineAdapter] = {
@@ -249,8 +250,28 @@ class TTSEngineManager(
         self._worker_thread.start()
 
 
+    @property
+    def _http_session(self) -> Any:
+        if self._http_session_obj is None:
+            with self._http_session_lock:
+                if self._http_session_obj is None:
+                    from requests.adapters import HTTPAdapter
+
+                    sess = requests.Session()
+                    adapter = HTTPAdapter(pool_connections=8, pool_maxsize=16, max_retries=1)
+                    sess.mount("https://", adapter)
+                    sess.mount("http://", adapter)
+                    self._http_session_obj = sess
+        return self._http_session_obj
+
+    @_http_session.setter
+    def _http_session(self, value: Any) -> None:
+        self._http_session_obj = value
+
     def _prewarm_http_connections(self) -> None:
         """Прогріває TLS Keep-Alive з'єднання для активних онлайн-провайдерів."""
+        if not self._running:
+            return
         hosts = {
             "google": "https://texttospeech.googleapis.com",
             "fish_audio": "https://api.fish.audio",
@@ -260,10 +281,15 @@ class TTSEngineManager(
             "deepgram": "https://api.deepgram.com",
         }
         try:
+            items = [
+                item
+                for item in config.get("online_items", [])
+                if isinstance(item, dict) and str(item.get("api_key", "")).strip()
+            ]
+            if not items:
+                return
             proxies = get_active_api_proxies()
-            for item in config.get("online_items", []):
-                if not isinstance(item, dict) or not str(item.get("api_key", "")).strip():
-                    continue
+            for item in items:
                 prov = str(item.get("provider", "")).strip()
                 if prov == "azure":
                     raw_reg = str(item.get("region", "eastus") or "eastus").strip().lower()

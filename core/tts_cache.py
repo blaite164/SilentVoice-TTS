@@ -11,8 +11,10 @@ import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
-import numpy as np
-import soundfile as sf
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
+sf = lazy_module("soundfile")
 
 _MAX_SINGLE_DISK_BYTES = 10 * 1024 * 1024
 

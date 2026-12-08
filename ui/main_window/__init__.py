@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import subprocess
 
-import requests
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMenu, QMessageBox
+
+from core.lazy_import import lazy_module
+requests = lazy_module("requests")
 
 from core.audio_router import (
     audio_router,

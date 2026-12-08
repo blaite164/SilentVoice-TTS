@@ -11,7 +11,9 @@ import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
-import requests
+from core.lazy_import import lazy_module
+
+requests = lazy_module("requests")
 
 from core.config import config
 from core.i18n import tr

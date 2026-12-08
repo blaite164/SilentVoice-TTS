@@ -93,12 +93,46 @@ def _load_locale_file(lang_code: str) -> Dict[str, str]:
         return {}
 
 
+_META_CACHE: Dict[str, Tuple[int, int, Dict[str, str]]] = {}
+
+
+def _extract_meta_from_head(head_text: str) -> Optional[Dict[str, str]]:
+    """Швидко дістає лише блок `_meta` з початку файлу локалі без повного парсингу JSON."""
+    idx = head_text.find('"_meta"')
+    if idx < 0:
+        return None
+    colon = head_text.find(":", idx + 7)
+    if colon < 0:
+        return None
+    brace = head_text.find("{", colon + 1)
+    if brace < 0:
+        return None
+    try:
+        meta, _end = json.JSONDecoder().raw_decode(head_text, brace)
+    except Exception:
+        return None
+    if isinstance(meta, dict):
+        return {str(k): str(v) for k, v in meta.items()}
+    return None
+
+
 def _load_meta(path: Path) -> Dict[str, str]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        meta = data.get("_meta") if isinstance(data, dict) else None
-        if isinstance(meta, dict):
-            return {str(k): str(v) for k, v in meta.items()}
+        st = path.stat()
+        key = str(path)
+        cached = _META_CACHE.get(key)
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return dict(cached[2])
+
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            head = fh.read(2048)
+        res = _extract_meta_from_head(head)
+        if res is None:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            meta = data.get("_meta") if isinstance(data, dict) else None
+            res = {str(k): str(v) for k, v in meta.items()} if isinstance(meta, dict) else {}
+        _META_CACHE[key] = (st.st_mtime_ns, st.st_size, res)
+        return dict(res)
     except Exception:
         pass
     return {}

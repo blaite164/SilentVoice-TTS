@@ -16,7 +16,9 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import requests
+from core.lazy_import import lazy_module
+
+requests = lazy_module("requests")
 
 from core.config import DATA_DIR
 from core.i18n import tr

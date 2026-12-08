@@ -9,7 +9,9 @@ import subprocess as _real_subprocess
 import sys
 from typing import Any
 
-import requests as _real_requests
+from core.lazy_import import lazy_module
+
+_real_requests: Any = lazy_module("requests")
 from PySide6.QtWidgets import QMenu as _real_QMenu
 
 from core.audio_router import (

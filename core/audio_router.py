@@ -20,14 +20,15 @@ import zipfile
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
-import numpy as np
-import sounddevice as sd
-import soundfile as sf
-
 from core.config import DATA_DIR, config
 from core.i18n import tr
+from core.lazy_import import lazy_module
 from core.win_api import shell32
 from core.vban import VbanPlayback, shutdown_vban, start_samples as start_vban_samples
+
+np = lazy_module("numpy")
+sd = lazy_module("sounddevice")
+sf = lazy_module("soundfile")
 
 
 def clean_audio_edges(

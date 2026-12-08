@@ -678,9 +678,10 @@ class TtsLocalTabMixin:
         self._refresh_twitch_chat_voice_selectors()
         self._refresh_reaction_commands_for_engine()
         self._sync_active_engine_settings_btn()
-        self._rebuild_voice_presets_ui()
-        if hasattr(self, "keyboard_hook"):
-            self.keyboard_hook.update_from_config(config.data)
+        if not getattr(self, "_building_initial_ui", False):
+            self._rebuild_voice_presets_ui()
+            if hasattr(self, "keyboard_hook"):
+                self.keyboard_hook.update_from_config(config.data)
 
     def _on_tts_page_engine_changed(self) -> None:
         eng_id = str(self.tts_engine_combo.currentData() or "")

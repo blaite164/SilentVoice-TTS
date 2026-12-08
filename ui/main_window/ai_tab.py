@@ -10,6 +10,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 from typing import Any, List, Optional
 from urllib.parse import urlparse
 
@@ -697,17 +698,31 @@ class AiTabMixin:
         if item:
             AICorrectorTestDialog(item, self).exec()
 
-    @staticmethod
-    def _ollama_executable() -> Optional[str]:
+    _OLLAMA_EXE_CACHE_TTL_SEC = 8.0
+    _ollama_exe_cache: Optional[Tuple[float, Optional[str]]] = None
+
+    @classmethod
+    def _invalidate_ollama_exe_cache(cls) -> None:
+        cls._ollama_exe_cache = None
+
+    @classmethod
+    def _ollama_executable(cls) -> Optional[str]:
+        now = time.monotonic()
+        cached = cls._ollama_exe_cache
+        if cached is not None and (now - cached[0]) < cls._OLLAMA_EXE_CACHE_TTL_SEC:
+            return cached[1]
         executable = shutil.which("ollama")
         if executable:
+            cls._ollama_exe_cache = (now, executable)
             return executable
         for candidate in (
             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe"),
             os.path.join(os.environ.get("ProgramFiles", "C:\\Program Files"), "Ollama", "ollama.exe"),
         ):
             if candidate and os.path.isfile(candidate):
+                cls._ollama_exe_cache = (now, candidate)
                 return candidate
+        cls._ollama_exe_cache = (now, None)
         return None
 
     def _refresh_ollama_install_buttons(self, item_id: str) -> None:
@@ -724,6 +739,7 @@ class AiTabMixin:
             self._refresh_ollama_install_buttons(item_id)
 
     def _manage_ollama_install(self, item_id: str, remove: bool) -> None:
+        self._invalidate_ollama_exe_cache()
         if remove:
             fallback_url = QUrl("ms-settings:appsfeatures")
             fallback_message = tr(
@@ -831,6 +847,7 @@ class AiTabMixin:
             pass
 
     def _on_ollama_installer_finished(self, path: str, error: str) -> None:
+        self._invalidate_ollama_exe_cache()
         self._ollama_download_active = False
         ui = self._ollama_download_widgets.get(getattr(self, "_ollama_install_item_id", ""), {})
         try:

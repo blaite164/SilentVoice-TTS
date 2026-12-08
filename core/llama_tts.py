@@ -24,11 +24,11 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Optional, Set, Tuple
 
-import numpy as np
-import requests
-from requests.adapters import HTTPAdapter
-import soundfile as sf
-from urllib3.connection import HTTPConnection
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
+requests = lazy_module("requests")
+sf = lazy_module("soundfile")
 
 from core.checksums import (
     get_registered_url_sha256,
@@ -807,32 +807,33 @@ def _force_close_socket(sock: Any) -> None:
         pass
 
 
-class _CancellableHTTPAdapter(HTTPAdapter):
-    """HTTPAdapter that tracks sockets of in-flight /tts requests for instant cancellation."""
+def _build_qwen3_http_session(manager: "_Qwen3ServerManager") -> Any:
+    """Ліниво створює HTTP-сесію llama-server із відстеженням сокетів для миттєвої зупинки."""
+    from requests.adapters import HTTPAdapter
+    from urllib3.connection import HTTPConnection
 
-    def __init__(self, manager: "_Qwen3ServerManager") -> None:
-        self._manager = manager
-        super().__init__()
+    class _TrackedHTTPConnection(HTTPConnection):
+        def connect(conn_self) -> None:
+            super().connect()
+            manager._register_current_thread_socket(conn_self.sock)
 
-        class _TrackedHTTPConnection(HTTPConnection):
-            def connect(conn_self) -> None:
-                super().connect()
-                manager._register_current_thread_socket(conn_self.sock)
+        def endheaders(conn_self, *args, **kwargs) -> None:
+            manager._register_current_thread_socket(conn_self.sock)
+            super().endheaders(*args, **kwargs)
 
-            def endheaders(conn_self, *args, **kwargs) -> None:
-                manager._register_current_thread_socket(conn_self.sock)
-                super().endheaders(*args, **kwargs)
+        def close(conn_self) -> None:
+            manager._unregister_socket(conn_self.sock)
+            super().close()
 
-            def close(conn_self) -> None:
-                manager._unregister_socket(conn_self.sock)
-                super().close()
+    class _CancellableHTTPAdapter(HTTPAdapter):
+        def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
+            pool = super().get_connection_with_tls_context(request, verify, proxies=proxies, cert=cert)
+            pool.ConnectionCls = _TrackedHTTPConnection
+            return pool
 
-        self._conn_cls = _TrackedHTTPConnection
-
-    def get_connection_with_tls_context(self, request, verify, proxies=None, cert=None):
-        pool = super().get_connection_with_tls_context(request, verify, proxies=proxies, cert=cert)
-        pool.ConnectionCls = self._conn_cls
-        return pool
+    sess = requests.Session()
+    sess.mount("http://", _CancellableHTTPAdapter())
+    return sess
 
 
 class _Qwen3ServerManager:
@@ -857,12 +858,24 @@ class _Qwen3ServerManager:
         self._active_user_requests: int = 0
         self._active_sockets: Dict[int, Tuple[Set[Any], bool]] = {}
         self._active_responses: Dict[int, Tuple[Any, bool]] = {}
-        self._session = requests.Session()
-        self._session.mount("http://", _CancellableHTTPAdapter(self))
+        self._session_lock = threading.Lock()
+        self._session_obj: Any = None
         self._stderr_tail: deque[str] = deque(maxlen=30)
         self._idle_timer: Optional[threading.Timer] = None
         self._idle_timeout_sec: float = self.IDLE_UNLOAD_SEC
         self._ref_bytes_cache: Tuple[str, bytes] = ("", b"")
+
+    @property
+    def _session(self) -> Any:
+        if self._session_obj is None:
+            with self._session_lock:
+                if self._session_obj is None:
+                    self._session_obj = _build_qwen3_http_session(self)
+        return self._session_obj
+
+    @_session.setter
+    def _session(self, value: Any) -> None:
+        self._session_obj = value
 
     def _register_current_thread_socket(self, sock: Any) -> None:
         if sock is None or not getattr(self._req_local, "active", False):

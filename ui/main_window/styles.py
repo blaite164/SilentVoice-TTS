@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from core.config import BASE_DIR, BUNDLE_DIR
@@ -344,12 +344,21 @@ def _find_app_icon_path() -> Optional[str]:
     return None
 
 
+_CACHED_APP_ICON: Optional[QIcon] = None
+
+
 def create_app_icon() -> QIcon:
     """Повертає багаторозмірну іконку додатку для панелі задач Windows, вікна та трею."""
+    global _CACHED_APP_ICON
+    if _CACHED_APP_ICON is not None and not _CACHED_APP_ICON.isNull() and QGuiApplication.instance() is not None:
+        return QIcon(_CACHED_APP_ICON)
+
     ico_path = _find_app_icon_path()
     if ico_path:
         ico = QIcon(ico_path)
         if not ico.isNull():
+            if QGuiApplication.instance() is not None:
+                _CACHED_APP_ICON = ico
             return ico
 
     icon = QIcon()
@@ -370,6 +379,8 @@ def create_app_icon() -> QIcon:
             p.drawLine(int(round(x * scale)), int(round(y1 * scale)), int(round(x * scale)), int(round(y2 * scale)))
         p.end()
         icon.addPixmap(pix)
+    if QGuiApplication.instance() is not None:
+        _CACHED_APP_ICON = icon
     return icon
 
 

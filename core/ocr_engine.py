@@ -18,9 +18,10 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-import numpy as np
-
 from core.config import ENGINES_DIR
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 
 OCR_MODELS_DIR = ENGINES_DIR / "ocr"
@@ -104,8 +105,16 @@ _CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04FF]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z\u00C0-\u024F]")
 _CJK_CHAR_RE = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
 _WORD_SPAN_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF]+")
-_DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
-_DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
+_DET_MEAN: Any = None
+_DET_STD: Any = None
+
+
+def _get_det_mean_std() -> Tuple[Any, Any]:
+    global _DET_MEAN, _DET_STD
+    if _DET_MEAN is None or _DET_STD is None:
+        _DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
+        _DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
+    return _DET_MEAN, _DET_STD
 
 
 @dataclass
@@ -636,7 +645,8 @@ class OcrEngine:
         det_w = max(32, int(round((w_p * ratio) / 32.0)) * 32)
 
         resized = _resize_bgr_qimage(padded_bgr, det_w, det_h)
-        norm = (resized.astype(np.float32) / 255.0 - _DET_MEAN) / _DET_STD
+        det_mean, det_std = _get_det_mean_std()
+        norm = (resized.astype(np.float32) / 255.0 - det_mean) / det_std
         tensor = np.ascontiguousarray(np.transpose(norm, (2, 0, 1))[None, ...], dtype=np.float32)
 
         input_name = sess.get_inputs()[0].name

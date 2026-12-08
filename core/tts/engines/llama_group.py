@@ -6,7 +6,9 @@ from __future__ import annotations
 
 from typing import Any, Optional, Tuple
 
-import numpy as np
+from core.lazy_import import lazy_module
+
+np = lazy_module("numpy")
 
 from core.text_normalizer import format_stress_marks
 from core.tts.base import TTSEngineAdapter
