@@ -317,8 +317,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 
     # Розпізнавання тексту з екрана (OCR)
     "ocr_enabled": False,
-    "ocr_auto_speak": False,
-    "ocr_lang_mode": "auto",
 
     # 3. Субтитри OBS
     "obs_enabled": True,

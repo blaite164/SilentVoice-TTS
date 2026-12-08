@@ -418,6 +418,23 @@ def set_window_capture_excluded(hwnd: int, excluded: bool) -> bool:
         return False
 
 
+def set_window_transitions_disabled(hwnd: int, disabled: bool = True) -> bool:
+    """Вимикає системну DWM-анімацію появи/зникнення вікна (DWMWA_TRANSITIONS_FORCEDISABLED)."""
+    if not hwnd:
+        return False
+    try:
+        val = ctypes.c_int(1 if disabled else 0)
+        hr = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(int(hwnd)),
+            3,
+            ctypes.byref(val),
+            ctypes.sizeof(val),
+        )
+        return int(hr) == 0
+    except Exception:
+        return False
+
+
 def apply_overlay_ex_styles(hwnd: int, click_through: bool = True, no_activate: bool = True) -> None:
     """
     Налаштовує розширені стилі вікна оверлею:

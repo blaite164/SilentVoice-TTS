@@ -19,6 +19,7 @@ from core.ocr_engine import (
     OcrLineBox,
     _extract_yaml_character_dict,
     ctc_greedy_decode,
+    is_ocr_installed,
     join_ocr_lines,
     qimage_to_bgr_array,
     repair_mixed_script_homoglyphs,
@@ -141,6 +142,106 @@ class OcrPureLogicTests(unittest.TestCase):
         self.assertEqual(bgr.shape, (19, 33, 3))
         self.assertEqual(tuple(int(x) for x in bgr[0, 0]), (56, 34, 12))
 
+    def test_is_ocr_installed_requires_both_base_and_cjk_packs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            for fname in ("ppocrv5_mobile_det.onnx", "eslav_rec.onnx", "eslav_dict.txt", "latin_rec.onnx", "latin_dict.txt"):
+                (mdir / fname).write_bytes(b"stub")
+            self.assertFalse(is_ocr_installed(mdir))
+
+            (mdir / "cjk_rec.onnx").write_bytes(b"stub")
+            (mdir / "cjk_inference.yml").write_text("character_dict:\n  - a\n", encoding="utf-8")
+            self.assertTrue(is_ocr_installed(mdir))
+
+    def test_auto_mode_uses_cjk_only_when_needed_and_skips_it_for_clear_cyrillic_english(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            for fname in (
+                "ppocrv5_mobile_det.onnx",
+                "eslav_rec.onnx",
+                "eslav_dict.txt",
+                "latin_rec.onnx",
+                "latin_dict.txt",
+                "cjk_rec.onnx",
+                "cjk_inference.yml",
+            ):
+                (mdir / fname).write_bytes(b"stub")
+
+            eng = OcrEngine(models_dir=mdir)
+            img = np.zeros((160, 420, 3), dtype=np.uint8)
+            boxes = [(10, 10, 260, 44), (10, 60, 260, 94)]
+            calls: list[str] = []
+
+            def _spans(s: str):
+                return [(i * 2, i * 2 + 2) for i in range(len(s))]
+
+            # Case 1: clear Ukrainian + English -> cjk is never invoked
+            def fake_clear(crops_in, pack: str):
+                calls.append(pack)
+                s0 = "Привіт Steam"
+                s1 = "Швидкий тест"
+                if pack == "eslav":
+                    return [
+                        (s0, 0.96, _spans(s0), float(len(s0) * 2)),
+                        (s1, 0.95, _spans(s1), float(len(s1) * 2)),
+                    ]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_clear),
+            ):
+                out_clear, _ms = eng.recognize_bgr(img)
+            self.assertEqual(out_clear, "Привіт Steam\nШвидкий тест")
+            self.assertNotIn("cjk", calls)
+
+            # Case 2: low-confidence Japanese line triggers cjk automatically
+            calls.clear()
+
+            def fake_cjk(crops_in, pack: str):
+                calls.append(pack)
+                if pack == "eslav":
+                    return [
+                        ("Привіт", 0.96, _spans("Привіт"), 12.0),
+                        ("??", 0.42, _spans("??"), 4.0),
+                    ]
+                if pack == "latin":
+                    return [("?!", 0.40, _spans("?!"), 4.0)]
+                if pack == "cjk":
+                    return [("日本語テスト", 0.93, _spans("日本語テスト"), 12.0)]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_cjk),
+            ):
+                out_jp, _ms = eng.recognize_bgr(img)
+            self.assertEqual(out_jp, "Привіт\n日本語テスト")
+            self.assertIn("cjk", calls)
+
+            # Case 3: mixed CJK + English line where eslav drops CJK chars and only reads 'Hello' with high conf
+            calls.clear()
+            boxes_mix = [(10, 10, 260, 44)]
+
+            def fake_cjk_mixed(crops_in, pack: str):
+                calls.append(pack)
+                if pack == "eslav":
+                    shifted_spans = [(12 + i * 2, 12 + i * 2 + 2) for i in range(len("Hello"))]
+                    return [("Hello", 0.99, shifted_spans, 22.0)]
+                if pack == "latin":
+                    return [("Hello", 0.99, [(12, 14)], 22.0)]
+                if pack == "cjk":
+                    return [("中文测试 Hello", 0.91, [(0, 2)], 22.0)]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes_mix),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_cjk_mixed),
+            ):
+                out_zh_en, _ms = eng.recognize_bgr(img)
+            self.assertEqual(out_zh_en, "中文测试 Hello")
+            self.assertIn("cjk", calls)
+
 
 class OcrUiAndHotkeyTests(unittest.TestCase):
     def test_keyboard_hook_parses_ocr_hotkey_and_enabled_flag(self) -> None:
@@ -161,45 +262,68 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         self.assertEqual(mgr._hk_ocr_screen.mods, frozenset({"ctrl", "alt"}))
         self.assertEqual(mgr._hk_ocr_screen.vk, ord("O"))
 
-    def test_ocr_result_dialog_copy_speak_selection_and_recapture(self) -> None:
+    def test_fallback_input_window_ocr_mode_copy_speak_theme_and_instant_hide(self) -> None:
         from PySide6.QtGui import QTextCursor
         from PySide6.QtWidgets import QApplication
-        from ui.ocr_overlay import OcrResultDialog
+        from core.config import config
+        from ui.overlay_window import FallbackInputWindow
 
         _app = QApplication.instance() or QApplication([])
-        dlg = OcrResultDialog()
-        spoken: list[str] = []
-        recap: list[bool] = []
-        dlg.speak_requested.connect(spoken.append)
-        dlg.recapture_requested.connect(lambda: recap.append(True))
-
+        orig = dict(config._data)
         try:
-            dlg.set_result("Перший рядок\nSecond line", elapsed_ms=142)
-            self.assertTrue(dlg.speak_btn.isEnabled())
-            self.assertTrue(dlg.copy_btn.isEnabled())
+            normal_win = FallbackInputWindow()
+            ocr_win = FallbackInputWindow(ocr_mode=True)
+            spoken: list[str] = []
+            ocr_win.text_submitted.connect(spoken.append)
 
-            # Clicking Speak without selection speaks full text
-            dlg.speak_btn.click()
-            self.assertEqual(spoken, ["Перший рядок\nSecond line"])
+            try:
+                self.assertTrue(normal_win.copy_btn.isHidden())
+                self.assertFalse(ocr_win.copy_btn.isHidden())
 
-            # Selecting second line speaks & copies only the selection
-            cur = dlg.text_edit.textCursor()
-            cur.setPosition(13)
-            cur.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
-            dlg.text_edit.setTextCursor(cur)
+                ocr_win.set_ocr_result("Перший рядок\nSecond line", elapsed_ms=142)
+                self.assertTrue(ocr_win.send_btn.isEnabled())
+                self.assertTrue(ocr_win.copy_btn.isEnabled())
 
-            dlg.speak_btn.click()
-            dlg.copy_btn.click()
-            self.assertEqual(spoken[-1], "Second line")
-            self.assertEqual(QApplication.clipboard().text(), "Second line")
+                # Clicking Speak without selection speaks full text and keeps window open/text intact
+                ocr_win.send_btn.click()
+                self.assertEqual(spoken, ["Перший рядок\nSecond line"])
+                self.assertTrue(ocr_win.isVisible())
+                self.assertEqual(ocr_win.input_edit.text(), "Перший рядок\nSecond line")
 
-            dlg.recapture_btn.click()
-            self.assertEqual(recap, [True])
+                # Selecting second line speaks & copies only the selection
+                cur = ocr_win.input_edit.textCursor()
+                cur.setPosition(13)
+                cur.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
+                ocr_win.input_edit.setTextCursor(cur)
+
+                ocr_win.send_btn.click()
+                ocr_win.copy_btn.click()
+                self.assertEqual(spoken[-1], "Second line")
+                self.assertEqual(QApplication.clipboard().text(), "Second line")
+
+                # Overlay settings from "Текст на екрані" update OCR window theme
+                config._data["overlay_bg_color"] = "#223344"
+                config._data["overlay_font_size"] = 22
+                config._data["overlay_elements_opacity"] = 80
+                ocr_win.apply_theme_from_config()
+                self.assertEqual(ocr_win._bg_paint_color.name().lower(), "#223344")
+                self.assertIn("font-size: 22px;", ocr_win.input_edit.styleSheet())
+                self.assertAlmostEqual(ocr_win.copy_btn.graphicsEffect().opacity(), 0.80, places=2)
+
+                # Instant hide for re-capture drops opacity to 0 and hides immediately
+                ocr_win.hide_instantly_for_capture()
+                self.assertFalse(ocr_win.isVisible())
+                self.assertEqual(ocr_win.windowOpacity(), 0.0)
+            finally:
+                normal_win.close()
+                normal_win.deleteLater()
+                ocr_win.close()
+                ocr_win.deleteLater()
+                QApplication.processEvents()
         finally:
-            dlg.close()
-            dlg.deleteLater()
+            config._data = orig
 
-    def test_main_window_ocr_card_updates_config_and_auto_speaks_when_enabled(self) -> None:
+    def test_main_window_simplified_ocr_card_and_overlay_window_sync(self) -> None:
         from PySide6.QtWidgets import QApplication
         from core.config import config
         from ui.main_window import MainWindow
@@ -209,28 +333,37 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         try:
             with (
                 patch.object(config, "save", return_value=None),
-                patch("core.ocr_engine.is_ocr_base_installed", return_value=True),
-                patch("core.ocr_engine.is_ocr_cjk_installed", return_value=False),
+                patch("core.ocr_engine.is_ocr_installed", return_value=True),
                 patch("ui.main_window.tts_manager.speak") as mock_speak,
             ):
                 win = MainWindow()
                 try:
-                    win.ocr_enable_chk.setChecked(True)
-                    win.ocr_auto_speak_chk.setChecked(True)
-                    self.assertTrue(config.get("ocr_enabled"))
-                    self.assertTrue(config.get("ocr_auto_speak"))
+                    self.assertFalse(hasattr(win, "ocr_lang_combo"))
+                    self.assertFalse(hasattr(win, "ocr_auto_speak_chk"))
+                    self.assertFalse(hasattr(win, "ocr_cjk_btn"))
+                    self.assertFalse(win.ocr_capture_now_btn.isHidden())
 
-                    win._on_ocr_recognition_finished("Текст із картинки and English", 115, "")
-                    self.assertIsNotNone(win._ocr_result_dialog)
-                    assert win._ocr_result_dialog is not None
-                    self.assertEqual(win._ocr_result_dialog.text_edit.toPlainText(), "Текст із картинки and English")
+                    win.ocr_enable_chk.setChecked(True)
+                    self.assertTrue(config.get("ocr_enabled"))
+
+                    req_id = win._ocr_request_seq
+                    win._on_ocr_recognition_finished(req_id, "Текст із картинки and English", 115, "")
+                    self.assertEqual(win.ocr_window.input_edit.text(), "Текст із картинки and English")
+                    mock_speak.assert_not_called()
+
+                    # Overlay theme preview syncs both fallback_window and ocr_window even in text_only style
+                    config._data["overlay_bg_color"] = "#102030"
+                    win._apply_overlay_preview("text_only")
+                    self.assertEqual(win.ocr_window._bg_paint_color.name().lower(), "#102030")
+
+                    # Submitting OCR window speaks via Selection Reader TTS
+                    win.ocr_window.send_btn.click()
                     mock_speak.assert_called_once()
                     self.assertEqual(mock_speak.call_args.args[0], "Текст із картинки and English")
                     self.assertTrue(mock_speak.call_args.kwargs.get("is_selection_reader"))
                 finally:
-                    if win._ocr_result_dialog is not None:
-                        win._ocr_result_dialog.close()
-                        win._ocr_result_dialog.deleteLater()
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
                     win.close()
                     win.deleteLater()
                     QApplication.processEvents()

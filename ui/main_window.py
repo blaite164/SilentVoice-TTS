@@ -1578,7 +1578,7 @@ class MainWindow(QMainWindow):
     selection_reader_captured = Signal(str, str)
     ocr_install_progress = Signal(int, str)
     ocr_install_finished = Signal(bool, str, str)
-    ocr_recognition_finished = Signal(str, int, str)
+    ocr_recognition_finished = Signal(int, str, int, str)
     startup_update_found = Signal(object)
     vbcable_progress = Signal(int)
     vbcable_finished = Signal(bool, str)
@@ -1652,7 +1652,8 @@ class MainWindow(QMainWindow):
         self._ocr_download_busy = False
         self._ocr_download_cancel: Optional[threading.Event] = None
         self._ocr_coordinator = None
-        self._ocr_result_dialog = None
+        self._ocr_request_seq = 0
+        self._last_ocr_spoken_text = ""
         self._ocr_last_screen_geom = None
         self._engine_cards_ui: Dict[str, Dict[str, QWidget]] = {}
         self._ffmpeg_ui_bars: List[Dict[str, Any]] = []
@@ -1691,6 +1692,7 @@ class MainWindow(QMainWindow):
         # 1. Екранний текст, запасне вікно вводу та глобальний перехоплювач клавіш
         self.overlay = ScreenOverlayWindow()
         self.fallback_window = FallbackInputWindow()
+        self.ocr_window = FallbackInputWindow(ocr_mode=True)
         self.keyboard_hook = KeyboardHookManager(self)
         self.keyboard_hook.update_from_config(config.data)
 
@@ -5295,40 +5297,22 @@ class MainWindow(QMainWindow):
         ocr_hk_row.addWidget(ocr_rec_btn)
         ocr_lay.addLayout(ocr_hk_row)
 
-        self.ocr_auto_speak_chk = QCheckBox(
-            tr("ocr.auto_speak_chk", "Одразу озвучувати текст після розпізнавання")
-        )
-        self.ocr_auto_speak_chk.setChecked(bool(config.get("ocr_auto_speak", False)))
-        ocr_lay.addWidget(self.ocr_auto_speak_chk)
-
-        ocr_lang_row = QHBoxLayout()
-        ocr_lang_row.setSpacing(8)
-        ocr_lang_row.addWidget(QLabel(tr("ocr.lang_mode_lbl", "Мови розпізнавання:")))
-        self.ocr_lang_combo = QComboBox()
-        ocr_lang_row.addWidget(self.ocr_lang_combo, 1)
-        ocr_lay.addLayout(ocr_lang_row)
-
         ocr_act_row = QHBoxLayout()
         ocr_act_row.setSpacing(8)
 
-        self.ocr_capture_now_btn = QPushButton(tr("ocr.capture_now_btn", "📷 Розпізнати зараз"))
+        self.ocr_capture_now_btn = QPushButton(tr("ocr.capture_now_btn", "📷 Виділити текст на екрані"))
         self.ocr_capture_now_btn.setObjectName("primaryBtn")
         self.ocr_capture_now_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ocr_capture_now_btn.clicked.connect(self._start_ocr_capture)
         ocr_act_row.addWidget(self.ocr_capture_now_btn)
 
-        self.ocr_cjk_btn = QPushButton(tr("ocr.install_cjk_btn", "🌏 + Азійські (~17 МБ)"))
-        self.ocr_cjk_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.ocr_cjk_btn.clicked.connect(lambda: self._on_ocr_install_or_delete_clicked("cjk"))
-        ocr_act_row.addWidget(self.ocr_cjk_btn)
-
         ocr_act_row.addStretch(1)
 
-        self.ocr_base_btn = QPushButton(tr("ocr.install_base_btn", "📥 Встановити (~21 МБ)"))
-        self.ocr_base_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        _fit_compact_action_btn(self.ocr_base_btn)
-        self.ocr_base_btn.clicked.connect(lambda: self._on_ocr_install_or_delete_clicked("base"))
-        ocr_act_row.addWidget(self.ocr_base_btn)
+        self.ocr_action_btn = QPushButton(tr("ocr.install_btn", "📥 Встановити OCR (~37 МБ)"))
+        self.ocr_action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        _fit_compact_action_btn(self.ocr_action_btn)
+        self.ocr_action_btn.clicked.connect(self._on_ocr_install_or_delete_clicked)
+        ocr_act_row.addWidget(self.ocr_action_btn)
 
         self.ocr_cancel_dl_btn = QPushButton(tr("tts.dl.cancel_btn", "✕ Скасувати"))
         self.ocr_cancel_dl_btn.setProperty("class", "dangerBtn")
@@ -5438,8 +5422,6 @@ class MainWindow(QMainWindow):
 
         self._refresh_ocr_ui_state()
         self.ocr_enable_chk.toggled.connect(lambda _c: self._save_ocr_settings())
-        self.ocr_auto_speak_chk.toggled.connect(lambda _c: self._save_ocr_settings())
-        self.ocr_lang_combo.currentIndexChanged.connect(lambda _i: self._save_ocr_settings())
 
         scroll.setWidget(content)
         return scroll
@@ -5641,41 +5623,16 @@ class MainWindow(QMainWindow):
 
         self._on_selection_reader_captured(read_clipboard_text(), "clipboard")
 
-    def _refresh_ocr_lang_combo(self) -> None:
-        if not hasattr(self, "ocr_lang_combo"):
-            return
-        from core.ocr_engine import is_ocr_cjk_installed
-
-        cur_mode = str(config.get("ocr_lang_mode", "auto") or "auto").strip().lower()
-        items = [
-            ("auto", tr("ocr.lang.auto", "Авто (усі встановлені мови разом)")),
-            ("eslav", tr("ocr.lang.eslav", "Кирилиця + Англійська (UK / RU / EN)")),
-            ("latin", tr("ocr.lang.latin", "Європейські (EN / DE / ES / FR / PL)")),
-        ]
-        if is_ocr_cjk_installed():
-            items.append(("cjk", tr("ocr.lang.cjk", "Азійські + Англійська (ZH / JA / EN)")))
-
-        self.ocr_lang_combo.blockSignals(True)
-        self.ocr_lang_combo.clear()
-        sel_idx = 0
-        for i, (code, title) in enumerate(items):
-            self.ocr_lang_combo.addItem(title, code)
-            if code == cur_mode:
-                sel_idx = i
-        self.ocr_lang_combo.setCurrentIndex(sel_idx)
-        self.ocr_lang_combo.blockSignals(False)
-
     def _refresh_ocr_ui_state(self) -> None:
         if not hasattr(self, "ocr_status_lbl"):
             return
-        from core.ocr_engine import is_ocr_base_installed, is_ocr_cjk_installed
+        from core.ocr_engine import is_ocr_installed
 
-        base_ok = is_ocr_base_installed()
-        cjk_ok = is_ocr_cjk_installed()
+        installed = is_ocr_installed()
         enabled = bool(self.ocr_enable_chk.isChecked()) if hasattr(self, "ocr_enable_chk") else bool(config.get("ocr_enabled", False))
         busy = bool(getattr(self, "_ocr_download_busy", False))
 
-        if not base_ok:
+        if not installed:
             self.ocr_status_lbl.setText(tr("ocr.status.not_installed", "📦 Не встановлено"))
             self.ocr_status_lbl.setStyleSheet("font-size: 12px; color: #FBBF24;")
         elif enabled:
@@ -5685,66 +5642,42 @@ class MainWindow(QMainWindow):
             self.ocr_status_lbl.setText(tr("reader.status.off", "⚪ Вимкнено"))
             self.ocr_status_lbl.setStyleSheet("font-size: 12px; color: #AAB4C8;")
 
-        self.ocr_capture_now_btn.setEnabled(base_ok and not busy)
-        self.ocr_cjk_btn.setVisible(base_ok and not busy)
-        self.ocr_cjk_btn.setEnabled(not busy)
-        if cjk_ok:
-            self.ocr_cjk_btn.setText(tr("ocr.delete_cjk_btn", "🗑️ Азійські OCR"))
-            self.ocr_cjk_btn.setProperty("class", "dangerBtn")
-        else:
-            self.ocr_cjk_btn.setText(tr("ocr.install_cjk_btn", "🌏 + Азійські (~17 МБ)"))
-            self.ocr_cjk_btn.setProperty("class", "")
-        st_cjk = self.ocr_cjk_btn.style()
-        if st_cjk is not None:
-            st_cjk.unpolish(self.ocr_cjk_btn)
-            st_cjk.polish(self.ocr_cjk_btn)
+        self.ocr_capture_now_btn.setVisible(installed and not busy)
+        self.ocr_capture_now_btn.setEnabled(installed and not busy)
 
-        self.ocr_base_btn.setVisible(not busy)
-        if base_ok:
-            self.ocr_base_btn.setText(tr("ui_167", "🗑️ Видалити"))
-            self.ocr_base_btn.setProperty("class", "dangerBtn")
+        self.ocr_action_btn.setVisible(not busy)
+        if installed:
+            self.ocr_action_btn.setText(tr("ocr.delete_btn", "🗑️ Видалити OCR"))
+            self.ocr_action_btn.setProperty("class", "dangerBtn")
         else:
-            self.ocr_base_btn.setText(tr("ocr.install_base_btn", "📥 Встановити (~21 МБ)"))
-            self.ocr_base_btn.setProperty("class", "primaryBtn")
-        _fit_compact_action_btn(self.ocr_base_btn)
+            self.ocr_action_btn.setText(tr("ocr.install_btn", "📥 Встановити OCR (~37 МБ)"))
+            self.ocr_action_btn.setProperty("class", "primaryBtn")
+        _fit_compact_action_btn(self.ocr_action_btn)
 
         self.ocr_cancel_dl_btn.setVisible(busy)
         self.ocr_prog_bar.setVisible(busy)
         self.ocr_prog_label.setVisible(busy)
-        self._refresh_ocr_lang_combo()
 
     def _save_ocr_settings(self, *_args: Any) -> None:
         if not hasattr(self, "ocr_enable_chk"):
             return
-        mode = str(self.ocr_lang_combo.currentData() or "auto").strip().lower()
-        config.update({
-            "ocr_enabled": self.ocr_enable_chk.isChecked(),
-            "ocr_auto_speak": self.ocr_auto_speak_chk.isChecked(),
-            "ocr_lang_mode": mode,
-        })
+        config.set("ocr_enabled", self.ocr_enable_chk.isChecked())
         self._refresh_ocr_ui_state()
         self._refresh_ocr_hotkey_availability()
         if hasattr(self, "keyboard_hook"):
             self.keyboard_hook.update_from_config(config.data)
 
-    def _on_ocr_install_or_delete_clicked(self, pack: str) -> None:
-        from core.ocr_engine import delete_ocr_models, is_ocr_base_installed, is_ocr_cjk_installed, ocr_engine
+    def _on_ocr_install_or_delete_clicked(self) -> None:
+        from core.ocr_engine import delete_ocr_models, is_ocr_installed, ocr_engine
 
         if self._ocr_download_busy:
             return
-        is_installed = is_ocr_cjk_installed() if pack == "cjk" else is_ocr_base_installed()
-        if is_installed:
-            msg = (
-                tr("ocr.confirm.delete_cjk", "Видалити додатковий пакет азійських мов OCR?")
-                if pack == "cjk"
-                else tr("ocr.confirm.delete_base", "Видалити встановлені моделі OCR із комп'ютера?")
-            )
+        if is_ocr_installed():
+            msg = tr("ocr.confirm.delete", "Видалити файли розпізнавання тексту (OCR) із комп'ютера?")
             if QMessageBox.question(self, tr("common.confirm", "Підтвердження"), msg) != QMessageBox.StandardButton.Yes:
                 return
             ocr_engine.unload()
-            delete_ocr_models("all" if pack == "base" else "cjk")
-            if pack == "cjk" and str(config.get("ocr_lang_mode", "auto")) == "cjk":
-                config.set("ocr_lang_mode", "auto")
+            delete_ocr_models("all")
             self._refresh_ocr_ui_state()
             return
 
@@ -5752,7 +5685,7 @@ class MainWindow(QMainWindow):
         cancel_ev = threading.Event()
         self._ocr_download_cancel = cancel_ev
         self.ocr_prog_bar.setValue(0)
-        self.ocr_prog_label.setText(tr("ocr.dl.preparing", "Підготовка до завантаження OCR-моделей..."))
+        self.ocr_prog_label.setText(tr("ocr.dl.preparing", "Підготовка до завантаження OCR..."))
         self._refresh_ocr_ui_state()
 
         def _dl_worker() -> None:
@@ -5762,7 +5695,7 @@ class MainWindow(QMainWindow):
             err_msg = ""
             try:
                 install_ocr_models(
-                    pack=pack,
+                    pack="all",
                     on_progress=lambda p, lbl: self.ocr_install_progress.emit(int(p), str(lbl)),
                     cancel_event=cancel_ev,
                 )
@@ -5771,7 +5704,7 @@ class MainWindow(QMainWindow):
                 err_msg = "" if cancel_ev.is_set() else str(exc)
             finally:
                 try:
-                    self.ocr_install_finished.emit(ok, pack, err_msg)
+                    self.ocr_install_finished.emit(ok, "all", err_msg)
                 except RuntimeError:
                     pass
 
@@ -5789,13 +5722,14 @@ class MainWindow(QMainWindow):
             self.ocr_prog_label.setText(f"{pct}% • {label}")
 
     def _on_ocr_install_finished(self, ok: bool, pack: str, err_msg: str) -> None:
+        _ = pack
         self._ocr_download_busy = False
         self._ocr_download_cancel = None
-        if ok and pack == "base" and hasattr(self, "ocr_enable_chk") and not self.ocr_enable_chk.isChecked():
+        if ok and hasattr(self, "ocr_enable_chk") and not self.ocr_enable_chk.isChecked():
             self.ocr_enable_chk.setChecked(True)
         self._refresh_ocr_ui_state()
         if not ok and err_msg:
-            ErrorPopupDialog(err_msg, tr("ui_168", "Помилка завантаження"), self).show()
+            ErrorPopupDialog(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"), self).show()
 
     def _ensure_ocr_coordinator(self):
         if self._ocr_coordinator is None:
@@ -5807,42 +5741,32 @@ class MainWindow(QMainWindow):
             self._ocr_coordinator = coord
         return self._ocr_coordinator
 
-    def _ensure_ocr_result_dialog(self):
-        if self._ocr_result_dialog is None:
-            from ui.ocr_overlay import OcrResultDialog
-
-            dlg = OcrResultDialog(self)
-            dlg.speak_requested.connect(self._on_ocr_dialog_speak_requested)
-            dlg.recapture_requested.connect(lambda: QTimer.singleShot(90, self._start_ocr_capture))
-            self._ocr_result_dialog = dlg
-        return self._ocr_result_dialog
-
     def _on_ocr_screen_hotkey(self) -> None:
         if not bool(config.get("ocr_enabled", False)):
             return
         self._start_ocr_capture()
 
     def _start_ocr_capture(self) -> None:
-        from core.ocr_engine import is_ocr_base_installed
+        from core.ocr_engine import is_ocr_installed
 
         if self._ocr_capture_busy:
             return
-        if not is_ocr_base_installed():
+        if not is_ocr_installed():
             ans = QMessageBox.question(
                 self,
                 tr("ocr.card.title", "📷 Розпізнавання тексту з екрана (OCR)"),
                 tr(
                     "ocr.prompt.install",
-                    "Моделі OCR (~21 МБ) ще не встановлено.\nВстановити їх зараз для офлайн-розпізнавання тексту з екрана?",
+                    "Файли розпізнавання тексту (OCR, ~37 МБ) ще не встановлено.\nВстановити їх зараз?",
                 ),
             )
             if ans == QMessageBox.StandardButton.Yes:
-                self._on_ocr_install_or_delete_clicked("base")
+                self._on_ocr_install_or_delete_clicked()
             return
 
-        if self._ocr_result_dialog is not None and self._ocr_result_dialog.isVisible():
-            self._ocr_result_dialog.hide()
-            QApplication.processEvents()
+        self._ocr_request_seq += 1
+        if hasattr(self, "ocr_window") and self.ocr_window.isVisible():
+            self.ocr_window.hide_instantly_for_capture()
 
         coord = self._ensure_ocr_coordinator()
         self._ocr_capture_busy = True
@@ -5855,11 +5779,8 @@ class MainWindow(QMainWindow):
     def _on_ocr_region_captured(self, qimg: Any, screen_geom: Any) -> None:
         self._ocr_capture_busy = False
         self._ocr_last_screen_geom = screen_geom
-        dlg = self._ensure_ocr_result_dialog()
-        dlg.set_loading()
-        dlg.show_on_screen(screen_geom)
-
-        lang_mode = str(config.get("ocr_lang_mode", "auto") or "auto").strip().lower()
+        req_id = self._ocr_request_seq
+        self.ocr_window.open_for_ocr_loading()
 
         def _ocr_worker() -> None:
             from core.ocr_engine import ocr_engine
@@ -5868,24 +5789,21 @@ class MainWindow(QMainWindow):
             elapsed_ms = 0
             err_msg = ""
             try:
-                text, elapsed_ms = ocr_engine.recognize_qimage(qimg, lang_mode=lang_mode)
+                text, elapsed_ms = ocr_engine.recognize_qimage(qimg)
             except Exception as exc:
                 err_msg = str(exc)
             finally:
                 try:
-                    self.ocr_recognition_finished.emit(text, int(elapsed_ms), err_msg)
+                    self.ocr_recognition_finished.emit(req_id, text, int(elapsed_ms), err_msg)
                 except RuntimeError:
                     pass
 
         threading.Thread(target=_ocr_worker, daemon=True).start()
 
-    def _on_ocr_recognition_finished(self, text: str, elapsed_ms: int, err_msg: str) -> None:
-        dlg = self._ensure_ocr_result_dialog()
-        dlg.set_result(text, elapsed_ms, err_msg)
-        if not dlg.isVisible():
-            dlg.show_on_screen(self._ocr_last_screen_geom)
-        if not err_msg and text and text.strip() and bool(config.get("ocr_auto_speak", False)):
-            self._on_ocr_dialog_speak_requested(text)
+    def _on_ocr_recognition_finished(self, req_id: int, text: str, elapsed_ms: int, err_msg: str) -> None:
+        if req_id != self._ocr_request_seq:
+            return
+        self.ocr_window.set_ocr_result(text, elapsed_ms, err_msg)
 
     def _on_ocr_dialog_speak_requested(self, raw_text: str) -> None:
         from core.selection_reader import clean_selection_text
@@ -5897,7 +5815,18 @@ class MainWindow(QMainWindow):
         )
         if not cleaned:
             return
+        self._last_ocr_spoken_text = cleaned
         self._speak_selection_reader_text(cleaned, "ocr")
+
+    def _on_ocr_stop_requested(self) -> None:
+        tts_manager.stop_selection_tts()
+        tts_manager.stop_current()
+
+    def _on_ocr_repeat_requested(self) -> None:
+        if self._last_ocr_spoken_text:
+            self._speak_selection_reader_text(self._last_ocr_spoken_text, "ocr")
+            return
+        tts_manager.repeat_last()
 
     def _build_tts_tab_twitch_chat(self) -> QWidget:
         """Вкладка налаштувань читання чату Twitch (хто, як, фільтри та жива стрічка)."""
@@ -6727,6 +6656,10 @@ class MainWindow(QMainWindow):
             self.fallback_window.sync_reaction_button_visibility()
             if self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
                 self.fallback_window._sync_tag_picker()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.sync_reaction_button_visibility()
+            if self.ocr_window.isVisible() and self.ocr_window._tag_picker.isVisible():
+                self.ocr_window._sync_tag_picker()
         if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
             self.test_voice_reaction_controller.sync_picker()
 
@@ -6736,6 +6669,8 @@ class MainWindow(QMainWindow):
             self.overlay.preview_tag_picker_style(style)
         if hasattr(self, "fallback_window") and self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
             self.fallback_window._sync_tag_picker()
+        if hasattr(self, "ocr_window") and self.ocr_window.isVisible() and self.ocr_window._tag_picker.isVisible():
+            self.ocr_window._sync_tag_picker()
 
     def _on_reaction_hotkey_triggered(self, tag: str) -> None:
         """Вставляє звукову команду за біндом у відкрите вікно вводу."""
@@ -9814,6 +9749,10 @@ class MainWindow(QMainWindow):
             self.fallback_window.sync_reaction_button_visibility()
             if self.fallback_window.isVisible() and self.fallback_window._tag_picker.isVisible():
                 self.fallback_window._sync_tag_picker()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.sync_reaction_button_visibility()
+            if self.ocr_window.isVisible() and self.ocr_window._tag_picker.isVisible():
+                self.ocr_window._sync_tag_picker()
         if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
             self.test_voice_reaction_controller.sync_picker()
         if hasattr(self, "test_voice_reaction_controller") and self.test_voice_reaction_controller._tag_picker.isVisible():
@@ -10489,11 +10428,14 @@ class MainWindow(QMainWindow):
         self._apply_overlay_preview(style)
 
     def _apply_overlay_preview(self, style: str) -> None:
-        if style == "interactive_window":
-            self.fallback_window.apply_theme_from_config()
-            if self.fallback_window.isVisible():
-                self.fallback_window.reposition_only()
-        else:
+        self.fallback_window.apply_theme_from_config()
+        if self.fallback_window.isVisible():
+            self.fallback_window.reposition_only()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.apply_theme_from_config()
+            if self.ocr_window.isVisible():
+                self.ocr_window.reposition_only()
+        if style != "interactive_window":
             self.overlay.reposition()
             if self.overlay.isVisible() and self.overlay._mode == "preview":
                 self.overlay.update()
@@ -10510,6 +10452,8 @@ class MainWindow(QMainWindow):
                 self.overlay.update()
         if hasattr(self, "fallback_window"):
             self.fallback_window.sync_draggable_cursor()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.sync_draggable_cursor()
 
     def _on_toggle_overlay_move_mode(self) -> None:
         new_state = not self.overlay.is_move_mode
@@ -10610,6 +10554,10 @@ class MainWindow(QMainWindow):
         config.update(upd)
         self.keyboard_hook.update_from_config(config.data)
         self.fallback_window.apply_theme_from_config()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.apply_theme_from_config()
+            if self.ocr_window.isVisible():
+                self.ocr_window.reposition_only()
         if hasattr(self, "chk_overlay_draggable"):
             self.chk_overlay_draggable.blockSignals(True)
             self.chk_overlay_draggable.setChecked(False)
@@ -10654,6 +10602,9 @@ class MainWindow(QMainWindow):
                 if is_obs:
                     obs_server.broadcast_style()
                 else:
+                    self.fallback_window.apply_theme_from_config()
+                    if hasattr(self, "ocr_window"):
+                        self.ocr_window.apply_theme_from_config()
                     self.overlay.show_preview()
 
     def _on_hide_from_capture_toggled(self, checked: bool) -> None:
@@ -10725,6 +10676,8 @@ class MainWindow(QMainWindow):
         set_window_capture_excluded(int(self.winId()), False)
         self.overlay.update_capture_affinity()
         self.fallback_window.update_capture_affinity()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.update_capture_affinity()
 
     # ──────────────────────────────────────────────────────────────────
     # РОЗДІЛ 5: Субтитри для OBS (для стрімерів)
@@ -12657,6 +12610,8 @@ class MainWindow(QMainWindow):
             self._rebuild_tray_menu()
             self.overlay.retranslate_ui()
             self.fallback_window.retranslate_ui()
+            if hasattr(self, "ocr_window"):
+                self.ocr_window.retranslate_ui()
         finally:
             self.setUpdatesEnabled(True)
 
@@ -13417,7 +13372,7 @@ class MainWindow(QMainWindow):
             self,
             getattr(self, "overlay", None),
             getattr(self, "fallback_window", None),
-            getattr(self, "_ocr_result_dialog", None),
+            getattr(self, "ocr_window", None),
             getattr(self, "tray", None),
         ):
             if w_obj is not None:
@@ -13499,6 +13454,8 @@ class MainWindow(QMainWindow):
                 pass
         self.overlay.close()
         self.fallback_window.close()
+        if hasattr(self, "ocr_window"):
+            self.ocr_window.close()
         self.tray.hide()
         QApplication.quit()
 
@@ -13552,6 +13509,11 @@ class MainWindow(QMainWindow):
         self.fallback_window.repeat_requested.connect(tts_manager.repeat_last)
         self.fallback_window.live_text_changed.connect(obs_server.broadcast_live_typing)
         self.fallback_window.input_edit.textChanged.connect(lambda _t: self._arm_input_inactivity_timer())
+
+        self.ocr_window.text_submitted.connect(self._on_ocr_dialog_speak_requested)
+        self.ocr_window.position_changed.connect(self._on_overlay_dragged)
+        self.ocr_window.stop_requested.connect(self._on_ocr_stop_requested)
+        self.ocr_window.repeat_requested.connect(self._on_ocr_repeat_requested)
 
         self._input_inactivity_timer = QTimer(self)
         self._input_inactivity_timer.setSingleShot(True)

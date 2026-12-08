@@ -73,6 +73,8 @@ _CJK_MODEL_FILES: Tuple[Tuple[str, str, int, str], ...] = (
     ),
 )
 
+_ALL_MODEL_FILES: Tuple[Tuple[str, str, int, str], ...] = _BASE_MODEL_FILES + _CJK_MODEL_FILES
+
 # Візуально тотожні символи між кирилицею та латиницею для постобробки змішаних слів
 _LAT_TO_CYR: Dict[str, str] = {
     "A": "А",
@@ -100,6 +102,7 @@ _CYR_TO_LAT: Dict[str, str] = {v: k for k, v in _LAT_TO_CYR.items()}
 
 _CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04FF]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z\u00C0-\u024F]")
+_CJK_CHAR_RE = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
 _WORD_SPAN_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF]+")
 _DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
 _DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
@@ -133,6 +136,11 @@ def is_ocr_cjk_installed(models_dir: Optional[Path] = None) -> bool:
         or ((root / "cjk_inference.yml").is_file() and (root / "cjk_inference.yml").stat().st_size > 0)
     )
     return has_onnx and has_dict
+
+
+def is_ocr_installed(models_dir: Optional[Path] = None) -> bool:
+    """Перевіряє, чи встановлено повний набір OCR-моделей для всіх мов."""
+    return is_ocr_base_installed(models_dir) and is_ocr_cjk_installed(models_dir)
 
 
 def _extract_yaml_character_dict(yml_text: str) -> List[str]:
@@ -261,7 +269,7 @@ def _download_ocr_file_direct(
 
 
 def install_ocr_models(
-    pack: str = "base",
+    pack: str = "all",
     on_progress: Optional[Callable[[int, str], None]] = None,
     cancel_event: Optional[threading.Event] = None,
     models_dir: Optional[Path] = None,
@@ -271,7 +279,12 @@ def install_ocr_models(
 
     root = models_dir or OCR_MODELS_DIR
     root.mkdir(parents=True, exist_ok=True)
-    specs = _CJK_MODEL_FILES if pack == "cjk" else _BASE_MODEL_FILES
+    if pack == "cjk":
+        specs = _CJK_MODEL_FILES
+    elif pack == "base":
+        specs = _BASE_MODEL_FILES
+    else:
+        specs = _ALL_MODEL_FILES
     total_bytes = max(1, sum(size for _, _, size, _ in specs))
     done_bytes = 0
 
@@ -312,7 +325,7 @@ def install_ocr_models(
         if on_progress is not None:
             on_progress(min(99 if idx + 1 < len(specs) else 100, int(done_bytes * 100 / total_bytes)), label)
 
-    if pack == "cjk" and (root / "cjk_inference.yml").is_file() and not (root / "cjk_dict.txt").is_file():
+    if (root / "cjk_inference.yml").is_file() and not (root / "cjk_dict.txt").is_file():
         _load_dict_chars(root / "cjk_dict.txt", yml_fallback=root / "cjk_inference.yml")
     if on_progress is not None:
         on_progress(100, "OK")
@@ -523,12 +536,14 @@ class OcrEngine:
         self._lock = threading.RLock()
         self._sessions: Dict[str, Any] = {}
         self._dicts: Dict[str, List[str]] = {}
+        self._prewarm_started = False
 
     def _create_session(self, model_path: Path) -> Any:
         import onnxruntime as ort
 
         opts = ort.SessionOptions()
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.log_severity_level = 3
         n_threads = max(1, min(4, (os.cpu_count() or 4)))
         opts.intra_op_num_threads = n_threads
         opts.inter_op_num_threads = 1
@@ -571,12 +586,40 @@ class OcrEngine:
         with self._lock:
             self._sessions.clear()
             self._dicts.clear()
+            self._prewarm_started = False
+
+    def prewarm_async(self) -> None:
+        """Фоновий прогрів детектора та базових розпізнавачів (`eslav` + `latin`) без `cjk`."""
+        with self._lock:
+            if (
+                "det" in self._sessions
+                and "eslav" in self._sessions
+                and "latin" in self._sessions
+            ):
+                return
+            if self._prewarm_started or not is_ocr_base_installed(self._models_dir):
+                return
+            self._prewarm_started = True
+
+        def _worker() -> None:
+            try:
+                self._get_detector()
+                self._get_recognizer("eslav")
+                if (self._models_dir / "latin_rec.onnx").is_file():
+                    self._get_recognizer("latin")
+            except Exception:
+                pass
+            finally:
+                with self._lock:
+                    self._prewarm_started = False
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _prepare_padded_image(self, bgr_img: np.ndarray) -> Tuple[np.ndarray, int]:
-        """Додає відступ по краях і м'яко підтягує невеликі скріншоти для чітких шрифтів."""
+        """Додає відступ по краях і м'яко підтягує лише дрібні фрагменти для чітких шрифтів."""
         h, w = bgr_img.shape[:2]
         work = bgr_img
-        if min(h, w) < 260 or max(h, w) < 720:
+        if min(h, w) < 110 or (h < 180 and w < 500):
             work = _resize_bgr_qimage(work, w * 2, h * 2)
         pad = 16
         padded = np.pad(work, ((pad, pad), (pad, pad), (0, 0)), mode="edge")
@@ -809,12 +852,49 @@ class OcrEngine:
                 self._refine_mixed_latin_words(crops, best_texts, best_packs, eslav_details)
 
             if has_cjk:
-                cjk_indices = [i for i, conf in enumerate(best_confs) if conf < 0.85]
+                cjk_indices: List[int] = []
+                for i, (txt, conf, crop, (_et, _ec, e_spans, e_seq)) in enumerate(
+                    zip(best_texts, best_confs, crops, eslav_details)
+                ):
+                    ch, cw = crop.shape[:2]
+                    aspect = float(cw) / max(1.0, float(ch))
+                    has_large_gap = False
+                    if e_spans and e_seq >= 8.0:
+                        lead_gap = float(e_spans[0][0]) / e_seq
+                        trail_gap = max(0.0, 1.0 - float(e_spans[-1][1]) / e_seq)
+                        max_inner_gap = 0.0
+                        for j in range(len(e_spans) - 1):
+                            gap = float(e_spans[j + 1][0] - e_spans[j][1]) / e_seq
+                            if gap > max_inner_gap:
+                                max_inner_gap = gap
+                        if lead_gap >= 0.24 or trail_gap >= 0.24 or max_inner_gap >= 0.24:
+                            has_large_gap = True
+                    if (
+                        not txt
+                        or conf < 0.82
+                        or has_large_gap
+                        or (len(txt) <= 2 and aspect >= 2.2 and conf < 0.94)
+                    ):
+                        cjk_indices.append(i)
                 if cjk_indices:
                     cjk_crops = [crops[i] for i in cjk_indices]
                     cjk_recs = self._recognize_crops(cjk_crops, "cjk")
                     for idx_pos, (cjk_txt, cjk_conf) in zip(cjk_indices, cjk_recs):
-                        if cjk_txt and cjk_conf > best_confs[idx_pos] + 0.04:
+                        if not cjk_txt:
+                            continue
+                        cur_txt = best_texts[idx_pos]
+                        cur_conf = best_confs[idx_pos]
+                        has_cjk_chars = bool(_CJK_CHAR_RE.search(cjk_txt))
+                        if (
+                            has_cjk_chars
+                            and cjk_conf >= 0.65
+                            and (
+                                not cur_txt
+                                or len(cjk_txt) > len(cur_txt)
+                                or cjk_conf >= cur_conf - 0.05
+                                or cur_conf < 0.88
+                            )
+                        ) or (cjk_conf > cur_conf + 0.06):
                             best_texts[idx_pos] = cjk_txt
                             best_confs[idx_pos] = cjk_conf
                             best_packs[idx_pos] = "cjk"

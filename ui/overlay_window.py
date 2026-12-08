@@ -67,6 +67,7 @@ from core.win_api import (
     get_foreground_hwnd,
     restore_foreground_hwnd,
     set_window_capture_excluded,
+    set_window_transitions_disabled,
 )
 
 
@@ -2550,9 +2551,10 @@ class FallbackInputWindow(QWidget):
     repeat_requested = Signal()
     live_text_changed = Signal(str)
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: Optional[QWidget] = None, ocr_mode: bool = False) -> None:
         super().__init__(parent)
-        self.setWindowTitle("SilentVoice Interactive Input")
+        self._ocr_mode: bool = bool(ocr_mode)
+        self.setWindowTitle("SilentVoice OCR Input" if self._ocr_mode else "SilentVoice Interactive Input")
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
@@ -2580,6 +2582,16 @@ class FallbackInputWindow(QWidget):
         self._size_save_timer.setSingleShot(True)
         self._size_save_timer.setInterval(150)
         self._size_save_timer.timeout.connect(self._persist_window_size)
+
+        self._focus_timer = QTimer(self)
+        self._focus_timer.setSingleShot(True)
+        self._focus_timer.setInterval(25)
+        self._focus_timer.timeout.connect(self._apply_delayed_focus)
+
+        self._copy_feedback_timer = QTimer(self)
+        self._copy_feedback_timer.setSingleShot(True)
+        self._copy_feedback_timer.setInterval(1200)
+        self._copy_feedback_timer.timeout.connect(self._reset_copy_btn_icon)
 
         self.container = QWidget(self)
         self.container.setObjectName("fallbackContainer")
@@ -2615,7 +2627,19 @@ class FallbackInputWindow(QWidget):
             tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ | • Tab — вставити)"),
             self._on_reaction_btn_clicked,
         )
-        self.send_btn = _make_top_btn("🔊", "sendBtn", tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"), self._on_submit)
+        self.copy_btn = _make_top_btn(
+            "📋",
+            "toolBtn",
+            tr("ocr.window.copy_tooltip", "Скопіювати текст (або виділену частину)"),
+            self._on_copy_clicked,
+        )
+        self.copy_btn.setVisible(self._ocr_mode)
+        speak_tip = (
+            tr("ocr.window.speak_tooltip", "Озвучити текст (або виділену частину) (Enter)")
+            if self._ocr_mode
+            else tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)")
+        )
+        self.send_btn = _make_top_btn("🔊", "sendBtn", speak_tip, self._on_submit)
         self.repeat_btn = _make_top_btn("🔁", "toolBtn", tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"), self._on_repeat_clicked)
         self.stop_btn = _make_top_btn("🛑", "toolBtn", tr("overlay.stop_tooltip", "Зупинити поточну фразу. Три швидкі кліки очистять усю чергу."), self._on_stop_clicked)
         self.close_btn = _make_top_btn("✕", "closeBtn", tr("overlay.close_tooltip", "Закрити вікно (Esc)"), self._on_close_clicked)
@@ -2781,7 +2805,7 @@ class FallbackInputWindow(QWidget):
             self.input_edit.setGraphicsEffect(None)
         if el_op != self._last_el_op:
             self._last_el_op = el_op
-            for widget in (self.reaction_btn, self.send_btn, self.repeat_btn, self.stop_btn, self.close_btn):
+            for widget in (self.reaction_btn, self.copy_btn, self.send_btn, self.repeat_btn, self.stop_btn, self.close_btn):
                 self._set_widget_opacity(widget, el_alpha)
         self._update_continuous_ui()
 
@@ -2789,8 +2813,14 @@ class FallbackInputWindow(QWidget):
         """Оновлює всі тексти і підказки інтерактивного вікна вводу при зміні мови інтерфейсу на льоту."""
         self.reaction_btn.setText("🎭")
         self.reaction_btn.setToolTip(tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ | • Tab — вставити)"))
+        self.copy_btn.setText("📋")
+        self.copy_btn.setToolTip(tr("ocr.window.copy_tooltip", "Скопіювати текст (або виділену частину)"))
         self.send_btn.setText("🔊")
-        self.send_btn.setToolTip(tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)"))
+        self.send_btn.setToolTip(
+            tr("ocr.window.speak_tooltip", "Озвучити текст (або виділену частину) (Enter)")
+            if self._ocr_mode
+            else tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)")
+        )
         self.repeat_btn.setText("🔁")
         self.repeat_btn.setToolTip(tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"))
         self.stop_btn.setText("🛑")
@@ -2805,7 +2835,34 @@ class FallbackInputWindow(QWidget):
         self._update_continuous_ui()
 
     def _update_continuous_ui(self) -> None:
-        self.top_lbl.setText("")
+        if not self._ocr_mode:
+            self.top_lbl.setText("")
+
+    def _apply_delayed_focus(self) -> None:
+        if self.isVisible():
+            self.activateWindow()
+            self.input_edit.setFocus()
+
+    def _reset_copy_btn_icon(self) -> None:
+        self.copy_btn.setText("📋")
+
+    def _selected_or_all_text(self) -> str:
+        cursor = self.input_edit.textCursor()
+        if cursor.hasSelection():
+            sel = cursor.selectedText().replace("\u2029", "\n").strip()
+            if sel:
+                return sel
+        return self.input_edit.text().strip()
+
+    def _on_copy_clicked(self) -> None:
+        txt = self._selected_or_all_text()
+        if txt:
+            cb = QGuiApplication.clipboard()
+            if cb is not None:
+                cb.setText(txt)
+            self.copy_btn.setText("✓")
+            self._copy_feedback_timer.start()
+        self.input_edit.setFocus()
 
     def _on_repeat_clicked(self) -> None:
         self.repeat_requested.emit()
@@ -2858,12 +2915,7 @@ class FallbackInputWindow(QWidget):
     def _sync_tag_picker(self) -> None:
         self._reaction_ctrl.sync_picker()
 
-    def open_and_focus(self, continuous: Optional[bool] = None) -> None:
-        self._prev_hwnd = get_foreground_hwnd()
-        if continuous is not None:
-            self._continuous_mode = continuous
-        else:
-            self._continuous_mode = bool(config.get("continuous_chat_mode", False))
+    def _sync_window_size_and_theme_for_show(self) -> None:
         w = max(self.minimumWidth(), int(config.get("overlay_input_width", 700) or 700))
         h = max(self.minimumHeight(), int(config.get("overlay_input_height", 110) or 110))
         if self.width() != w or self.height() != h:
@@ -2872,6 +2924,15 @@ class FallbackInputWindow(QWidget):
         self.sync_draggable_cursor()
         self.sync_reaction_button_visibility()
         self.reposition_only()
+
+    def open_and_focus(self, continuous: Optional[bool] = None) -> None:
+        self._prev_hwnd = get_foreground_hwnd()
+        self._focus_timer.stop()
+        if continuous is not None:
+            self._continuous_mode = continuous
+        else:
+            self._continuous_mode = bool(config.get("continuous_chat_mode", False))
+        self._sync_window_size_and_theme_for_show()
 
         self._reaction_ctrl.clear_picked_cache()
         self.input_edit.clear()
@@ -2883,22 +2944,95 @@ class FallbackInputWindow(QWidget):
         if draft:
             self.input_edit.setText(draft)
             self.input_edit.end(False)
+        hwnd = int(self.winId())
+        set_window_transitions_disabled(hwnd, True)
+        set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
         if not self.isVisible():
             self.setWindowOpacity(0.0)
             self.show()
             self.repaint()
             self.setWindowOpacity(1.0)
         else:
+            self.setWindowOpacity(1.0)
             self.repaint()
-        hwnd = int(self.winId())
-        set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
         restore_foreground_hwnd(hwnd)
         self.raise_()
         self.activateWindow()
         self.input_edit.setFocus()
-        QTimer.singleShot(25, lambda: (self.activateWindow(), self.input_edit.setFocus()))
+        self._focus_timer.start()
         self._sync_tag_picker()
         self.open_state_changed.emit(True)
+
+    def hide_instantly_for_capture(self) -> None:
+        """Миттєво прибирає вікно з екрана й апаратно виключає його із захвату без DWM-анімації."""
+        self._focus_timer.stop()
+        self._copy_feedback_timer.stop()
+        self._close_tag_picker()
+        if self.testAttribute(Qt.WidgetAttribute.WA_WState_Created) or self.isVisible():
+            hwnd = int(self.winId())
+            set_window_transitions_disabled(hwnd, True)
+            set_window_capture_excluded(hwnd, True)
+        self.setWindowOpacity(0.0)
+        self.hide()
+        self.open_state_changed.emit(False)
+
+    def open_for_ocr_loading(self) -> None:
+        """Відкриває OCR-вікно у стилі активного вікна вводу з індикатором розпізнавання."""
+        self._focus_timer.stop()
+        self._copy_feedback_timer.stop()
+        self._reset_copy_btn_icon()
+        self.copy_btn.setEnabled(False)
+        self.send_btn.setEnabled(False)
+        self._sync_window_size_and_theme_for_show()
+        self._reaction_ctrl.clear_picked_cache()
+        self.input_edit.clear()
+        self.top_lbl.setText(tr("ocr.dialog.recognizing", "⏳ Розпізнавання..."))
+
+        hwnd = int(self.winId())
+        set_window_transitions_disabled(hwnd, True)
+        set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
+        self.setWindowOpacity(1.0)
+        if not self.isVisible():
+            self.show()
+        self.repaint()
+        restore_foreground_hwnd(hwnd)
+        self.raise_()
+        self.activateWindow()
+        self.input_edit.setFocus()
+        self._focus_timer.start()
+        self._sync_tag_picker()
+        self.open_state_changed.emit(True)
+
+    def set_ocr_result(self, text: str, elapsed_ms: int = 0, error: str = "") -> None:
+        """Підставляє розпізнаний текст (або помилку/порожній статус) в OCR-вікно."""
+        _ = elapsed_ms
+        self.copy_btn.setEnabled(True)
+        self.send_btn.setEnabled(True)
+        err = str(error or "").strip()
+        clean = str(text or "").strip()
+        if err:
+            self.top_lbl.setText(tr("ocr.dialog.error_status", "⚠️ Помилка"))
+            self.input_edit.setText(err)
+        elif clean:
+            self.top_lbl.setText("")
+            self.input_edit.setText(clean)
+            self.input_edit.end(False)
+        else:
+            self.top_lbl.setText(tr("ocr.dialog.empty_status", "Текст не знайдено"))
+            self.input_edit.clear()
+
+        hwnd = int(self.winId())
+        set_window_transitions_disabled(hwnd, True)
+        set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
+        self.setWindowOpacity(1.0)
+        if not self.isVisible():
+            self._sync_window_size_and_theme_for_show()
+            self.show()
+        self.repaint()
+        self.raise_()
+        self.activateWindow()
+        self.input_edit.setFocus()
+        self._focus_timer.start()
 
     def update_capture_affinity(self) -> None:
         if self.isVisible():
@@ -2907,18 +3041,23 @@ class FallbackInputWindow(QWidget):
 
     def close_and_restore_focus(self, save_draft: bool = True) -> None:
         self._continuous_mode = False
+        self._focus_timer.stop()
+        self._copy_feedback_timer.stop()
         self._close_tag_picker()
         if self._size_save_timer.isActive():
             self._size_save_timer.stop()
         self._persist_window_size()
         cur_txt = self.input_edit.text()
-        if save_draft and bool(config.get("save_draft_on_close", True)) and cur_txt.strip():
+        if (not self._ocr_mode) and save_draft and bool(config.get("save_draft_on_close", True)) and cur_txt.strip():
             ttl = max(1, min(300, int(config.get("draft_keep_ttl_sec", 10) or 10)))
             self._saved_draft_text = cur_txt
             self._saved_draft_expires_at = time.monotonic() + float(ttl)
         else:
             self._saved_draft_text = ""
             self._saved_draft_expires_at = 0.0
+        if self._ocr_mode:
+            self.top_lbl.setText("")
+            self._reset_copy_btn_icon()
         self.input_edit.clear()
         if self.isVisible():
             self.repaint()
@@ -2931,6 +3070,14 @@ class FallbackInputWindow(QWidget):
         return self._reaction_ctrl.expand_for_submit(raw_text)
 
     def _on_submit(self) -> None:
+        if self._ocr_mode:
+            raw_text = self._selected_or_all_text()
+            text = self._expand_text_for_submit(raw_text) if raw_text else ""
+            if text:
+                self.text_submitted.emit(text)
+            self.input_edit.setFocus()
+            return
+
         raw_text = self.input_edit.text().strip()
         text = self._expand_text_for_submit(raw_text) if raw_text else ""
         is_cont = self._continuous_mode or bool(config.get("continuous_chat_mode", False))
