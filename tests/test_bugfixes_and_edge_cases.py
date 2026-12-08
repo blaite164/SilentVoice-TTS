@@ -2985,6 +2985,125 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         finally:
             config._data = orig_data
 
+    def test_edge_tts_bounded_retries_cancel_and_warmup_tag(self) -> None:
+        import io
+        import queue
+        from PySide6.QtCore import QObject
+        from PySide6.QtWidgets import QApplication
+        import soundfile as sf
+        import numpy as np
+        from core.telegram_silero import SynthesisCancelledError
+        from core.tts_manager import TTSEngineManager
+
+        _app = QApplication.instance() or QApplication([])
+
+        # Prepare valid tiny WAV bytes so sf.read succeeds without Edge-TTS network access
+        wav_buf = io.BytesIO()
+        sf.write(wav_buf, np.zeros(800, dtype=np.float32), 24000, format="WAV")
+        wav_bytes = wav_buf.getvalue()
+
+        captured_kwargs: list[dict] = []
+
+        class _CommunicateNew:
+            def __init__(
+                self,
+                text: str,
+                voice: str = "",
+                *,
+                rate: str = "+0%",
+                connector=None,
+                proxy=None,
+                connect_timeout: int | None = 10,
+                receive_timeout: int | None = 60,
+                max_retries: int = 2,
+                retry_delay: float = 1.0,
+            ) -> None:
+                captured_kwargs.append({
+                    "rate": rate,
+                    "connect_timeout": connect_timeout,
+                    "receive_timeout": receive_timeout,
+                    "max_retries": max_retries,
+                    "retry_delay": retry_delay,
+                })
+
+            async def stream(self):
+                yield {"type": "audio", "data": wav_bytes}
+
+        class _CommunicateOld:
+            def __init__(self, text: str, voice: str = "", *, rate: str = "+0%", connector=None, proxy=None) -> None:
+                captured_kwargs.append({"rate": rate})
+
+            async def stream(self):
+                yield {"type": "audio", "data": wav_bytes}
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        QObject.__init__(mgr)
+        mgr._cancel_batch = False
+
+        with (
+            patch("core.proxy_helper.get_edge_tts_proxy_config", return_value=(None, None)),
+            patch("edge_tts.Communicate", _CommunicateNew),
+        ):
+            samples, sr = mgr._synth_edge_tts("Тест", "uk-UA-OstapNeural", 1.0)
+            self.assertEqual(sr, 24000)
+            self.assertEqual(len(samples), 800)
+
+        self.assertEqual(
+            captured_kwargs[-1],
+            {
+                "rate": "+0%",
+                "connect_timeout": 8,
+                "receive_timeout": 15,
+                "max_retries": 1,
+                "retry_delay": 0.35,
+            },
+        )
+
+        # Older edge-tts (without max_retries/timeouts in signature) receives only supported kwargs
+        captured_kwargs.clear()
+        with (
+            patch("core.proxy_helper.get_edge_tts_proxy_config", return_value=(None, None)),
+            patch("edge_tts.Communicate", _CommunicateOld),
+        ):
+            samples2, sr2 = mgr._synth_edge_tts("Тест", "uk-UA-OstapNeural", 1.1)
+            self.assertEqual(sr2, 24000)
+            self.assertEqual(len(samples2), 800)
+        self.assertEqual(captured_kwargs[-1], {"rate": "+10%"})
+
+        # Cancel flag aborts prompt before hitting Edge-TTS network
+        mgr._cancel_batch = True
+        with (
+            patch("core.proxy_helper.get_edge_tts_proxy_config", return_value=(None, None)),
+            patch("edge_tts.Communicate", _CommunicateNew),
+        ):
+            with self.assertRaises(SynthesisCancelledError):
+                mgr._synth_edge_tts("Скасування", "ru-RU-DmitryNeural", 1.0)
+
+        # Warmup UI defer does not append duplicate ':ui_active' suffixes
+        mgr_w = TTSEngineManager.__new__(TTSEngineManager)
+        QObject.__init__(mgr_w)
+        mgr_w._running = True
+        mgr_w._is_synthesizing = False
+        mgr_w._active_downloads = 0
+        mgr_w._queue = queue.Queue()
+        mgr_w._warmed_models = set()
+        sched_calls: list[dict] = []
+
+        with (
+            patch.object(mgr_w, "_resolve_local_warmup_targets", return_value=[]),
+            patch.object(mgr_w, "_resolve_online_warmup_targets", return_value=[("online:edge", "ru-RU-DmitryNeural", "edge", "primary")]),
+            patch.object(mgr_w, "_dsp_needs_prewarm", return_value=False),
+            patch.object(mgr_w, "_is_ui_recently_active", return_value=True),
+            patch("core.tts_manager.audio_router") as router_mock,
+            patch.object(mgr_w, "schedule_smart_warmup", side_effect=lambda **kw: sched_calls.append(kw)),
+        ):
+            router_mock.is_playing = False
+            mgr_w._run_smart_warmup_locked(reason="selection_reader_changed:ui_active", retry=2)
+
+        self.assertEqual(len(sched_calls), 1)
+        self.assertEqual(sched_calls[0]["reason"], "selection_reader_changed:ui_active")
+        self.assertEqual(sched_calls[0]["_retry"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

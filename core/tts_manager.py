@@ -744,7 +744,8 @@ class TTSEngineManager(
 
         if self._is_ui_recently_active(2.5):
             if retry < 20:
-                self.schedule_smart_warmup(delay_sec=2.5, reason=f"{reason}:ui_active", _retry=retry + 1)
+                next_reason = reason if reason.endswith(":ui_active") else f"{reason}:ui_active"
+                self.schedule_smart_warmup(delay_sec=2.5, reason=next_reason, _retry=retry + 1)
             return
 
         avail_mb, low_power, cpu_pct = self._get_system_resources_for_warmup()
@@ -793,7 +794,8 @@ class TTSEngineManager(
             for engine_id, voice_id, cache_key, role in pending_targets:
                 if self._is_ui_recently_active(2.0):
                     if retry < 20:
-                        self.schedule_smart_warmup(delay_sec=2.5, reason=f"{reason}:ui_active", _retry=retry + 1)
+                        next_reason = reason if reason.endswith(":ui_active") else f"{reason}:ui_active"
+                        self.schedule_smart_warmup(delay_sec=2.5, reason=next_reason, _retry=retry + 1)
                     return
                 if (
                     not self._running

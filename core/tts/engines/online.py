@@ -9,6 +9,7 @@ import concurrent.futures
 import gc
 import gzip
 import importlib
+import inspect
 import io
 import ipaddress
 import json
@@ -190,6 +191,7 @@ class OnlineTTSEnginesMixin:
             import edge_tts
         except ImportError:
             raise RuntimeError(tr("tts.err.edge_not_installed_near", "Бібліотека edge-tts не встановлена. Натисніть «Встановити» біля Microsoft Edge-TTS у вкладці «Онлайн-голоси»."))
+        from core.telegram_silero import SynthesisCancelledError
 
         if not voice_name:
             voice_name = ONLINE_PROVIDERS["edge"]["voices"][0]["id"]
@@ -198,32 +200,59 @@ class OnlineTTSEnginesMixin:
         pct = int(round((speed - 1.0) * 100))
         rate_str = f"{pct:+d}%"
 
+        comm_kwargs: Dict[str, Any] = {"rate": rate_str}
+        try:
+            sig_params = inspect.signature(edge_tts.Communicate.__init__).parameters
+            accepts_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
+            for opt_key, opt_val in (
+                ("connect_timeout", 8),
+                ("receive_timeout", 15),
+                ("max_retries", 1),
+                ("retry_delay", 0.35),
+            ):
+                if accepts_kwargs or opt_key in sig_params:
+                    comm_kwargs[opt_key] = opt_val
+        except (TypeError, ValueError):
+            pass
+
         async def _fetch() -> bytes:
             import aiohttp
 
             last_exc: Optional[BaseException] = None
             for attempt in range(2):
+                if getattr(self, "_cancel_batch", False):
+                    raise SynthesisCancelledError("Edge-TTS cancelled")
                 buf = bytearray()
                 connector, http_proxy = get_edge_tts_proxy_config()
+                owned_connector = None
                 if attempt > 0 and connector is None and http_proxy is None:
-                    connector = aiohttp.TCPConnector(family=socket.AF_INET, force_close=True)
+                    owned_connector = aiohttp.TCPConnector(family=socket.AF_INET, force_close=True)
+                    connector = owned_connector
                 try:
                     comm = edge_tts.Communicate(
                         text,
                         voice_name,
-                        rate=rate_str,
                         connector=connector,
                         proxy=http_proxy,
+                        **comm_kwargs,
                     )
                     async for chunk in comm.stream():
+                        if getattr(self, "_cancel_batch", False):
+                            raise SynthesisCancelledError("Edge-TTS cancelled")
                         if chunk["type"] == "audio":
                             buf.extend(chunk["data"])
                     return bytes(buf)
                 except (aiohttp.ClientError, OSError, TimeoutError) as exc:
                     last_exc = exc
-                    if buf or attempt >= 1:
+                    if getattr(self, "_cancel_batch", False) or buf or attempt >= 1:
                         raise
                     await asyncio.sleep(0.3)
+                finally:
+                    if owned_connector is not None:
+                        try:
+                            await owned_connector.close()
+                        except Exception:
+                            pass
             if last_exc is not None:
                 raise last_exc
             return b""
