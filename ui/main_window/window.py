@@ -48,6 +48,7 @@ from ui.dialogs import (
     ErrorPopupDialog,
     HelpButton,
     LanguageConfirmDialog,
+    close_registered_non_modal_dialogs,
 )
 from ui.overlay_window import FallbackInputWindow, ScreenOverlayWindow, find_screen_for_rect
 
@@ -1228,6 +1229,13 @@ class MainWindow(
         except Exception:
             pass
         obs_server.stop()
+        close_registered_non_modal_dialogs(self)
+        obs_anim_dlg = getattr(self, "_obs_anim_dlg", None)
+        if obs_anim_dlg is not None:
+            try:
+                obs_anim_dlg.close()
+            except Exception:
+                pass
         for egg_dlg in list((getattr(self, "_easter_egg_dialogs", None) or {}).values()):
             try:
                 egg_dlg.close()
@@ -1244,6 +1252,13 @@ class MainWindow(
         self._save_main_window_geometry()
         if not self._force_quit and config.get("minimize_to_tray_on_close", True):
             event.ignore()
+            close_registered_non_modal_dialogs(self)
+            obs_anim_dlg = getattr(self, "_obs_anim_dlg", None)
+            if obs_anim_dlg is not None:
+                try:
+                    obs_anim_dlg.close()
+                except Exception:
+                    pass
             self.hide()
             self.tray.showMessage(
                 tr("ui_439", "SilentVoice продовжує працювати"),

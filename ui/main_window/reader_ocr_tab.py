@@ -664,19 +664,26 @@ class ReaderOcrTabMixin:
     def _start_ocr_capture(self) -> None:
         from core.ocr_engine import is_ocr_installed
 
-        if self._ocr_capture_busy:
+        if self._ocr_capture_busy and self._ocr_coordinator is not None and self._ocr_coordinator.is_active:
             return
+        self._ocr_capture_busy = False
         if not is_ocr_installed():
-            ans = QMessageBox.question(
-                self,
-                tr("ocr.card.title", "📷 Розпізнавання тексту з екрана (OCR)"),
-                tr(
-                    "ocr.prompt.install",
-                    "Файли розпізнавання тексту (OCR, ~37 МБ) ще не встановлено.\nВстановити їх зараз?",
-                ),
-            )
-            if ans == QMessageBox.StandardButton.Yes:
-                self._on_ocr_install_or_delete_clicked()
+            if getattr(self, "_ocr_install_prompt_open", False):
+                return
+            self._ocr_install_prompt_open = True
+            try:
+                ans = QMessageBox.question(
+                    self,
+                    tr("ocr.card.title", "📷 Розпізнавання тексту з екрана (OCR)"),
+                    tr(
+                        "ocr.prompt.install",
+                        "Файли розпізнавання тексту (OCR, ~37 МБ) ще не встановлено.\nВстановити їх зараз?",
+                    ),
+                )
+                if ans == QMessageBox.StandardButton.Yes:
+                    self._on_ocr_install_or_delete_clicked()
+            finally:
+                self._ocr_install_prompt_open = False
             return
 
         self._ocr_request_seq += 1

@@ -457,6 +457,8 @@ class ApiGuideDialog(QDialog):
 
     def __init__(self, provider: Optional[str] = None, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self.setModal(False)
+        self.setWindowModality(Qt.WindowModality.NonModal)
         self.setWindowTitle(tr("dlg_021", "Гайд — Налаштування API ключа"))
         self.setMinimumWidth(520)
         self.setMaximumWidth(620)

@@ -514,6 +514,284 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
             app.removeEventFilter(tracer)
             config._data = orig
 
+    def test_hint_and_guide_dialogs_are_non_modal_and_do_not_block_main_window(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        from ui.dialogs import (
+            ApiGuideDialog,
+            HelpButton,
+            InfoPopupDialog,
+            VoiceCloneGuideDialog,
+            close_registered_non_modal_dialogs,
+            open_non_modal_dialog,
+        )
+        from ui.main_window import MainWindow
+        from core.config import config
+
+        app = QApplication.instance() or QApplication([])
+        orig = dict(config._data)
+        try:
+            with patch.object(config, "save", return_value=None):
+                win = MainWindow()
+                try:
+                    help_btn = HelpButton("Тест підказки", "Пояснення", win)
+                    help_btn.show_help()
+                    app.processEvents()
+
+                    registry = getattr(win, "_sv_non_modal_dialogs", {})
+                    self.assertIn(("help_button", id(help_btn)), registry)
+                    info_dlg = registry[("help_button", id(help_btn))]
+                    self.assertIsInstance(info_dlg, InfoPopupDialog)
+                    self.assertFalse(info_dlg.isModal())
+                    self.assertEqual(info_dlg.windowModality(), Qt.WindowModality.NonModal)
+                    self.assertTrue(info_dlg.isVisible())
+                    self.assertIsNone(app.activeModalWidget())
+
+                    # Clicking the same HelpButton reuses the open popup without duplicating it
+                    help_btn.show_help()
+                    app.processEvents()
+                    self.assertIs(registry[("help_button", id(help_btn))], info_dlg)
+
+                    # ApiGuideDialog & VoiceCloneGuideDialog open non-modally and reuse per key
+                    guide_dlg = open_non_modal_dialog(
+                        win,
+                        ("api_guide", "gemini_tts"),
+                        lambda: ApiGuideDialog("gemini_tts", win),
+                    )
+                    clone_dlg = open_non_modal_dialog(
+                        win,
+                        ("clone_guide", "omnivoice"),
+                        lambda: VoiceCloneGuideDialog(win, engine_id="omnivoice", engine_title="OmniVoice"),
+                    )
+                    app.processEvents()
+                    self.assertFalse(guide_dlg.isModal())
+                    self.assertEqual(guide_dlg.windowModality(), Qt.WindowModality.NonModal)
+                    self.assertTrue(guide_dlg.isVisible())
+                    self.assertFalse(clone_dlg.isModal())
+                    self.assertEqual(clone_dlg.windowModality(), Qt.WindowModality.NonModal)
+                    self.assertTrue(clone_dlg.isVisible())
+                    self.assertIsNone(app.activeModalWidget())
+
+                    guide_again = open_non_modal_dialog(
+                        win,
+                        ("api_guide", "gemini_tts"),
+                        lambda: ApiGuideDialog("gemini_tts", win),
+                    )
+                    self.assertIs(guide_again, guide_dlg)
+
+                    close_registered_non_modal_dialogs(win)
+                    app.processEvents()
+                    self.assertEqual(getattr(win, "_sv_non_modal_dialogs", {}), {})
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            config._data = orig
+
+    def test_ocr_overlay_and_result_window_work_over_modal_dialogs_and_popups(self) -> None:
+        from PySide6.QtCore import QEvent, QPoint, QRect, QTimer, Qt
+        from PySide6.QtGui import QMouseEvent, QPixmap
+        from PySide6.QtWidgets import QApplication, QDialog, QMenu, QWidget
+        from ui.ocr_overlay import ScreenOcrCoordinator
+        from ui.overlay_window import FallbackInputWindow
+
+        app = QApplication.instance() or QApplication([])
+
+        class _FakeScreen:
+            def __init__(self, geom: QRect) -> None:
+                self._geom = geom
+
+            def geometry(self) -> QRect:
+                return QRect(self._geom)
+
+            def grabWindow(self, _wid: int) -> QPixmap:
+                pm = QPixmap(self._geom.size())
+                pm.fill(Qt.GlobalColor.darkBlue)
+                return pm
+
+        scr1 = _FakeScreen(QRect(0, 0, 400, 300))
+        scr2 = _FakeScreen(QRect(400, 0, 400, 300))
+
+        host = QWidget()
+        host.resize(300, 200)
+        host.show()
+
+        modal_dlg = QDialog(host)
+        modal_dlg.resize(200, 140)
+        coord = ScreenOcrCoordinator()
+        ocr_win = FallbackInputWindow(ocr_mode=True)
+        captured: list[QRect] = []
+        cancelled_calls: list[bool] = []
+        coord.region_captured.connect(lambda _img, g: captured.append(g))
+        coord.cancelled.connect(lambda: cancelled_calls.append(True))
+
+        menu = QMenu(modal_dlg)
+        menu.addAction("Menu item")
+
+        checks: dict[str, object] = {}
+
+        def _drive_capture() -> None:
+            menu.popup(modal_dlg.mapToGlobal(QPoint(20, 20)))
+            app.processEvents()
+            checks["popup_before"] = app.activePopupWidget() is menu
+
+            with (
+                patch("ui.ocr_overlay.QGuiApplication.screens", return_value=[scr1, scr2]),
+                patch("ui.ocr_overlay.QCursor.pos", return_value=QPoint(100, 100)),
+            ):
+                ok = coord.start_capture()
+                checks["started"] = ok
+                app.processEvents()
+
+            checks["popup_after"] = app.activePopupWidget()
+            checks["overlay_count"] = len(coord._overlays)
+            root_ov = [ov for ov in coord._overlays if ov.parent() is None][0]
+            child_ov = [ov for ov in coord._overlays if ov.parent() is not None][0]
+            checks["root_is_app_modal"] = root_ov.windowModality() == Qt.WindowModality.ApplicationModal
+            checks["child_parent_is_root"] = child_ov.parent() is root_ov
+            checks["active_modal_is_root"] = app.activeModalWidget() is root_ov
+
+            # Simulate drag-selection on child monitor overlay
+            app.sendEvent(
+                child_ov,
+                QMouseEvent(
+                    QEvent.Type.MouseButtonPress,
+                    QPoint(20, 20),
+                    QPoint(420, 20),
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                ),
+            )
+            app.sendEvent(
+                child_ov,
+                QMouseEvent(
+                    QEvent.Type.MouseMove,
+                    QPoint(140, 100),
+                    QPoint(540, 100),
+                    Qt.MouseButton.NoButton,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                ),
+            )
+            app.sendEvent(
+                child_ov,
+                QMouseEvent(
+                    QEvent.Type.MouseButtonRelease,
+                    QPoint(140, 100),
+                    QPoint(540, 100),
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                ),
+            )
+            app.processEvents()
+            checks["overlays_cleared_after_capture"] = not coord.is_active
+            checks["modal_restored_after_capture"] = app.activeModalWidget() is modal_dlg
+
+            # OCR result window promotes itself to ApplicationModal when modal_dlg is underneath, then restores NonModal
+            ocr_win.open_for_ocr_loading()
+            app.processEvents()
+            checks["ocr_win_modal_over_dialog"] = ocr_win.windowModality() == Qt.WindowModality.ApplicationModal
+            checks["ocr_win_is_active_modal"] = app.activeModalWidget() is ocr_win
+            ocr_win.set_ocr_result("Розпізнаний текст", elapsed_ms=25)
+            app.processEvents()
+            checks["ocr_win_text"] = ocr_win.input_edit.text()
+
+            ocr_win.close_and_restore_focus()
+            app.processEvents()
+            checks["ocr_win_reset_nonmodal"] = ocr_win.windowModality() == Qt.WindowModality.NonModal
+            checks["modal_restored_after_ocr_win"] = app.activeModalWidget() is modal_dlg
+
+            # Start capture again and verify unexpected close emits cancelled and frees state
+            with (
+                patch("ui.ocr_overlay.QGuiApplication.screens", return_value=[scr1]),
+                patch("ui.ocr_overlay.QCursor.pos", return_value=QPoint(50, 50)),
+            ):
+                coord.start_capture()
+            app.processEvents()
+            coord._overlays[-1].close()
+            app.processEvents()
+            checks["cancelled_count"] = len(cancelled_calls)
+            checks["is_active_after_close"] = coord.is_active
+
+            modal_dlg.accept()
+
+        QTimer.singleShot(25, _drive_capture)
+        modal_dlg.exec()
+
+        try:
+            self.assertTrue(checks["popup_before"])
+            self.assertTrue(checks["started"])
+            self.assertIsNone(checks["popup_after"])
+            self.assertEqual(checks["overlay_count"], 2)
+            self.assertTrue(checks["root_is_app_modal"])
+            self.assertTrue(checks["child_parent_is_root"])
+            self.assertTrue(checks["active_modal_is_root"])
+            self.assertEqual(captured, [QRect(400, 0, 400, 300)])
+            self.assertTrue(checks["overlays_cleared_after_capture"])
+            self.assertTrue(checks["modal_restored_after_capture"])
+            self.assertTrue(checks["ocr_win_modal_over_dialog"])
+            self.assertTrue(checks["ocr_win_is_active_modal"])
+            self.assertEqual(checks["ocr_win_text"], "Розпізнаний текст")
+            self.assertTrue(checks["ocr_win_reset_nonmodal"])
+            self.assertTrue(checks["modal_restored_after_ocr_win"])
+            self.assertEqual(checks["cancelled_count"], 1)
+            self.assertFalse(checks["is_active_after_close"])
+
+            # Without modal dialog underneath, OCR result window remains NonModal
+            ocr_win.open_for_ocr_loading()
+            app.processEvents()
+            self.assertEqual(ocr_win.windowModality(), Qt.WindowModality.NonModal)
+            ocr_win.hide_instantly_for_capture()
+        finally:
+            coord.cancel_active()
+            ocr_win.close()
+            ocr_win.deleteLater()
+            modal_dlg.close()
+            modal_dlg.deleteLater()
+            host.close()
+            host.deleteLater()
+            QApplication.processEvents()
+
+    def test_ocr_hotkey_works_when_interactive_popup_window_is_open(self) -> None:
+        import ctypes
+        from unittest.mock import MagicMock
+        from PySide6.QtWidgets import QApplication
+        from core.win_api import KBDLLHOOKSTRUCT, KeyboardHookManager, WM_KEYDOWN
+
+        _app = QApplication.instance() or QApplication([])
+        mgr = KeyboardHookManager()
+        mgr.update_from_config(
+            {
+                "ocr_enabled": True,
+                "hotkey_ocr_screen": "Ctrl+Shift+O",
+                "overlay_style": "interactive_window",
+                "input_mode": "window",
+            }
+        )
+        mgr._is_typing = True
+
+        fired: list[bool] = []
+        mgr.ocr_screen_triggered.connect(lambda: fired.append(True))
+
+        kb = KBDLLHOOKSTRUCT()
+        kb.vkCode = ord("O")
+        kb.scanCode = 0
+        kb.flags = 0
+
+        with (
+            patch.object(mgr, "_get_pressed_modifiers", return_value={"ctrl", "shift"}),
+            patch("core.win_api._send_modifier_mask_key", MagicMock()),
+        ):
+            ret = mgr._low_level_keyboard_proc(0, WM_KEYDOWN, ctypes.addressof(kb))
+
+        self.assertEqual(ret, 1)
+        self.assertEqual(fired, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

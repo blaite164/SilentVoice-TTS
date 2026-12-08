@@ -40,6 +40,7 @@ from .common import (
     HelpButton,
     center_dialog_on_screen,
     get_check_svg_qss_url,
+    open_non_modal_dialog,
 )
 
 
@@ -589,7 +590,11 @@ class AzureSettingsDialog(QDialog):
 
     def _open_guide(self) -> None:
         from .ai_and_guides import ApiGuideDialog
-        ApiGuideDialog("azure", self).exec()
+        open_non_modal_dialog(
+            self,
+            ("api_guide", "azure"),
+            lambda: ApiGuideDialog("azure", self),
+        )
 
     def _load_catalog_voices(self) -> List[Dict[str, Any]]:
         from core.tts_manager import ONLINE_PROVIDERS

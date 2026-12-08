@@ -41,6 +41,7 @@ from ui.dialogs import (
     HelpButton,
     OnlineVoiceSamplesDialog,
     TelegramAuthDialog,
+    open_non_modal_dialog,
 )
 
 from ._compat import config, run_in_background, tts_manager
@@ -227,7 +228,13 @@ class TtsOnlineTabMixin:
                 guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
                 guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 guide_btn.setToolTip(tr("local_tts.guide_tip", "Як підключити локальний TTS-сервер"))
-                guide_btn.clicked.connect(lambda checked=False, p=prov_key: ApiGuideDialog(p, self).exec())
+                guide_btn.clicked.connect(
+                    lambda checked=False, p=prov_key: open_non_modal_dialog(
+                        self,
+                        ("api_guide", p),
+                        lambda prov=p: ApiGuideDialog(prov, self),
+                    )
+                )
                 top_r.addWidget(guide_btn)
 
                 del_btn = QPushButton(tr("ui_137", "Видалити"))
@@ -433,7 +440,13 @@ class TtsOnlineTabMixin:
             guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
             guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             guide_btn.setToolTip(tr("ui_f_002", "Як отримати API ключ для {title}", title=title_str))
-            guide_btn.clicked.connect(lambda checked=False, p=prov_key: ApiGuideDialog(p, self).exec())
+            guide_btn.clicked.connect(
+                lambda checked=False, p=prov_key: open_non_modal_dialog(
+                    self,
+                    ("api_guide", p),
+                    lambda prov=p: ApiGuideDialog(prov, self),
+                )
+            )
             top_r.addWidget(guide_btn)
 
             del_btn = QPushButton(tr("ui_137", "Видалити"))
@@ -846,7 +859,13 @@ class TtsOnlineTabMixin:
         guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
         guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         guide_btn.setToolTip(tr("tg.card.guide_tooltip", "Як отримати API ID/Hash і підключити @silero_voice_bot"))
-        guide_btn.clicked.connect(lambda checked=False: ApiGuideDialog("silero_bot", self).exec())
+        guide_btn.clicked.connect(
+            lambda checked=False: open_non_modal_dialog(
+                self,
+                ("api_guide", "silero_bot"),
+                lambda: ApiGuideDialog("silero_bot", self),
+            )
+        )
         top_r.addWidget(guide_btn)
 
         del_btn = QPushButton(tr("ui_137", "Видалити"))

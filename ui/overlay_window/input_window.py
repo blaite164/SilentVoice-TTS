@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
 from core.i18n import tr
 from core.omnivoice_tags import OmniVoiceTagSpec
 from core.win_api import (
+    bring_window_topmost,
     get_foreground_hwnd,
     restore_foreground_hwnd,
     set_window_capture_excluded,
@@ -218,6 +220,7 @@ class FallbackInputWindow(QWidget):
             manual_anchor_widget=self.reaction_btn,
             hide_on_focus_out=False,
             on_live_text_changed=self.live_text_changed.emit,
+            picker_parent=self if self._ocr_mode else None,
             parent=self,
         )
         self._tag_picker = self._reaction_ctrl._tag_picker
@@ -640,6 +643,22 @@ class FallbackInputWindow(QWidget):
         self._sync_tag_picker()
         self.open_state_changed.emit(True)
 
+    def _sync_ocr_modality_for_show(self) -> None:
+        if not self._ocr_mode or self.isVisible():
+            return
+        active_modal = QApplication.activeModalWidget()
+        want = (
+            Qt.WindowModality.ApplicationModal
+            if (active_modal is not None and active_modal is not self)
+            else Qt.WindowModality.NonModal
+        )
+        if self.windowModality() != want:
+            self.setWindowModality(want)
+
+    def _reset_ocr_modality_on_hide(self) -> None:
+        if self._ocr_mode and self.windowModality() != Qt.WindowModality.NonModal:
+            self.setWindowModality(Qt.WindowModality.NonModal)
+
     def hide_instantly_for_capture(self) -> None:
         """Миттєво прибирає вікно з екрана й апаратно виключає його із захвату без DWM-анімації."""
         self._focus_timer.stop()
@@ -651,6 +670,7 @@ class FallbackInputWindow(QWidget):
             set_window_capture_excluded(hwnd, True)
         self.setWindowOpacity(0.0)
         self.hide()
+        self._reset_ocr_modality_on_hide()
         self.open_state_changed.emit(False)
 
     def open_for_ocr_loading(self) -> None:
@@ -673,12 +693,14 @@ class FallbackInputWindow(QWidget):
         self.input_edit.clear()
         self.top_lbl.setText(tr("ocr.dialog.recognizing", "⏳ Розпізнавання..."))
 
+        self._sync_ocr_modality_for_show()
         hwnd = int(self.winId())
         set_window_transitions_disabled(hwnd, True)
         set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
         self.setWindowOpacity(1.0)
         if not self.isVisible():
             self.show()
+        bring_window_topmost(hwnd)
         self.repaint()
         restore_foreground_hwnd(hwnd)
         self.raise_()
@@ -717,13 +739,16 @@ class FallbackInputWindow(QWidget):
         self.sync_reaction_button_visibility()
         self.reposition_only()
 
+        self._sync_ocr_modality_for_show()
         hwnd = int(self.winId())
         set_window_transitions_disabled(hwnd, True)
         set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
         self.setWindowOpacity(1.0)
         if not self.isVisible():
             self.show()
+        bring_window_topmost(hwnd)
         self.repaint()
+        restore_foreground_hwnd(hwnd)
         self.raise_()
         self.activateWindow()
         self.input_edit.setFocus()
@@ -905,6 +930,7 @@ class FallbackInputWindow(QWidget):
 
     def hideEvent(self, event) -> None:
         self._close_tag_picker()
+        self._reset_ocr_modality_on_hide()
         super().hideEvent(event)
 
     def closeEvent(self, event) -> None:

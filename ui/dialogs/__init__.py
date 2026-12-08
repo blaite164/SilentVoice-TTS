@@ -160,6 +160,8 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    open_non_modal_dialog,
+    close_registered_non_modal_dialogs,
     SmoothDragReorderListWidget,
 )
 from .voice_samples import (
@@ -266,6 +268,8 @@ __all__ = [
     "_render_qr_pixmap",
     "confirm_external_url",
     "confirm_and_open_external_url",
+    "open_non_modal_dialog",
+    "close_registered_non_modal_dialogs",
     "SmoothDragReorderListWidget",
     "TelegramAuthDialog",
     "AddSileroVoiceDialog",

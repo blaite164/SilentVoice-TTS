@@ -1336,11 +1336,77 @@ def toggle_collapsible_widget(
 
 
 
+def close_registered_non_modal_dialogs(owner: Optional[QObject]) -> None:
+    """Закриває всі зареєстровані немодальні підказки й гайди, прив'язані до вікна."""
+    if owner is None:
+        return
+    registry = getattr(owner, "_sv_non_modal_dialogs", None)
+    if not isinstance(registry, dict):
+        return
+    for dlg in list(registry.values()):
+        try:
+            dlg.close()
+        except Exception:
+            pass
+    registry.clear()
+
+
+def open_non_modal_dialog(
+    owner: Optional[QObject],
+    key: Any,
+    factory: Callable[[], QDialog],
+    *,
+    on_reuse: Optional[Callable[[Any], None]] = None,
+) -> QDialog:
+    """
+    Відкриває немодальне вікно підказки або гайду, не блокуючи головний UI.
+    Якщо вікно з таким ключем уже відкрите — піднімає його на передній план.
+    """
+    registry: Optional[Dict[Any, QDialog]] = None
+    if owner is not None:
+        registry = getattr(owner, "_sv_non_modal_dialogs", None)
+        if registry is None:
+            registry = {}
+            setattr(owner, "_sv_non_modal_dialogs", registry)
+        existing = registry.get(key)
+        if existing is not None:
+            try:
+                if existing.isVisible():
+                    if on_reuse is not None:
+                        on_reuse(existing)
+                    existing.raise_()
+                    existing.activateWindow()
+                    return existing
+            except RuntimeError:
+                registry.pop(key, None)
+
+    dlg = factory()
+    dlg.setModal(False)
+    dlg.setWindowModality(Qt.WindowModality.NonModal)
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+    if registry is not None:
+        registry[key] = dlg
+
+        def _cleanup(*_args) -> None:
+            if registry is not None and registry.get(key) is dlg:
+                registry.pop(key, None)
+
+        dlg.finished.connect(_cleanup)
+        dlg.destroyed.connect(_cleanup)
+
+    dlg.show()
+    dlg.raise_()
+    dlg.activateWindow()
+    return dlg
+
+
 class InfoPopupDialog(QDialog):
     """Просте та зрозуміле вікно пояснення функції при натисканні на кнопку (!)."""
 
     def __init__(self, title: str, explanation_html: str, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self.setModal(False)
+        self.setWindowModality(Qt.WindowModality.NonModal)
         self.setWindowTitle(tr("dlg_f_001", "Підказка — {title}", title=title))
         self.setMinimumWidth(450)
         self.setMaximumWidth(550)
@@ -1350,21 +1416,21 @@ class InfoPopupDialog(QDialog):
         lay.setContentsMargins(22, 20, 22, 18)
         lay.setSpacing(14)
 
-        hdr = QLabel(f"💡 {title}")
-        hdr.setObjectName("dialogTitle")
-        hdr.setWordWrap(True)
-        hdr.setMaximumWidth(506)
-        lay.addWidget(hdr)
+        self._hdr_label = QLabel(f"💡 {title}")
+        self._hdr_label.setObjectName("dialogTitle")
+        self._hdr_label.setWordWrap(True)
+        self._hdr_label.setMaximumWidth(506)
+        lay.addWidget(self._hdr_label)
 
-        body = QLabel(explanation_html.replace("\n", "<br>"))
-        body.setWordWrap(True)
-        body.setMaximumWidth(506)
-        body.setTextFormat(Qt.TextFormat.RichText)
-        body.setStyleSheet(
+        self._body_label = QLabel(explanation_html.replace("\n", "<br>"))
+        self._body_label.setWordWrap(True)
+        self._body_label.setMaximumWidth(506)
+        self._body_label.setTextFormat(Qt.TextFormat.RichText)
+        self._body_label.setStyleSheet(
             "background-color: #262C3D; border: 1px solid #38415C; border-radius: 10px; "
             "padding: 14px 16px; color: #F1F5F9; font-size: 14px; line-height: 1.48;"
         )
-        lay.addWidget(body)
+        lay.addWidget(self._body_label)
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
@@ -1375,6 +1441,12 @@ class InfoPopupDialog(QDialog):
         btn_row.addWidget(ok_btn)
         lay.addLayout(btn_row)
         self.resize(520, 320)
+
+    def set_content(self, title: str, explanation_html: str) -> None:
+        self.setWindowTitle(tr("dlg_f_001", "Підказка — {title}", title=title))
+        self._hdr_label.setText(f"💡 {title}")
+        self._body_label.setText(explanation_html.replace("\n", "<br>"))
+        self.adjustSize()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -1611,9 +1683,15 @@ class HelpButton(QPushButton):
         super().enterEvent(event)
 
     def show_help(self) -> None:
-        """Відкриває діалог з повним поясненням."""
-        dlg = InfoPopupDialog(self._title, self._resolved_explanation(), self.window())
-        dlg.exec()
+        """Відкриває немодальне вікно з повним поясненням, не блокуючи головний UI."""
+        owner = self.window() if self.parentWidget() is not None else None
+        tracker: QObject = owner if owner is not None else self
+        open_non_modal_dialog(
+            tracker,
+            ("help_button", id(self)),
+            lambda: InfoPopupDialog(self._title, self._resolved_explanation(), owner),
+            on_reuse=lambda d: d.set_content(self._title, self._resolved_explanation()),
+        )
 
     def _show_help(self) -> None:
         self.show_help()

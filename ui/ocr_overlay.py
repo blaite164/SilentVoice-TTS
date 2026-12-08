@@ -19,10 +19,10 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QToolTip, QWidget
 
 from core.i18n import tr
-from core.win_api import set_window_transitions_disabled
+from core.win_api import bring_window_topmost, restore_foreground_hwnd, set_window_transitions_disabled
 
 
 def map_logical_rect_to_pixmap(
@@ -59,9 +59,9 @@ class _MonitorSnipOverlay(QWidget):
     captured = Signal(QImage, QRect)
     cancelled = Signal()
 
-    def __init__(self, screen_geom: QRect, screenshot: QPixmap) -> None:
+    def __init__(self, screen_geom: QRect, screenshot: QPixmap, parent: Optional[QWidget] = None) -> None:
         super().__init__(
-            None,
+            parent,
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool,
@@ -141,6 +141,11 @@ class _MonitorSnipOverlay(QWidget):
 
         painter.end()
 
+    def closeEvent(self, event) -> None:
+        if not self.signalsBlocked():
+            self.cancelled.emit()
+        super().closeEvent(event)
+
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:
             event.accept()
@@ -212,9 +217,13 @@ class ScreenOcrCoordinator(QObject):
     def cancel_active(self) -> None:
         overlays = list(self._overlays)
         self._overlays.clear()
-        for ov in overlays:
+        ordered = [ov for ov in overlays if ov.parent() is not None] + [
+            ov for ov in overlays if ov.parent() is None
+        ]
+        for ov in ordered:
             try:
                 ov.blockSignals(True)
+                ov.hide()
                 ov.close()
             except Exception:
                 pass
@@ -232,32 +241,70 @@ class ScreenOcrCoordinator(QObject):
         if not screens:
             return False
 
-        created: List[_MonitorSnipOverlay] = []
+        captures: List[tuple[QRect, QPixmap]] = []
         for scr in screens:
             pixmap = scr.grabWindow(0)
             if pixmap.isNull():
                 continue
-            ov = _MonitorSnipOverlay(scr.geometry(), pixmap)
+            captures.append((scr.geometry(), pixmap))
+
+        if not captures:
+            return False
+
+        # Закриваємо відкриті контекстні меню / списки / підказки уже ПІСЛЯ знімка екрана,
+        # щоб вони не перехоплювали кліки миші та клавіші поверх оверлею виділення.
+        for _ in range(16):
+            popup = QApplication.activePopupWidget()
+            if popup is None:
+                break
+            try:
+                popup.close()
+            except Exception:
+                break
+        QToolTip.hideText()
+
+        cur_pt = QCursor.pos()
+        focus_idx = 0
+        for idx, (geom, _pm) in enumerate(captures):
+            if geom.contains(cur_pt):
+                focus_idx = idx
+                break
+
+        focus_geom, focus_pm = captures[focus_idx]
+        focus_ov = _MonitorSnipOverlay(focus_geom, focus_pm, parent=None)
+        focus_ov.setWindowModality(Qt.WindowModality.ApplicationModal)
+        focus_ov.captured.connect(self._on_overlay_captured)
+        focus_ov.cancelled.connect(self._on_overlay_cancelled)
+
+        created: List[_MonitorSnipOverlay] = []
+        for idx, (geom, pm) in enumerate(captures):
+            if idx == focus_idx:
+                continue
+            ov = _MonitorSnipOverlay(geom, pm, parent=focus_ov)
             ov.captured.connect(self._on_overlay_captured)
             ov.cancelled.connect(self._on_overlay_cancelled)
             created.append(ov)
-
-        if not created:
-            return False
+        created.append(focus_ov)
 
         self._overlays = created
-        cur_pt = QCursor.pos()
-        focus_ov = created[0]
-        for ov in created:
+        show_order = [focus_ov, *[ov for ov in created if ov is not focus_ov]]
+        for ov in show_order:
             try:
                 set_window_transitions_disabled(int(ov.winId()), True)
             except Exception:
                 pass
             ov.show()
             ov.setGeometry(ov._screen_geom)
-            if ov._screen_geom.contains(cur_pt):
-                focus_ov = ov
+        for ov in created:
+            try:
+                bring_window_topmost(int(ov.winId()))
+            except Exception:
+                pass
         focus_ov.raise_()
+        try:
+            restore_foreground_hwnd(int(focus_ov.winId()))
+        except Exception:
+            pass
         focus_ov.activateWindow()
         focus_ov.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
         return True

@@ -48,7 +48,7 @@ from core.local_llm import (
     start_lmstudio_model,
 )
 
-from ui.dialogs import AICorrectorTestDialog, AISettingsDialog, ApiGuideDialog, HelpButton
+from ui.dialogs import AICorrectorTestDialog, AISettingsDialog, ApiGuideDialog, HelpButton, open_non_modal_dialog
 
 from ._compat import (
     LocalModelsDialog,
@@ -375,7 +375,13 @@ class AiTabMixin:
             guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
             guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             guide_btn.setToolTip(tr("ui_f_012", "Як отримати API ключ / підключити {title}", title=title_str))
-            guide_btn.clicked.connect(lambda checked=False, p=prov_key: ApiGuideDialog(p, self).exec())
+            guide_btn.clicked.connect(
+                lambda checked=False, p=prov_key: open_non_modal_dialog(
+                    self,
+                    ("api_guide", p),
+                    lambda prov=p: ApiGuideDialog(prov, self),
+                )
+            )
             top_r.addWidget(guide_btn)
 
             del_btn = QPushButton(tr("ui_137", "Видалити"))

@@ -900,6 +900,7 @@ class ReactionInputController(QObject):
         manual_anchor_widget: Optional[QWidget] = None,
         hide_on_focus_out: bool = False,
         on_live_text_changed: Optional[Callable[[str], None]] = None,
+        picker_parent: Optional[QWidget] = None,
         parent: Optional[QObject] = None,
     ) -> None:
         super().__init__(parent or editor)
@@ -911,7 +912,7 @@ class ReactionInputController(QObject):
         self._hide_on_focus_out: bool = bool(hide_on_focus_out)
         self._on_live_text_changed = on_live_text_changed
 
-        self._tag_picker = OmniVoiceTagPickerPopup()
+        self._tag_picker = OmniVoiceTagPickerPopup(picker_parent)
         self._tag_picker.tag_chosen.connect(self._on_picker_chosen)
         self._tag_picker.selection_changed.connect(self._on_picker_selection_changed)
 

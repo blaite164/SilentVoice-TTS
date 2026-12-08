@@ -477,12 +477,35 @@ def get_foreground_hwnd() -> int:
         return 0
 
 
+def bring_window_topmost(hwnd: int) -> None:
+    """Піднімає існуюче вікно на самий верх шару HWND_TOPMOST без зміни його розміру/позиції."""
+    if not hwnd:
+        return
+    try:
+        h = wintypes.HWND(int(hwnd))
+        if not user32.IsWindow(h):
+            return
+        user32.SetWindowPos(
+            h,
+            wintypes.HWND(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    except Exception as exc:
+        print(f"[WinAPI] bring_window_topmost error: {exc}")
+
+
 def restore_foreground_hwnd(hwnd: int) -> None:
     """Повертає фокус попередньому активному вікну (грі/програмі)."""
     if not hwnd:
         return
     try:
         h = wintypes.HWND(int(hwnd))
+        if not user32.IsWindow(h):
+            return
         fg = user32.GetForegroundWindow()
         if fg == h:
             return
@@ -1885,7 +1908,10 @@ class KeyboardHookManager(QObject):
                         self.read_selection_triggered.emit()
                         return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
 
-                if self._ocr_enabled and not self._is_typing:
+                if self._ocr_enabled and (
+                    not self._is_typing
+                    or (self.uses_popup_window and (bool(mods) or double_hit_vk is not None))
+                ):
                     if self._matches_hotkey(self._hk_ocr_screen, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.ocr_screen_triggered.emit()
                         return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()

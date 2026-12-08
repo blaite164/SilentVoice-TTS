@@ -159,6 +159,7 @@ from .common import (
     _render_qr_pixmap,
     confirm_external_url,
     confirm_and_open_external_url,
+    open_non_modal_dialog,
     _dlg_ns,
 )
 
@@ -265,9 +266,13 @@ class VoiceSamplesDialog(QDialog):
             self._guide_btn.setToolTip(tr("clone.guide_btn_tip", "Коротко про клонування голосу, де взяти зразки та готові тексти"))
             self._guide_btn.setStyleSheet("padding: 5px 11px; font-size: 12.5px;")
             self._guide_btn.clicked.connect(
-                lambda checked=False: VoiceCloneGuideDialog(
-                    self, engine_id=self._engine_id, engine_title=self._engine_title
-                ).exec()
+                lambda checked=False: open_non_modal_dialog(
+                    self,
+                    ("clone_guide", self._engine_id),
+                    lambda: VoiceCloneGuideDialog(
+                        self, engine_id=self._engine_id, engine_title=self._engine_title
+                    ),
+                )
             )
             hdr_row.addWidget(self._guide_btn)
         lay.addLayout(hdr_row)
@@ -646,6 +651,8 @@ class VoiceCloneGuideDialog(QDialog):
         engine_title: str = "OmniVoice",
     ) -> None:
         super().__init__(parent)
+        self.setModal(False)
+        self.setWindowModality(Qt.WindowModality.NonModal)
         self.setWindowTitle(
             tr("clone.guide.win_title", "Гайд по клонуванню голосу — {engine_title}", engine_title=engine_title)
         )
@@ -815,9 +822,13 @@ class OmniVoiceSettingsDialog(QDialog):
         guide_btn.setToolTip(tr("clone.guide_btn_tip", "Коротко про клонування голосу, де взяти зразки та готові тексти"))
         guide_btn.setStyleSheet("padding: 5px 11px; font-size: 12.5px;")
         guide_btn.clicked.connect(
-            lambda checked=False: VoiceCloneGuideDialog(
-                self, engine_id="omnivoice", engine_title="OmniVoice"
-            ).exec()
+            lambda checked=False: open_non_modal_dialog(
+                self,
+                ("clone_guide", "omnivoice"),
+                lambda: VoiceCloneGuideDialog(
+                    self, engine_id="omnivoice", engine_title="OmniVoice"
+                ),
+            )
         )
         hdr_row.addWidget(guide_btn)
         lay.addLayout(hdr_row)
