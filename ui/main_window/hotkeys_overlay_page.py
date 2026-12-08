@@ -1117,8 +1117,6 @@ class HotkeysOverlayPageMixin:
             self.fallback_window.reposition_only()
         if hasattr(self, "ocr_window"):
             self.ocr_window.apply_theme_from_config()
-            if self.ocr_window.isVisible():
-                self.ocr_window.reposition_only()
         if style != "interactive_window":
             self.overlay.reposition()
             if self.overlay.isVisible() and self.overlay._mode == "preview":
@@ -1222,16 +1220,18 @@ class HotkeysOverlayPageMixin:
             "overlay_y_offset": 85,
             "overlay_screen_name": "",
             "overlay_max_width": 1120,
+            "overlay_input_width": 560,
+            "overlay_input_height": 136,
         }
         if reset_colors:
             upd.update(ov_colors)
         config.update(upd)
         self.keyboard_hook.update_from_config(config.data)
         self.fallback_window.apply_theme_from_config()
+        if self.fallback_window.isVisible():
+            self.fallback_window._sync_window_size_and_theme_for_show()
         if hasattr(self, "ocr_window"):
             self.ocr_window.apply_theme_from_config()
-            if self.ocr_window.isVisible():
-                self.ocr_window.reposition_only()
         if hasattr(self, "chk_overlay_draggable"):
             self.chk_overlay_draggable.blockSignals(True)
             self.chk_overlay_draggable.setChecked(False)

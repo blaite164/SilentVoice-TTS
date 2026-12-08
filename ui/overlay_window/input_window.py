@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import math
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QFont,
+    QFontMetrics,
     QGuiApplication,
     QKeyEvent,
     QMouseEvent,
     QPainter,
     QPen,
     QTextCursor,
+    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
@@ -94,6 +98,10 @@ class FallbackInputWindow(QWidget):
     """
 
     _RESIZE_MARGIN = 7
+    _DEFAULT_INPUT_WIDTH = 560
+    _DEFAULT_INPUT_HEIGHT = 136
+    _OCR_LOADING_WIDTH = 420
+    _OCR_LOADING_HEIGHT = 116
 
     text_submitted = Signal(str)
     cancelled = Signal()
@@ -114,7 +122,7 @@ class FallbackInputWindow(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setMouseTracking(True)
-        self.setMinimumSize(260, 80)
+        self.setMinimumSize(320, 100)
         self._prev_hwnd: int = 0
         self._continuous_mode: bool = False
         self._drag_start_pos: Optional[QPoint] = None
@@ -122,6 +130,8 @@ class FallbackInputWindow(QWidget):
         self._resize_edges: str = ""
         self._resize_start_pos: Optional[QPoint] = None
         self._resize_start_geom: Optional[QRect] = None
+        self._suppress_size_save: bool = False
+        self._ocr_has_user_resize: bool = False
         self._saved_draft_text: str = ""
         self._saved_draft_expires_at: float = 0.0
         self._last_theme_key: Optional[tuple] = None
@@ -150,8 +160,8 @@ class FallbackInputWindow(QWidget):
         self.container.setMouseTracking(True)
 
         lay = QVBoxLayout(self.container)
-        lay.setContentsMargins(10, 6, 10, 8)
-        lay.setSpacing(5)
+        lay.setContentsMargins(12, 8, 12, 10)
+        lay.setSpacing(6)
 
         # Верхній рядок: порожня зона перетягування + компактні квадратні іконки керування
         top_row = QHBoxLayout()
@@ -222,9 +232,17 @@ class FallbackInputWindow(QWidget):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.addWidget(self.container)
 
-        w = max(self.minimumWidth(), int(config.get("overlay_input_width", 700) or 700))
-        h = max(self.minimumHeight(), int(config.get("overlay_input_height", 110) or 110))
-        self.resize(w, h)
+        if self._ocr_mode:
+            saved_ocr_size = self._get_saved_ocr_custom_size()
+            if saved_ocr_size is not None:
+                self._resize_without_persisting(*saved_ocr_size)
+            else:
+                self._resize_without_persisting(self._OCR_LOADING_WIDTH, self._OCR_LOADING_HEIGHT)
+        else:
+            raw_w = int(config.get("overlay_input_width", self._DEFAULT_INPUT_WIDTH) or self._DEFAULT_INPUT_WIDTH)
+            raw_h = int(config.get("overlay_input_height", self._DEFAULT_INPUT_HEIGHT) or self._DEFAULT_INPUT_HEIGHT)
+            w, h = self._clamp_normal_size(raw_w, raw_h)
+            self._resize_without_persisting(w, h)
         # Статичні стилі кнопок і контейнера встановлюються один раз, щоб повзунки вигляду не перепарсювали QSS усього дерева
         self.container.setStyleSheet(
             """
@@ -343,12 +361,32 @@ class FallbackInputWindow(QWidget):
                     color: {rgba_txt};
                     border: 1px solid rgba(124, 92, 255, {edit_brd_alpha});
                     border-radius: 8px;
-                    padding: 5px 10px;
+                    padding: 6px 10px;
                     font-size: {font_sz}px;
                     font-weight: 600;
                 }}
                 QPlainTextEdit:focus {{
                     border: 1.5px solid rgba(138, 132, 255, {edit_focus_alpha});
+                }}
+                QScrollBar:vertical {{
+                    width: 6px;
+                    background: transparent;
+                    margin: 2px 0px;
+                }}
+                QScrollBar::handle:vertical {{
+                    background: rgba(148, 163, 184, 110);
+                    border-radius: 3px;
+                    min-height: 20px;
+                }}
+                QScrollBar::handle:vertical:hover {{
+                    background: rgba(124, 92, 255, 190);
+                }}
+                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                    height: 0px;
+                    background: transparent;
+                }}
+                QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+                    background: transparent;
                 }}
                 """
             )
@@ -428,14 +466,42 @@ class FallbackInputWindow(QWidget):
         self.close_and_restore_focus()
         self.cancelled.emit()
 
+    def _screen_cfg_key(self) -> str:
+        return "ocr_window_screen_name" if self._ocr_mode else "overlay_screen_name"
+
+    def _x_offset_cfg_key(self) -> str:
+        return "ocr_window_x_offset" if self._ocr_mode else "overlay_x_offset"
+
+    def _y_offset_cfg_key(self) -> str:
+        return "ocr_window_y_offset" if self._ocr_mode else "overlay_y_offset"
+
+    def _width_cfg_key(self) -> str:
+        return "ocr_window_width" if self._ocr_mode else "overlay_input_width"
+
+    def _height_cfg_key(self) -> str:
+        return "ocr_window_height" if self._ocr_mode else "overlay_input_height"
+
+    def _default_y_offset(self) -> int:
+        return 140 if self._ocr_mode else 85
+
+    def _is_draggable(self) -> bool:
+        return True if self._ocr_mode else bool(config.get("overlay_draggable", False))
+
+    def _get_saved_ocr_custom_size(self) -> Optional[tuple[int, int]]:
+        w = int(config.get("ocr_window_width", 0) or 0)
+        h = int(config.get("ocr_window_height", 0) or 0)
+        if w > 0 and h > 0:
+            return self._clamp_normal_size(w, h)
+        return None
+
     def reposition_only(self) -> None:
-        """Оновлює позицію вікна за збереженим екраном і overlay_x_offset/overlay_y_offset без крадіжки фокусу чи стирання тексту."""
-        screen = resolve_screen_by_name(str(config.get("overlay_screen_name", "") or ""))
+        """Оновлює позицію вікна за збереженим екраном і зміщенням без крадіжки фокусу чи стирання тексту."""
+        screen = resolve_screen_by_name(str(config.get(self._screen_cfg_key(), "") or ""))
         if not screen:
             return
         geom = screen.geometry()
-        x_offset = int(config.get("overlay_x_offset", 0))
-        y_offset = int(config.get("overlay_y_offset", 85))
+        x_offset = int(config.get(self._x_offset_cfg_key(), 0) or 0)
+        y_offset = int(config.get(self._y_offset_cfg_key(), self._default_y_offset()))
         x = geom.x() + (geom.width() - self.width()) // 2 + x_offset
         y = geom.y() + geom.height() - self.height() - y_offset
         clamped_x = max(geom.x() + 5, min(geom.x() + geom.width() - self.width() - 5, x))
@@ -467,11 +533,70 @@ class FallbackInputWindow(QWidget):
     def _sync_tag_picker(self) -> None:
         self._reaction_ctrl.sync_picker()
 
+    def _resolve_target_screen_avail(self) -> QRect:
+        screen = resolve_screen_by_name(str(config.get(self._screen_cfg_key(), "") or ""))
+        if screen is not None:
+            for attr in ("availableGeometry", "geometry"):
+                getter = getattr(screen, attr, None)
+                if callable(getter):
+                    rect = getter()
+                    if isinstance(rect, QRect) and rect.width() > 0 and rect.height() > 0:
+                        return rect
+        return QRect(0, 0, 1440, 900)
+
+    def _clamp_normal_size(self, w: int, h: int) -> tuple[int, int]:
+        avail = self._resolve_target_screen_avail()
+        max_w = max(self.minimumWidth(), min(960, int(avail.width() * 0.72)))
+        max_h = max(self.minimumHeight(), min(460, int(avail.height() * 0.55)))
+        cw = max(self.minimumWidth(), min(max_w, int(w)))
+        ch = max(self.minimumHeight(), min(max_h, int(h)))
+        return cw, ch
+
+    def _resize_without_persisting(self, w: int, h: int) -> None:
+        self._suppress_size_save = True
+        try:
+            if self.width() != w or self.height() != h:
+                self.resize(w, h)
+            if self._size_save_timer.isActive():
+                self._size_save_timer.stop()
+        finally:
+            self._suppress_size_save = False
+
+    def _calc_ocr_size_for_text(self, text: str) -> tuple[int, int]:
+        avail = self._resolve_target_screen_avail()
+        min_w = 380
+        max_w = max(460, min(640, int(avail.width() * 0.48)))
+        min_h = 124
+        max_h = max(220, min(400, int(avail.height() * 0.48)))
+        clean = str(text or "").strip()
+        if not clean:
+            return min(self._OCR_LOADING_WIDTH, max_w), min_h
+
+        font = QFont(self.input_edit.font())
+        font_sz = max(14, min(28, int(config.get("overlay_font_size", 18))))
+        font.setPixelSize(font_sz)
+        font.setWeight(QFont.Weight.DemiBold)
+        chrome_w = 62
+        chrome_h = 72
+        metrics = QFontMetrics(font)
+        longest_px = max((metrics.horizontalAdvance(ln) for ln in clean.splitlines()), default=0)
+        target_w = max(min_w, min(max_w, longest_px + chrome_w))
+
+        doc = QTextDocument()
+        doc.setDefaultFont(font)
+        doc.setDocumentMargin(4.0)
+        doc.setPlainText(clean)
+        doc.setTextWidth(float(max(120, target_w - chrome_w)))
+        doc_h = int(math.ceil(doc.size().height()))
+        target_h = max(min_h, min(max_h, doc_h + chrome_h))
+        return target_w, target_h
+
     def _sync_window_size_and_theme_for_show(self) -> None:
-        w = max(self.minimumWidth(), int(config.get("overlay_input_width", 700) or 700))
-        h = max(self.minimumHeight(), int(config.get("overlay_input_height", 110) or 110))
-        if self.width() != w or self.height() != h:
-            self.resize(w, h)
+        if not self._ocr_mode:
+            raw_w = int(config.get("overlay_input_width", self._DEFAULT_INPUT_WIDTH) or self._DEFAULT_INPUT_WIDTH)
+            raw_h = int(config.get("overlay_input_height", self._DEFAULT_INPUT_HEIGHT) or self._DEFAULT_INPUT_HEIGHT)
+            w, h = self._clamp_normal_size(raw_w, raw_h)
+            self._resize_without_persisting(w, h)
         self.apply_theme_from_config()
         self.sync_draggable_cursor()
         self.sync_reaction_button_visibility()
@@ -535,6 +660,14 @@ class FallbackInputWindow(QWidget):
         self._reset_copy_btn_icon()
         self.copy_btn.setEnabled(False)
         self.send_btn.setEnabled(False)
+        saved_ocr_size = self._get_saved_ocr_custom_size()
+        if saved_ocr_size is not None:
+            self._resize_without_persisting(*saved_ocr_size)
+        else:
+            avail = self._resolve_target_screen_avail()
+            load_w = min(self._OCR_LOADING_WIDTH, max(self.minimumWidth(), int(avail.width() * 0.42)))
+            load_h = self._OCR_LOADING_HEIGHT
+            self._resize_without_persisting(load_w, load_h)
         self._sync_window_size_and_theme_for_show()
         self._reaction_ctrl.clear_picked_cache()
         self.input_edit.clear()
@@ -558,6 +691,7 @@ class FallbackInputWindow(QWidget):
     def set_ocr_result(self, text: str, elapsed_ms: int = 0, error: str = "") -> None:
         """Підставляє розпізнаний текст (або помилку/порожній статус) в OCR-вікно."""
         _ = elapsed_ms
+        self.apply_theme_from_config()
         self.copy_btn.setEnabled(True)
         self.send_btn.setEnabled(True)
         err = str(error or "").strip()
@@ -573,12 +707,21 @@ class FallbackInputWindow(QWidget):
             self.top_lbl.setText(tr("ocr.dialog.empty_status", "Текст не знайдено"))
             self.input_edit.clear()
 
+        saved_ocr_size = self._get_saved_ocr_custom_size()
+        if saved_ocr_size is not None:
+            tw, th = saved_ocr_size
+        else:
+            tw, th = self._calc_ocr_size_for_text(err if err else clean)
+        self._resize_without_persisting(tw, th)
+        self.sync_draggable_cursor()
+        self.sync_reaction_button_visibility()
+        self.reposition_only()
+
         hwnd = int(self.winId())
         set_window_transitions_disabled(hwnd, True)
         set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
         self.setWindowOpacity(1.0)
         if not self.isVisible():
-            self._sync_window_size_and_theme_for_show()
             self.show()
         self.repaint()
         self.raise_()
@@ -598,7 +741,8 @@ class FallbackInputWindow(QWidget):
         self._close_tag_picker()
         if self._size_save_timer.isActive():
             self._size_save_timer.stop()
-        self._persist_window_size()
+        if (not self._ocr_mode) or self._ocr_has_user_resize:
+            self._persist_window_size()
         cur_txt = self.input_edit.text()
         if (not self._ocr_mode) and save_draft and bool(config.get("save_draft_on_close", True)) and cur_txt.strip():
             ttl = max(1, min(300, int(config.get("draft_keep_ttl_sec", 10) or 10)))
@@ -670,17 +814,17 @@ class FallbackInputWindow(QWidget):
 
     def _persist_window_size(self) -> None:
         config.update({
-            "overlay_input_width": int(self.width()),
-            "overlay_input_height": int(self.height()),
+            self._width_cfg_key(): int(self.width()),
+            self._height_cfg_key(): int(self.height()),
         })
 
     def _emit_position_from_current_pos(self) -> None:
         screen_name, x_off, y_off = calc_screen_relative_offsets(self.geometry())
         config.update(
             {
-                "overlay_screen_name": screen_name,
-                "overlay_x_offset": int(x_off),
-                "overlay_y_offset": int(y_off),
+                self._screen_cfg_key(): screen_name,
+                self._x_offset_cfg_key(): int(x_off),
+                self._y_offset_cfg_key(): int(y_off),
             },
             auto_save=False,
         )
@@ -712,7 +856,7 @@ class FallbackInputWindow(QWidget):
         return None
 
     def sync_draggable_cursor(self) -> None:
-        draggable = bool(config.get("overlay_draggable", False))
+        draggable = self._is_draggable()
         self.top_lbl.setCursor(Qt.CursorShape.SizeAllCursor if draggable else Qt.CursorShape.ArrowCursor)
 
     def _update_hover_cursor(self, global_pos: QPoint) -> None:
@@ -744,7 +888,13 @@ class FallbackInputWindow(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._size_save_timer.start()
+        if not self._suppress_size_save:
+            if self._ocr_mode:
+                if self._resize_edges:
+                    self._ocr_has_user_resize = True
+                    self._size_save_timer.start()
+            else:
+                self._size_save_timer.start()
         if self._tag_picker.isVisible():
             self._sync_tag_picker()
 
@@ -770,7 +920,7 @@ class FallbackInputWindow(QWidget):
                 self._resize_edges = edges
                 self._resize_start_pos = gpos
                 self._resize_start_geom = self.geometry()
-            elif bool(config.get("overlay_draggable", False)):
+            elif self._is_draggable():
                 self._drag_start_pos = gpos
                 self._win_start_pos = self.pos()
             event.accept()
@@ -811,6 +961,8 @@ class FallbackInputWindow(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             if self._resize_edges:
+                if self._ocr_mode:
+                    self._ocr_has_user_resize = True
                 if self._size_save_timer.isActive():
                     self._size_save_timer.stop()
                 self._persist_window_size()

@@ -326,6 +326,101 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         finally:
             config._data = orig
 
+    def test_input_window_default_size_and_ocr_smart_autosize_does_not_overwrite_config(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        from core.config import DEFAULT_CONFIG, config
+        from ui.overlay_window import FallbackInputWindow
+
+        _app = QApplication.instance() or QApplication([])
+        self.assertEqual(DEFAULT_CONFIG["overlay_input_width"], 560)
+        self.assertEqual(DEFAULT_CONFIG["overlay_input_height"], 136)
+        self.assertEqual(DEFAULT_CONFIG["ocr_window_width"], 0)
+        self.assertEqual(DEFAULT_CONFIG["ocr_window_height"], 0)
+
+        orig = dict(config._data)
+        config._data["overlay_input_width"] = 560
+        config._data["overlay_input_height"] = 136
+        config._data["overlay_draggable"] = False
+        config._data["overlay_screen_name"] = ""
+        config._data["overlay_x_offset"] = 15
+        config._data["overlay_y_offset"] = 85
+        config._data["ocr_window_width"] = 0
+        config._data["ocr_window_height"] = 0
+        config._data["ocr_window_screen_name"] = ""
+        config._data["ocr_window_x_offset"] = 0
+        config._data["ocr_window_y_offset"] = 140
+        config._data["overlay_font_size"] = 18
+        try:
+            with patch.object(config, "save", return_value=None):
+                normal_win = FallbackInputWindow()
+                ocr_win = FallbackInputWindow(ocr_mode=True)
+                try:
+                    self.assertEqual(normal_win.width(), 560)
+                    self.assertEqual(normal_win.height(), 136)
+
+                    # OCR window always has dragging enabled regardless of overlay_draggable
+                    self.assertFalse(normal_win._is_draggable())
+                    self.assertEqual(normal_win.top_lbl.cursor().shape(), Qt.CursorShape.ArrowCursor)
+                    self.assertTrue(ocr_win._is_draggable())
+                    self.assertEqual(ocr_win.top_lbl.cursor().shape(), Qt.CursorShape.SizeAllCursor)
+
+                    ocr_win.open_for_ocr_loading()
+                    self.assertLessEqual(ocr_win.width(), 420)
+                    self.assertLessEqual(ocr_win.height(), 116)
+                    self.assertEqual(config.get("overlay_input_width"), 560)
+                    self.assertEqual(config.get("overlay_input_height"), 136)
+
+                    ocr_win.set_ocr_result("Коротке слово")
+                    short_w, short_h = ocr_win.width(), ocr_win.height()
+                    self.assertGreaterEqual(short_w, 380)
+                    self.assertLessEqual(short_w, 640)
+                    self.assertGreaterEqual(short_h, 124)
+                    self.assertLess(short_h, 200)
+
+                    long_text = "\n".join(f"Рядок номер {i} із достатньо довгим фрагментом тексту." for i in range(1, 13))
+                    ocr_win.set_ocr_result(long_text)
+                    long_w, long_h = ocr_win.width(), ocr_win.height()
+                    self.assertGreater(long_w, short_w)
+                    self.assertGreater(long_h, short_h)
+                    self.assertLessEqual(long_w, 640)
+                    self.assertLessEqual(long_h, 400)
+
+                    # Closing auto-sized OCR window without manual resize keeps ocr_window_width/height at 0
+                    ocr_win.close_and_restore_focus()
+                    self.assertEqual(config.get("ocr_window_width"), 0)
+                    self.assertEqual(config.get("ocr_window_height"), 0)
+                    self.assertEqual(config.get("overlay_input_width"), 560)
+                    self.assertEqual(config.get("overlay_input_height"), 136)
+
+                    # Dragging OCR window writes only ocr_window_* offsets and preserves overlay_* offsets
+                    ocr_win.move(100, 120)
+                    ocr_win._emit_position_from_current_pos()
+                    self.assertEqual(config.get("overlay_x_offset"), 15)
+                    self.assertEqual(config.get("overlay_y_offset"), 85)
+                    self.assertNotEqual(config.get("ocr_window_x_offset"), 15)
+
+                    # Manually resizing OCR window saves to ocr_window_width/height independently
+                    ocr_win.resize(510, 230)
+                    ocr_win._persist_window_size()
+                    self.assertEqual(config.get("ocr_window_width"), 510)
+                    self.assertEqual(config.get("ocr_window_height"), 230)
+                    self.assertEqual(config.get("overlay_input_width"), 560)
+                    self.assertEqual(config.get("overlay_input_height"), 136)
+
+                    ocr_win.open_for_ocr_loading()
+                    self.assertEqual((ocr_win.width(), ocr_win.height()), (510, 230))
+                    ocr_win.set_ocr_result("Короткий текст")
+                    self.assertEqual((ocr_win.width(), ocr_win.height()), (510, 230))
+                finally:
+                    normal_win.close()
+                    normal_win.deleteLater()
+                    ocr_win.close()
+                    ocr_win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            config._data = orig
+
     def test_main_window_simplified_ocr_card_and_overlay_window_sync(self) -> None:
         from PySide6.QtWidgets import QApplication
         from core.config import config
@@ -358,6 +453,16 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                     config._data["overlay_bg_color"] = "#102030"
                     win._apply_overlay_preview("text_only")
                     self.assertEqual(win.ocr_window._bg_paint_color.name().lower(), "#102030")
+
+                    # Moving OCR window does NOT affect overlay X/Y sliders or fallback_window position
+                    prev_x_slider = win.ov_x_slider.value()
+                    prev_y_slider = win.ov_y_slider.value()
+                    prev_fb_pos = win.fallback_window.pos()
+                    win.ocr_window.move(110, 130)
+                    win.ocr_window._emit_position_from_current_pos()
+                    self.assertEqual(win.ov_x_slider.value(), prev_x_slider)
+                    self.assertEqual(win.ov_y_slider.value(), prev_y_slider)
+                    self.assertEqual(win.fallback_window.pos(), prev_fb_pos)
 
                     # Submitting OCR window speaks via Selection Reader TTS
                     win.ocr_window.send_btn.click()

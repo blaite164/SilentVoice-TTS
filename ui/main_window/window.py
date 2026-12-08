@@ -1292,7 +1292,6 @@ class MainWindow(
         self.fallback_window.input_edit.textChanged.connect(lambda _t: self._arm_input_inactivity_timer())
 
         self.ocr_window.text_submitted.connect(self._on_ocr_dialog_speak_requested)
-        self.ocr_window.position_changed.connect(self._on_overlay_dragged)
         self.ocr_window.stop_requested.connect(self._on_ocr_stop_requested)
         self.ocr_window.repeat_requested.connect(self._on_ocr_repeat_requested)
 
