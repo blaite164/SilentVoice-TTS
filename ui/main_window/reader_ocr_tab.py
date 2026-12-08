@@ -204,12 +204,12 @@ class ReaderOcrTabMixin:
         self.ocr_hk_edit.setStyleSheet("font-weight: 700; color: #C7D2FE;")
         ocr_hk_row.addWidget(self.ocr_hk_edit)
 
-        ocr_rec_btn = QPushButton(tr("ui_287", "Змінити клавішу"))
-        ocr_rec_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        ocr_rec_btn.clicked.connect(
+        self.ocr_rec_btn = QPushButton(tr("ui_287", "Змінити клавішу"))
+        self.ocr_rec_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ocr_rec_btn.clicked.connect(
             lambda: self._record_config_hotkey("hotkey_ocr_screen", ocr_hk_lbl_text, from_ocr_tab=True)
         )
-        ocr_hk_row.addWidget(ocr_rec_btn)
+        ocr_hk_row.addWidget(self.ocr_rec_btn)
         ocr_lay.addLayout(ocr_hk_row)
 
         ocr_act_row = QHBoxLayout()
@@ -291,17 +291,6 @@ class ReaderOcrTabMixin:
         feed_title.setProperty("class", "cardHeader")
         feed_hdr.addWidget(feed_title)
         feed_hdr.addStretch(1)
-
-        read_clip_btn = QPushButton(tr("reader.read_clip_btn", "📋 Прочитати буфер"))
-        read_clip_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        read_clip_btn.setToolTip(tr("reader.read_clip_tip", "Озвучити поточний текст із буфера обміну прямо зараз"))
-        read_clip_btn.clicked.connect(self._on_read_clipboard_now_clicked)
-        feed_hdr.addWidget(read_clip_btn)
-
-        stop_read_btn = QPushButton(tr("reader.stop_btn", "⏹ Зупинити"))
-        stop_read_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        stop_read_btn.clicked.connect(tts_manager.stop_selection_tts)
-        feed_hdr.addWidget(stop_read_btn)
 
         clear_read_btn = QPushButton(tr("reader.clear_feed", "Очистити"))
         clear_read_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -533,11 +522,6 @@ class ReaderOcrTabMixin:
             return
         self._speak_selection_reader_text(cleaned, source or "selection")
 
-    def _on_read_clipboard_now_clicked(self) -> None:
-        from core.selection_reader import read_clipboard_text
-
-        self._on_selection_reader_captured(read_clipboard_text(), "clipboard")
-
     def _refresh_ocr_ui_state(self) -> None:
         if not hasattr(self, "ocr_status_lbl"):
             return
@@ -564,10 +548,19 @@ class ReaderOcrTabMixin:
         if installed:
             self.ocr_action_btn.setText(tr("ocr.delete_btn", "🗑️ Видалити OCR"))
             self.ocr_action_btn.setProperty("class", "dangerBtn")
+            self.ocr_action_btn.setProperty("compactAction", None)
+            st = self.ocr_action_btn.style()
+            if st is not None:
+                st.unpolish(self.ocr_action_btn)
+                st.polish(self.ocr_action_btn)
+            target_w = max(self.ocr_rec_btn.sizeHint().width(), self.ocr_action_btn.sizeHint().width())
+            self.ocr_action_btn.setFixedWidth(target_w)
         else:
+            self.ocr_action_btn.setMinimumWidth(0)
+            self.ocr_action_btn.setMaximumWidth(16777215)
             self.ocr_action_btn.setText(tr("ocr.install_btn", "📥 Встановити OCR (~37 МБ)"))
             self.ocr_action_btn.setProperty("class", "primaryBtn")
-        _fit_compact_action_btn(self.ocr_action_btn)
+            _fit_compact_action_btn(self.ocr_action_btn)
 
         self.ocr_cancel_dl_btn.setVisible(busy)
         self.ocr_prog_bar.setVisible(busy)
