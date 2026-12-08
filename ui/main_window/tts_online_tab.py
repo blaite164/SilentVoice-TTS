@@ -375,12 +375,11 @@ class TtsOnlineTabMixin:
 
                 key_checkbox = QCheckBox(tr("ui_local_api_key", "Сервер просить ключ доступу"))
                 key_checkbox.setChecked(bool(saved_key))
-                local_key_edit = QLineEdit(saved_key)
+                local_key_edit = QLineEdit(saved_key, card)
                 local_key_edit.setMinimumWidth(120)
                 local_key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 local_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
                 local_key_edit.setPlaceholderText(tr("ui_local_api_key_ph", "Вставте ключ доступу, якщо сервер його вимагає"))
-                local_key_edit.setVisible(bool(saved_key))
                 local_key_edit.textChanged.connect(
                     lambda val, iid=item_id: self._on_online_item_field_changed(iid, "api_key", val.strip())
                 )
@@ -392,6 +391,7 @@ class TtsOnlineTabMixin:
 
                 key_checkbox.toggled.connect(_toggle_local_tts_key)
                 local_form.addRow(key_checkbox, local_key_edit)
+                local_key_edit.setVisible(bool(saved_key))
 
                 c_cnt = len(list(item.get("custom_voices") or []))
                 if c_cnt > 0 and self._online_catalog_connected.get(item_id, False):
@@ -419,16 +419,16 @@ class TtsOnlineTabMixin:
             top_r.addStretch(1)
 
             if prov_key == "azure":
-                az_settings_btn = QPushButton(tr("omnivoice.settings_btn", "Налаштування"))
+                az_settings_btn = QPushButton(tr("omnivoice.settings_btn", "Налаштування"), card)
                 az_settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 az_settings_btn.setToolTip(
                     tr("azure.settings_btn_tip", "Стиль озвучення (радість, сум, шепіт тощо), виразність та інтонація SSML")
                 )
                 _fit_compact_action_btn(az_settings_btn)
                 az_settings_btn.clicked.connect(lambda checked=False, iid=item_id: self._open_azure_settings_dialog(iid))
-                az_settings_btn.setVisible(self._is_azure_item_connected(item))
                 self._azure_settings_btns[item_id] = az_settings_btn
                 top_r.addWidget(az_settings_btn)
+                az_settings_btn.setVisible(self._is_azure_item_connected(item))
 
             guide_btn = QPushButton(tr("ui_141", "📘 Гайд"))
             guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)

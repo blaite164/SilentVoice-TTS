@@ -373,6 +373,42 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         finally:
             config._data = orig
 
+    def test_main_window_init_triggers_zero_stray_top_level_show_events(self) -> None:
+        from PySide6.QtCore import QEvent, QObject
+        from PySide6.QtWidgets import QApplication, QWidget
+        from core.config import config
+        from ui.main_window import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        orig = dict(config._data)
+        stray_shows: list[tuple[str, str]] = []
+
+        class _ShowTracer(QObject):
+            def eventFilter(self, obj, ev) -> bool:
+                if ev.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow():
+                    stray_shows.append((type(obj).__name__, str(obj.windowTitle() or "")))
+                return False
+
+        tracer = _ShowTracer()
+        app.installEventFilter(tracer)
+        try:
+            config._data["overlay_style"] = "interactive_window"
+            config._data["obs_live_typing_enabled"] = True
+            config._data["ocr_enabled"] = True
+            with patch.object(config, "save", return_value=None):
+                win = MainWindow()
+                try:
+                    self.assertEqual(stray_shows, [])
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            app.removeEventFilter(tracer)
+            config._data = orig
+
 
 if __name__ == "__main__":
     unittest.main()

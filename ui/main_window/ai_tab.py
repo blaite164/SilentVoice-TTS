@@ -508,12 +508,11 @@ class AiTabMixin:
                 if not is_managed_local or saved_key:
                     key_checkbox = QCheckBox(tr("ui_local_api_key", "Сервер просить ключ доступу"))
                     key_checkbox.setChecked(bool(saved_key))
-                    local_key_edit = QLineEdit(saved_key)
+                    local_key_edit = QLineEdit(saved_key, card)
                     local_key_edit.setMinimumWidth(120)
                     local_key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                     local_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
                     local_key_edit.setPlaceholderText(tr("ui_local_api_key_ph", "Вставте ключ доступу, якщо сервер його вимагає"))
-                    local_key_edit.setVisible(bool(saved_key))
                     local_key_edit.textChanged.connect(
                         lambda val, iid=item_id: self._on_ai_item_field_changed(iid, "api_key", val.strip())
                     )
@@ -525,6 +524,7 @@ class AiTabMixin:
 
                     key_checkbox.toggled.connect(_toggle_local_api_key)
                     ai_form.addRow(key_checkbox, local_key_edit)
+                    local_key_edit.setVisible(bool(saved_key))
 
             mod_r = QHBoxLayout()
             mod_r.setContentsMargins(0, 0, 0, 0)

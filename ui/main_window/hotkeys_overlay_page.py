@@ -611,8 +611,8 @@ class HotkeysOverlayPageMixin:
             grid, 9, 1, 15, 100, int(config.get("overlay_elements_opacity", 30)), " %", self._on_overlay_setting_changed
         )
 
-        self._refresh_interactive_window_controls()
         s_lay.addLayout(grid)
+        self._refresh_interactive_window_controls()
 
         # Кольори зліва, а кнопка «Скинути до стандартних» вирівняна до правого боку вікна
         bottom_row = QHBoxLayout()

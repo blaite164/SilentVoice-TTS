@@ -354,7 +354,6 @@ class ObsPageMixin:
         live_mode_row.setContentsMargins(26, 0, 0, 0)
         live_mode_row.setSpacing(10)
         self.obs_live_mode_lbl = QLabel(tr("obs.live_mode_label", "Режим:"))
-        self.obs_live_mode_lbl.setVisible(self.chk_obs_live.isChecked())
         live_mode_row.addWidget(self.obs_live_mode_lbl)
 
         self.obs_live_mode_combo = QComboBox()
@@ -363,10 +362,11 @@ class ObsPageMixin:
         cur_live_mode = str(config.get("obs_live_typing_mode", "typing_only"))
         idx_lm = self.obs_live_mode_combo.findData(cur_live_mode)
         self.obs_live_mode_combo.setCurrentIndex(idx_lm if idx_lm >= 0 else 0)
-        self.obs_live_mode_combo.setVisible(self.chk_obs_live.isChecked())
         self.obs_live_mode_combo.currentIndexChanged.connect(self._on_obs_style_changed)
         live_mode_row.addWidget(self.obs_live_mode_combo, 1)
         st_lay.addLayout(live_mode_row)
+        self.obs_live_mode_lbl.setVisible(self.chk_obs_live.isChecked())
+        self.obs_live_mode_combo.setVisible(self.chk_obs_live.isChecked())
 
         c_row = QHBoxLayout()
         b_col1 = QPushButton(tr("ui_317", "🎨 Колір тексту"))
