@@ -1125,6 +1125,7 @@ class KeyboardHookManager(QObject):
     stop_chat_tts_triggered = Signal()
     toggle_chat_tts_triggered = Signal()
     read_selection_triggered = Signal()
+    ocr_screen_triggered = Signal()
     slash_selection_changed = Signal(int)
     reaction_hotkey_triggered = Signal(str)      # (canonical_tag для вставки у вікно вводу)
     quick_phrase_triggered = Signal(str)         # (phrase_text)
@@ -1214,8 +1215,10 @@ class KeyboardHookManager(QObject):
         self._hk_stop_chat: Optional[HotkeySpec] = None
         self._hk_toggle_chat: Optional[HotkeySpec] = None
         self._hk_read_selection: Optional[HotkeySpec] = parse_hotkey_string("Ctrl+Shift+X")
+        self._hk_ocr_screen: Optional[HotkeySpec] = parse_hotkey_string("Ctrl+Shift+O")
         self._chat_tts_enabled: bool = False
         self._selection_reader_enabled: bool = False
+        self._ocr_enabled: bool = False
         self._omnivoice_active: bool = False
         self._quick_hotkeys: List[Tuple[HotkeySpec, str]] = []
         self._voice_preset_hotkeys: List[Tuple[HotkeySpec, str]] = []
@@ -1244,8 +1247,10 @@ class KeyboardHookManager(QObject):
         self._hk_stop_chat = parse_hotkey_string(cfg_data.get("hotkey_stop_chat_tts", ""))
         self._hk_toggle_chat = parse_hotkey_string(cfg_data.get("hotkey_toggle_chat_tts", ""))
         self._hk_read_selection = parse_hotkey_string(cfg_data.get("hotkey_read_selection", "Ctrl+Shift+X"))
+        self._hk_ocr_screen = parse_hotkey_string(cfg_data.get("hotkey_ocr_screen", "Ctrl+Shift+O"))
         self._chat_tts_enabled = bool(cfg_data.get("twitch_read_viewers", False))
         self._selection_reader_enabled = bool(cfg_data.get("selection_reader_enabled", False))
+        self._ocr_enabled = bool(cfg_data.get("ocr_enabled", False))
         self._omnivoice_active = str(cfg_data.get("active_engine", "") or "").strip() == "omnivoice"
         self._ui_lang = str(cfg_data.get("app_language") or cfg_data.get("ui_language") or "uk").strip().lower() or "uk"
         self._reaction_specs = build_active_reaction_specs(cfg_data)
@@ -1861,6 +1866,11 @@ class KeyboardHookManager(QObject):
                 if self._selection_reader_enabled and not self._is_typing:
                     if self._matches_hotkey(self._hk_read_selection, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.read_selection_triggered.emit()
+                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+
+                if self._ocr_enabled and not self._is_typing:
+                    if self._matches_hotkey(self._hk_ocr_screen, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
+                        self.ocr_screen_triggered.emit()
                         return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
 
                 # 3a. Режим постійного спілкування (діалогу)

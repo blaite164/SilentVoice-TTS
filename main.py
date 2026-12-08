@@ -694,6 +694,11 @@ def main() -> int:
             stop_managed_llama_server()
         except Exception:
             pass
+        try:
+            from core.ocr_engine import ocr_engine
+            ocr_engine.unload()
+        except Exception:
+            pass
         _release_instance_lock()
         if orig_cfg_backup is not None:
             from core.config import CONFIG_FILE

@@ -1,0 +1,837 @@
+"""
+core/ocr_engine.py — Офлайн багатомовний OCR екрана на базі PP-OCRv5 (ONNX Runtime).
+
+Працює без нових pip-залежностей (через onnxruntime + numpy + scipy + PySide6.QtGui):
+- `base` (~20.6 МБ): детектор рядків `PP-OCRv5_mobile_det` + розпізнавач `eslav`
+  (українська, російська, білоруська, болгарська, англійська та цифри в одному проході)
+  + розпізнавач `latin` (німецька, польська, французька, іспанська та 30+ мов із діакритикою).
+- `cjk` (~16.6 МБ, опційно): китайська (спрощена/традиційна), японська та англійська.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import re
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from core.config import ENGINES_DIR
+
+
+OCR_MODELS_DIR = ENGINES_DIR / "ocr"
+
+_BASE_MODEL_FILES: Tuple[Tuple[str, str, int, str], ...] = (
+    (
+        "ppocrv5_mobile_det.onnx",
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx",
+        4_826_518,
+        "PP-OCRv5 Detector",
+    ),
+    (
+        "eslav_rec.onnx",
+        "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/eslav/rec.onnx",
+        7_870_092,
+        "East Slavic + EN OCR",
+    ),
+    (
+        "eslav_dict.txt",
+        "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/eslav/dict.txt",
+        1_663,
+        "East Slavic + EN Dict",
+    ),
+    (
+        "latin_rec.onnx",
+        "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/latin/rec.onnx",
+        7_862_832,
+        "Latin Multilingual OCR",
+    ),
+    (
+        "latin_dict.txt",
+        "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/latin/dict.txt",
+        1_634,
+        "Latin Multilingual Dict",
+    ),
+)
+
+_CJK_MODEL_FILES: Tuple[Tuple[str, str, int, str], ...] = (
+    (
+        "cjk_rec.onnx",
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx",
+        16_534_782,
+        "CJK + EN OCR",
+    ),
+    (
+        "cjk_inference.yml",
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml",
+        148_345,
+        "CJK + EN Dict",
+    ),
+)
+
+# Візуально тотожні символи між кирилицею та латиницею для постобробки змішаних слів
+_LAT_TO_CYR: Dict[str, str] = {
+    "A": "А",
+    "B": "В",
+    "C": "С",
+    "E": "Е",
+    "H": "Н",
+    "I": "І",
+    "K": "К",
+    "M": "М",
+    "O": "О",
+    "P": "Р",
+    "T": "Т",
+    "X": "Х",
+    "a": "а",
+    "c": "с",
+    "e": "е",
+    "i": "і",
+    "o": "о",
+    "p": "р",
+    "x": "х",
+    "y": "у",
+}
+_CYR_TO_LAT: Dict[str, str] = {v: k for k, v in _LAT_TO_CYR.items()}
+
+_CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04FF]")
+_LATIN_CHAR_RE = re.compile(r"[A-Za-z\u00C0-\u024F]")
+_WORD_SPAN_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF]+")
+_DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 1, 3)
+_DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 1, 3)
+
+
+@dataclass
+class OcrLineBox:
+    """Один розпізнаний фрагмент рядка в координатах зображення."""
+
+    x1: int
+    y1: int
+    x2: int
+    y2: int
+    text: str = ""
+    conf: float = 0.0
+    pack: str = ""
+
+
+def is_ocr_base_installed(models_dir: Optional[Path] = None) -> bool:
+    """Перевіряє, чи встановлено базовий пакет OCR (детектор + eslav + latin)."""
+    root = models_dir or OCR_MODELS_DIR
+    return all((root / fname).is_file() and (root / fname).stat().st_size > 0 for fname, _, _, _ in _BASE_MODEL_FILES)
+
+
+def is_ocr_cjk_installed(models_dir: Optional[Path] = None) -> bool:
+    """Перевіряє, чи встановлено додатковий пакет азійських мов (CJK)."""
+    root = models_dir or OCR_MODELS_DIR
+    has_onnx = (root / "cjk_rec.onnx").is_file() and (root / "cjk_rec.onnx").stat().st_size > 0
+    has_dict = (
+        ((root / "cjk_dict.txt").is_file() and (root / "cjk_dict.txt").stat().st_size > 0)
+        or ((root / "cjk_inference.yml").is_file() and (root / "cjk_inference.yml").stat().st_size > 0)
+    )
+    return has_onnx and has_dict
+
+
+def _extract_yaml_character_dict(yml_text: str) -> List[str]:
+    """Витягує список символів із `character_dict:` у YAML без зовнішньої залежності PyYAML."""
+    chars: List[str] = []
+    in_dict = False
+    base_indent = 0
+    for raw_line in yml_text.splitlines():
+        stripped = raw_line.strip()
+        if not in_dict:
+            if stripped.startswith("character_dict:"):
+                in_dict = True
+                base_indent = len(raw_line) - len(raw_line.lstrip(" "))
+            continue
+        if not stripped:
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        if indent < base_indent or (not stripped.startswith("-") and ":" in stripped):
+            break
+        if not stripped.startswith("-"):
+            continue
+        val = stripped[1:].strip()
+        if not val:
+            chars.append(" ")
+            continue
+        if len(val) >= 2 and val[0] == "'" and val[-1] == "'":
+            chars.append(val[1:-1].replace("''", "'"))
+        elif len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+            inner = val[1:-1]
+            chars.append(inner.replace('\\"', '"').replace("\\\\", "\\"))
+        else:
+            chars.append(val)
+    return chars
+
+
+def _load_dict_chars(dict_path: Path, yml_fallback: Optional[Path] = None) -> List[str]:
+    if dict_path.is_file() and dict_path.stat().st_size > 0:
+        return [line.rstrip("\r\n") for line in dict_path.read_text(encoding="utf-8", errors="replace").splitlines()]
+    if yml_fallback is not None and yml_fallback.is_file():
+        chars = _extract_yaml_character_dict(yml_fallback.read_text(encoding="utf-8", errors="replace"))
+        if chars:
+            try:
+                dict_path.write_text("\n".join(chars) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+            return chars
+    return []
+
+
+def _download_ocr_file_direct(
+    url: str,
+    dest: Path,
+    approx_size: int,
+    base_pct: int,
+    span_pct: int,
+    label: str,
+    on_progress: Optional[Callable[[int, str], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> bool:
+    """Швидке пряме завантаження невеликих OCR-файлів (ONNX/словники) без жорсткого ліміту 300 KB/s."""
+    import requests
+    from core.tts_manager import get_active_api_proxies
+
+    candidates = [url]
+    if url.startswith("https://huggingface.co/"):
+        candidates.append("https://hf-mirror.com/" + url[len("https://huggingface.co/") :])
+
+    proxies = get_active_api_proxies()
+    part_path = dest.with_name(dest.name + ".part")
+    meta_path = dest.with_name(dest.name + ".part.meta")
+    for p_stale in (part_path, meta_path):
+        try:
+            if p_stale.exists():
+                p_stale.unlink()
+        except OSError:
+            pass
+    for cand_url in candidates:
+        for attempt in range(2):
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("OCR download cancelled")
+            try:
+                with requests.get(
+                    cand_url,
+                    stream=True,
+                    timeout=(20, 45),
+                    proxies=proxies,
+                    allow_redirects=True,
+                    headers={"User-Agent": "SilentVoiceTTS/1.0"},
+                ) as resp:
+                    if resp.status_code != 200:
+                        if attempt == 0:
+                            time.sleep(0.8)
+                        continue
+                    total = int(resp.headers.get("Content-Length") or 0) or max(1, approx_size)
+                    written = 0
+                    last_emit = 0.0
+                    with open(part_path, "wb") as f:
+                        for chunk in resp.iter_content(chunk_size=65536):
+                            if cancel_event is not None and cancel_event.is_set():
+                                raise RuntimeError("OCR download cancelled")
+                            if not chunk:
+                                continue
+                            f.write(chunk)
+                            written += len(chunk)
+                            now = time.monotonic()
+                            if on_progress is not None and (now - last_emit >= 0.12 or written >= total):
+                                last_emit = now
+                                frac = min(1.0, float(written) / float(max(1, total)))
+                                pct = min(99, base_pct + int(round(span_pct * frac)))
+                                on_progress(pct, label)
+                    if written <= 0:
+                        continue
+                    part_path.replace(dest)
+                    return True
+            except Exception as exc:
+                try:
+                    if part_path.exists():
+                        part_path.unlink()
+                except OSError:
+                    pass
+                if cancel_event is not None and cancel_event.is_set():
+                    raise RuntimeError("OCR download cancelled") from exc
+                if attempt == 0:
+                    time.sleep(0.8)
+    return False
+
+
+def install_ocr_models(
+    pack: str = "base",
+    on_progress: Optional[Callable[[int, str], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
+    models_dir: Optional[Path] = None,
+) -> None:
+    """Завантажує ONNX-моделі OCR (спершу напряму/дзеркалом, при блокуванні — через проксі-пул)."""
+    from core.tts_manager import tts_manager
+
+    root = models_dir or OCR_MODELS_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    specs = _CJK_MODEL_FILES if pack == "cjk" else _BASE_MODEL_FILES
+    total_bytes = max(1, sum(size for _, _, size, _ in specs))
+    done_bytes = 0
+
+    for idx, (fname, url, approx_size, label) in enumerate(specs):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("OCR download cancelled")
+        dest = root / fname
+        if dest.is_file() and dest.stat().st_size > 0:
+            done_bytes += approx_size
+            if on_progress is not None:
+                on_progress(min(99, int(done_bytes * 100 / total_bytes)), label)
+            continue
+        base_pct = int(done_bytes * 100 / total_bytes)
+        span_pct = max(1, int(approx_size * 100 / total_bytes))
+        if on_progress is not None:
+            on_progress(base_pct, label)
+        ok_direct = _download_ocr_file_direct(
+            url=url,
+            dest=dest,
+            approx_size=approx_size,
+            base_pct=base_pct,
+            span_pct=span_pct,
+            label=label,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+        )
+        if not ok_direct:
+            tts_manager._download_url_with_progress(
+                url=url,
+                dest=dest,
+                engine_id="ocr_pack",
+                base_pct=base_pct,
+                span_pct=span_pct,
+                label=label,
+                cancel_event=cancel_event,
+            )
+        done_bytes += approx_size
+        if on_progress is not None:
+            on_progress(min(99 if idx + 1 < len(specs) else 100, int(done_bytes * 100 / total_bytes)), label)
+
+    if pack == "cjk" and (root / "cjk_inference.yml").is_file() and not (root / "cjk_dict.txt").is_file():
+        _load_dict_chars(root / "cjk_dict.txt", yml_fallback=root / "cjk_inference.yml")
+    if on_progress is not None:
+        on_progress(100, "OK")
+
+
+def delete_ocr_models(pack: str = "all", models_dir: Optional[Path] = None) -> None:
+    """Видаляє локальні файли моделей OCR."""
+    root = models_dir or OCR_MODELS_DIR
+    if not root.exists():
+        return
+    names: List[str] = []
+    if pack in ("all", "base"):
+        names.extend(f for f, _, _, _ in _BASE_MODEL_FILES)
+    if pack in ("all", "cjk"):
+        names.extend(f for f, _, _, _ in _CJK_MODEL_FILES)
+        names.append("cjk_dict.txt")
+    for fname in names:
+        p = root / fname
+        try:
+            if p.is_file():
+                p.unlink()
+        except OSError:
+            pass
+    try:
+        if root.exists() and not any(root.iterdir()):
+            root.rmdir()
+    except OSError:
+        pass
+
+
+def qimage_to_bgr_array(qimg: Any) -> np.ndarray:
+    """Конвертує Qt QImage у безперервний BGR uint8 numpy-масив з урахуванням bytesPerLine."""
+    from PySide6.QtGui import QImage
+
+    if not isinstance(qimg, QImage) or qimg.isNull():
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+    rgb = qimg.convertToFormat(QImage.Format.Format_RGB888)
+    w = rgb.width()
+    h = rgb.height()
+    if w <= 0 or h <= 0:
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+    stride = rgb.bytesPerLine()
+    raw = bytes(rgb.constBits())
+    expected = h * stride
+    if len(raw) < expected:
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+    arr = np.frombuffer(raw[:expected], dtype=np.uint8).reshape((h, stride))
+    arr_rgb = arr[:, : w * 3].reshape((h, w, 3))
+    return np.ascontiguousarray(arr_rgb[:, :, ::-1])
+
+
+def _resize_bgr_qimage(bgr: np.ndarray, new_w: int, new_h: int) -> np.ndarray:
+    """Якісно масштабує BGR-масив через QImage.SmoothTransformation без OpenCV/Pillow."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+
+    h, w = bgr.shape[:2]
+    if w <= 0 or h <= 0 or (w == new_w and h == new_h):
+        return bgr
+    rgb = np.ascontiguousarray(bgr[:, :, ::-1])
+    qimg = QImage(rgb.data, w, h, w * 3, QImage.Format.Format_RGB888)
+    scaled = qimg.scaled(
+        max(1, int(new_w)),
+        max(1, int(new_h)),
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    return qimage_to_bgr_array(scaled)
+
+
+def _ctc_decode_with_spans(logits: np.ndarray, chars: Sequence[str]) -> Tuple[str, float, List[Tuple[int, int]]]:
+    """Декодує CTC-логіти у `(text, mean_conf, char_time_spans)` для точного вирівнювання слів."""
+    if logits.ndim != 2 or logits.shape[0] == 0 or logits.shape[1] <= 1:
+        return "", 0.0, []
+    if np.all(logits >= 0.0) and np.all(logits <= 1.001) and np.all(np.abs(np.sum(logits, axis=1) - 1.0) < 0.05):
+        probs = logits
+    else:
+        row_max = np.max(logits, axis=1, keepdims=True)
+        probs = np.exp(logits - row_max)
+        probs = probs / np.maximum(np.sum(probs, axis=1, keepdims=True), 1e-12)
+
+    indices = np.argmax(probs, axis=1)
+    confs = probs[np.arange(len(indices)), indices]
+    n_classes = int(probs.shape[1])
+    n_chars = len(chars)
+    out_chars: List[str] = []
+    sel_confs: List[float] = []
+    spans: List[Tuple[int, int]] = []
+    prev_idx = -1
+
+    for t_step, (idx_raw, conf_raw) in enumerate(zip(indices, confs)):
+        idx = int(idx_raw)
+        if idx > 0 and idx != prev_idx:
+            char_pos = idx - 1
+            if 0 <= char_pos < n_chars:
+                ch = chars[char_pos]
+            elif idx == n_classes - 1 and n_classes >= n_chars + 2:
+                ch = " "
+            else:
+                ch = ""
+            if ch:
+                out_chars.append(ch)
+                sel_confs.append(float(conf_raw))
+                spans.append((t_step, t_step + 1))
+        elif idx > 0 and idx == prev_idx and spans:
+            spans[-1] = (spans[-1][0], t_step + 1)
+        prev_idx = idx
+
+    raw = "".join(out_chars)
+    l_trim = len(raw) - len(raw.lstrip())
+    r_trim = len(raw) - len(raw.rstrip())
+    end_pos = len(raw) - r_trim if r_trim > 0 else len(raw)
+    text = raw[l_trim:end_pos]
+    trimmed_spans = spans[l_trim:end_pos]
+    trimmed_confs = sel_confs[l_trim:end_pos]
+    if not text or not trimmed_confs:
+        return "", 0.0, []
+    return text, float(sum(trimmed_confs) / len(trimmed_confs)), trimmed_spans
+
+
+def ctc_greedy_decode(logits: np.ndarray, chars: Sequence[str]) -> Tuple[str, float]:
+    """Декодує матрицю логітів CTC `(seq_len, num_classes)` у `(text, mean_conf)`."""
+    text, conf, _spans = _ctc_decode_with_spans(logits, chars)
+    return text, conf
+
+
+def repair_mixed_script_homoglyphs(text: str) -> str:
+    """
+    Виправляє поодинокі помилкові літери-двійники (гомогліфи) всередині слова,
+    зберігаючи реальний змішаний текст із різних слів (напр. «Помилка Steam 1006»).
+    """
+    if not text:
+        return ""
+
+    def _fix_word(match: re.Match[str]) -> str:
+        word = match.group(0)
+        cyr_positions = [i for i, ch in enumerate(word) if _CYRILLIC_CHAR_RE.match(ch)]
+        lat_positions = [i for i, ch in enumerate(word) if _LATIN_CHAR_RE.match(ch)]
+        if not cyr_positions or not lat_positions:
+            return word
+
+        n_cyr = len(cyr_positions)
+        n_lat = len(lat_positions)
+        unique_cyr = sum(1 for i in cyr_positions if word[i] not in _CYR_TO_LAT)
+        unique_lat = sum(1 for i in lat_positions if word[i] not in _LAT_TO_CYR)
+        all_lat_are_lookalikes = all(word[i] in _LAT_TO_CYR for i in lat_positions)
+        all_cyr_are_lookalikes = all(word[i] in _CYR_TO_LAT for i in cyr_positions)
+
+        if unique_lat > 0 and unique_cyr == 0 and all_cyr_are_lookalikes:
+            return "".join(_CYR_TO_LAT.get(ch, ch) for ch in word)
+        if unique_cyr > 0 and unique_lat == 0 and all_lat_are_lookalikes:
+            return "".join(_LAT_TO_CYR.get(ch, ch) for ch in word)
+        if unique_cyr == 0 and unique_lat == 0:
+            if n_lat > n_cyr and n_lat >= 2 and all_cyr_are_lookalikes:
+                return "".join(_CYR_TO_LAT.get(ch, ch) for ch in word)
+            if n_cyr > n_lat and n_cyr >= 2 and all_lat_are_lookalikes:
+                return "".join(_LAT_TO_CYR.get(ch, ch) for ch in word)
+        return word
+
+    return _WORD_SPAN_RE.sub(_fix_word, text)
+
+
+def sort_boxes_reading_order(boxes: Sequence[OcrLineBox]) -> List[List[OcrLineBox]]:
+    """Групує прямокутники у візуальні рядки (зверху вниз, зліва направо)."""
+    if not boxes:
+        return []
+    heights = sorted(max(1, b.y2 - b.y1) for b in boxes)
+    median_h = heights[len(heights) // 2]
+    row_tol = max(6.0, median_h * 0.55)
+
+    ordered = sorted(boxes, key=lambda b: ((b.y1 + b.y2) * 0.5, b.x1))
+    rows: List[List[OcrLineBox]] = []
+    row_centers: List[float] = []
+    for box in ordered:
+        cy = (box.y1 + box.y2) * 0.5
+        placed = False
+        for i in range(len(rows) - 1, -1, -1):
+            if abs(cy - row_centers[i]) <= row_tol:
+                rows[i].append(box)
+                row_centers[i] = sum((item.y1 + item.y2) * 0.5 for item in rows[i]) / len(rows[i])
+                placed = True
+                break
+        if not placed:
+            rows.append([box])
+            row_centers.append(cy)
+
+    for row in rows:
+        row.sort(key=lambda b: b.x1)
+    return rows
+
+
+def join_ocr_lines(boxes: Sequence[OcrLineBox]) -> str:
+    """Склеює розпізнані блоки в охайний багаторядковий текст у порядку читання."""
+    rows = sort_boxes_reading_order(boxes)
+    lines: List[str] = []
+    for row in rows:
+        parts = [repair_mixed_script_homoglyphs(b.text.strip()) for b in row if b.text and b.text.strip()]
+        if parts:
+            lines.append(" ".join(parts))
+    return "\n".join(lines)
+
+
+class OcrEngine:
+    """Потокобезпечний менеджер офлайн-сесій ONNX Runtime для PP-OCRv5."""
+
+    def __init__(self, models_dir: Optional[Path] = None) -> None:
+        self._models_dir = models_dir or OCR_MODELS_DIR
+        self._lock = threading.RLock()
+        self._sessions: Dict[str, Any] = {}
+        self._dicts: Dict[str, List[str]] = {}
+
+    def _create_session(self, model_path: Path) -> Any:
+        import onnxruntime as ort
+
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        n_threads = max(1, min(4, (os.cpu_count() or 4)))
+        opts.intra_op_num_threads = n_threads
+        opts.inter_op_num_threads = 1
+        return ort.InferenceSession(str(model_path), sess_options=opts, providers=["CPUExecutionProvider"])
+
+    def _get_detector(self) -> Any:
+        with self._lock:
+            sess = self._sessions.get("det")
+            if sess is None:
+                det_path = self._models_dir / "ppocrv5_mobile_det.onnx"
+                if not det_path.is_file():
+                    raise RuntimeError("PP-OCRv5 detector model is not installed.")
+                sess = self._create_session(det_path)
+                self._sessions["det"] = sess
+            return sess
+
+    def _get_recognizer(self, pack: str) -> Tuple[Any, List[str]]:
+        with self._lock:
+            if pack not in self._sessions:
+                if pack == "cjk":
+                    onnx_path = self._models_dir / "cjk_rec.onnx"
+                    chars = _load_dict_chars(
+                        self._models_dir / "cjk_dict.txt",
+                        yml_fallback=self._models_dir / "cjk_inference.yml",
+                    )
+                elif pack == "latin":
+                    onnx_path = self._models_dir / "latin_rec.onnx"
+                    chars = _load_dict_chars(self._models_dir / "latin_dict.txt")
+                else:
+                    pack = "eslav"
+                    onnx_path = self._models_dir / "eslav_rec.onnx"
+                    chars = _load_dict_chars(self._models_dir / "eslav_dict.txt")
+                if not onnx_path.is_file() or not chars:
+                    raise RuntimeError(f"OCR pack '{pack}' is not installed.")
+                self._sessions[pack] = self._create_session(onnx_path)
+                self._dicts[pack] = chars
+            return self._sessions[pack], self._dicts[pack]
+
+    def unload(self) -> None:
+        with self._lock:
+            self._sessions.clear()
+            self._dicts.clear()
+
+    def _prepare_padded_image(self, bgr_img: np.ndarray) -> Tuple[np.ndarray, int]:
+        """Додає відступ по краях і м'яко підтягує невеликі скріншоти для чітких шрифтів."""
+        h, w = bgr_img.shape[:2]
+        work = bgr_img
+        if min(h, w) < 260 or max(h, w) < 720:
+            work = _resize_bgr_qimage(work, w * 2, h * 2)
+        pad = 16
+        padded = np.pad(work, ((pad, pad), (pad, pad), (0, 0)), mode="edge")
+        return padded, pad
+
+    def _detect_boxes_on_padded(self, padded_bgr: np.ndarray) -> List[Tuple[int, int, int, int]]:
+        from scipy import ndimage
+
+        sess = self._get_detector()
+        h_p, w_p = padded_bgr.shape[:2]
+        max_side = max(h_p, w_p)
+        ratio = 960.0 / max_side if max_side > 960 else 1.0
+        det_h = max(32, int(round((h_p * ratio) / 32.0)) * 32)
+        det_w = max(32, int(round((w_p * ratio) / 32.0)) * 32)
+
+        resized = _resize_bgr_qimage(padded_bgr, det_w, det_h)
+        norm = (resized.astype(np.float32) / 255.0 - _DET_MEAN) / _DET_STD
+        tensor = np.ascontiguousarray(np.transpose(norm, (2, 0, 1))[None, ...], dtype=np.float32)
+
+        input_name = sess.get_inputs()[0].name
+        prob_map = sess.run(None, {input_name: tensor})[0][0, 0]
+
+        mask = prob_map > 0.30
+        labeled, num_feat = ndimage.label(mask, structure=np.ones((3, 3), dtype=np.int8))
+        if num_feat <= 0:
+            return []
+
+        slices = ndimage.find_objects(labeled)
+        scale_x = w_p / float(det_w)
+        scale_y = h_p / float(det_h)
+        boxes: List[Tuple[int, int, int, int]] = []
+
+        for idx, sl in enumerate(slices, start=1):
+            if sl is None:
+                continue
+            ys, xs = sl
+            bh = ys.stop - ys.start
+            bw = xs.stop - xs.start
+            if bw < 3 or bh < 2:
+                continue
+            sub_mask = labeled[sl] == idx
+            score = float(prob_map[sl][sub_mask].mean())
+            if score < 0.50:
+                continue
+
+            x1 = int(np.floor(xs.start * scale_x))
+            y1 = int(np.floor(ys.start * scale_y))
+            x2 = int(np.ceil(xs.stop * scale_x))
+            y2 = int(np.ceil(ys.stop * scale_y))
+            box_h = max(4, y2 - y1)
+            pad_y = max(5, int(round(box_h * 0.38)))
+            pad_x = max(6, int(round(box_h * 0.48)))
+            bx1 = max(0, x1 - pad_x)
+            by1 = max(0, y1 - pad_y)
+            bx2 = min(w_p, x2 + pad_x)
+            by2 = min(h_p, y2 + pad_y)
+            if bx2 - bx1 >= 6 and by2 - by1 >= 6:
+                boxes.append((bx1, by1, bx2, by2))
+            if len(boxes) >= 300:
+                break
+
+        return boxes
+
+    def _recognize_crops_detailed(
+        self, crops: Sequence[np.ndarray], pack: str
+    ) -> List[Tuple[str, float, List[Tuple[int, int]], float]]:
+        """Повертає для кожного кропу `(text, conf, char_spans, active_seq_len)`."""
+        if not crops:
+            return []
+        sess, chars = self._get_recognizer(pack)
+        inp = sess.get_inputs()[0]
+        inp_shape = getattr(inp, "shape", None) or []
+        target_h = int(inp_shape[2]) if len(inp_shape) >= 3 and isinstance(inp_shape[2], int) and inp_shape[2] > 0 else 48
+        input_name = inp.name
+
+        prepared: List[Tuple[int, np.ndarray]] = []
+        for idx, crop in enumerate(crops):
+            ch, cw = crop.shape[:2]
+            if ch <= 0 or cw <= 0:
+                prepared.append((idx, np.zeros((3, target_h, 16), dtype=np.float32)))
+                continue
+            target_w = min(2048, max(16, int(round(cw * (float(target_h) / float(ch))))))
+            resized = _resize_bgr_qimage(crop, target_w, target_h)
+            norm = (resized.astype(np.float32) / 127.5) - 1.0
+            prepared.append((idx, np.transpose(norm, (2, 0, 1))))
+
+        # Групуємо схожі за шириною рядки, щоб не роздувати короткі слова зайвим padding
+        prepared.sort(key=lambda item: item[1].shape[2])
+        results: List[Tuple[str, float, List[Tuple[int, int]], float]] = [("", 0.0, [], 1.0)] * len(crops)
+        batch_size = 16
+
+        for start in range(0, len(prepared), batch_size):
+            chunk = prepared[start : start + batch_size]
+            max_w = max(max(item[1].shape[2] for item in chunk), 32)
+            batch_arr = np.zeros((len(chunk), 3, target_h, max_w), dtype=np.float32)
+            for b_idx, (_orig_i, chw) in enumerate(chunk):
+                cw = chw.shape[2]
+                batch_arr[b_idx, :, :, :cw] = chw
+            logits_batch = sess.run(None, {input_name: batch_arr})[0]
+            seq_len = max(1, int(logits_batch.shape[1])) if logits_batch.ndim >= 2 else 1
+            for b_idx, (orig_i, chw) in enumerate(chunk):
+                cw = chw.shape[2]
+                active_seq_len = max(1.0, float(seq_len) * (float(cw) / float(max_w)))
+                txt, conf, spans = _ctc_decode_with_spans(logits_batch[b_idx], chars)
+                results[orig_i] = (txt, conf, spans, active_seq_len)
+
+        return results
+
+    def _recognize_crops(self, crops: Sequence[np.ndarray], pack: str) -> List[Tuple[str, float]]:
+        return [(t, c) for t, c, _s, _l in self._recognize_crops_detailed(crops, pack)]
+
+    def _refine_mixed_latin_words(
+        self,
+        crops: Sequence[np.ndarray],
+        best_texts: List[str],
+        best_packs: Sequence[str],
+        eslav_details: Sequence[Tuple[str, float, List[Tuple[int, int]], float]],
+    ) -> None:
+        """Уточнює англійські/латинські слова всередині кириличних рядків через `latin` модель."""
+        word_tasks: List[Tuple[int, int, int, str, np.ndarray]] = []
+        for line_i, (pack, detail) in enumerate(zip(best_packs, eslav_details)):
+            if pack != "eslav":
+                continue
+            txt, _conf, spans, active_seq_len = detail
+            if not txt or len(spans) != len(txt) or line_i >= len(crops):
+                continue
+            crop = crops[line_i]
+            crop_w = int(crop.shape[1]) if crop.ndim >= 2 else 0
+            if crop_w < 16:
+                continue
+            pad_px = max(8, int(round(crop.shape[0] * 0.22)))
+            for m in _WORD_SPAN_RE.finditer(txt):
+                wtxt = m.group(0)
+                has_lat = bool(_LATIN_CHAR_RE.search(wtxt))
+                if not has_lat:
+                    continue
+                has_cyr = bool(_CYRILLIC_CHAR_RE.search(wtxt))
+                unique_lat = any(ch not in _LAT_TO_CYR for ch in _LATIN_CHAR_RE.findall(wtxt))
+                # Уточнюємо через latin лише слова з унікальними латинськими літерами (S, t, v, d, w, ...),
+                # у які eslav підмішав кириличні двійники чи схожі літери (напр. Stеaт, Sеrvег).
+                if not unique_lat or not has_cyr:
+                    continue
+                t_s = spans[m.start()][0]
+                t_e = spans[m.end() - 1][1]
+                wx1 = max(0, int(round((t_s / active_seq_len) * crop_w)) - pad_px)
+                wx2 = min(crop_w, int(round((t_e / active_seq_len) * crop_w)) + pad_px)
+                if wx2 - wx1 >= 8:
+                    word_tasks.append((line_i, m.start(), m.end(), wtxt, crop[:, wx1:wx2]))
+
+        if not word_tasks:
+            return
+        lat_results = self._recognize_crops([t[4] for t in word_tasks], "latin")
+        replacements_by_line: Dict[int, List[Tuple[int, int, str]]] = {}
+        for (line_i, s_pos, e_pos, orig_w, _wcrop), (lat_w, lat_conf) in zip(word_tasks, lat_results):
+            clean_lat = lat_w.strip()
+            if (
+                clean_lat
+                and lat_conf >= 0.85
+                and not _CYRILLIC_CHAR_RE.search(clean_lat)
+                and abs(len(clean_lat) - len(orig_w)) <= max(2, len(orig_w) // 2)
+            ):
+                replacements_by_line.setdefault(line_i, []).append((s_pos, e_pos, clean_lat))
+
+        for line_i, reps in replacements_by_line.items():
+            cur = best_texts[line_i]
+            for s_pos, e_pos, new_w in sorted(reps, key=lambda x: x[0], reverse=True):
+                cur = cur[:s_pos] + new_w + cur[e_pos:]
+            best_texts[line_i] = cur
+
+    def recognize_bgr(self, bgr_img: np.ndarray, lang_mode: str = "auto") -> Tuple[str, int]:
+        """Розпізнає текст із BGR uint8 масиву й повертає `(text, elapsed_ms)`."""
+        t0 = time.perf_counter()
+        if bgr_img is None or bgr_img.ndim != 3 or bgr_img.shape[0] < 4 or bgr_img.shape[1] < 4:
+            return "", 0
+
+        padded_bgr, pad = self._prepare_padded_image(bgr_img)
+        raw_boxes = self._detect_boxes_on_padded(padded_bgr)
+        if not raw_boxes:
+            h_p, w_p = padded_bgr.shape[:2]
+            raw_boxes = [(max(0, pad - 4), max(0, pad - 4), min(w_p, w_p - pad + 4), min(h_p, h_p - pad + 4))]
+
+        crops = [padded_bgr[y1:y2, x1:x2] for x1, y1, x2, y2 in raw_boxes]
+        mode = str(lang_mode or "auto").strip().lower()
+        has_latin = (self._models_dir / "latin_rec.onnx").is_file()
+        has_cjk = is_ocr_cjk_installed(self._models_dir)
+
+        if mode in ("eslav", "latin", "cjk"):
+            chosen_pack = mode
+            if chosen_pack == "cjk" and not has_cjk:
+                chosen_pack = "eslav"
+            elif chosen_pack == "latin" and not has_latin:
+                chosen_pack = "eslav"
+            recs = self._recognize_crops(crops, chosen_pack)
+            line_boxes = [
+                OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=chosen_pack)
+                for b, (txt, conf) in zip(raw_boxes, recs)
+            ]
+        else:
+            eslav_details = self._recognize_crops_detailed(crops, "eslav")
+            best_texts = [t for t, _c, _s, _l in eslav_details]
+            best_confs = [c for _t, c, _s, _l in eslav_details]
+            best_packs = ["eslav"] * len(crops)
+
+            if has_latin:
+                lat_indices = [
+                    i
+                    for i, (txt, conf, _s, _l) in enumerate(eslav_details)
+                    if (not txt or not _CYRILLIC_CHAR_RE.search(txt))
+                    or (
+                        conf < 0.90
+                        and not any(ch not in _CYR_TO_LAT for ch in _CYRILLIC_CHAR_RE.findall(txt))
+                    )
+                ]
+                if lat_indices:
+                    lat_crops = [crops[i] for i in lat_indices]
+                    lat_recs = self._recognize_crops(lat_crops, "latin")
+                    for idx_pos, (lat_txt, lat_conf) in zip(lat_indices, lat_recs):
+                        if not lat_txt:
+                            continue
+                        cur_txt = best_texts[idx_pos]
+                        cur_conf = best_confs[idx_pos]
+                        has_unique_cyr = any(ch not in _CYR_TO_LAT for ch in _CYRILLIC_CHAR_RE.findall(cur_txt))
+                        if (not _CYRILLIC_CHAR_RE.search(cur_txt) and lat_conf >= cur_conf - 0.01) or (
+                            not has_unique_cyr and lat_conf > cur_conf + 0.04
+                        ):
+                            best_texts[idx_pos] = lat_txt
+                            best_confs[idx_pos] = lat_conf
+                            best_packs[idx_pos] = "latin"
+
+                self._refine_mixed_latin_words(crops, best_texts, best_packs, eslav_details)
+
+            if has_cjk:
+                cjk_indices = [i for i, conf in enumerate(best_confs) if conf < 0.85]
+                if cjk_indices:
+                    cjk_crops = [crops[i] for i in cjk_indices]
+                    cjk_recs = self._recognize_crops(cjk_crops, "cjk")
+                    for idx_pos, (cjk_txt, cjk_conf) in zip(cjk_indices, cjk_recs):
+                        if cjk_txt and cjk_conf > best_confs[idx_pos] + 0.04:
+                            best_texts[idx_pos] = cjk_txt
+                            best_confs[idx_pos] = cjk_conf
+                            best_packs[idx_pos] = "cjk"
+
+            line_boxes = [
+                OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=pk)
+                for b, txt, conf, pk in zip(raw_boxes, best_texts, best_confs, best_packs)
+            ]
+
+        final_text = join_ocr_lines(line_boxes)
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+        return final_text, elapsed_ms
+
+    def recognize_qimage(self, qimg: Any, lang_mode: str = "auto") -> Tuple[str, int]:
+        """Розпізнає текст безпосередньо з Qt QImage та повертає `(text, elapsed_ms)`."""
+        bgr = qimage_to_bgr_array(qimg)
+        return self.recognize_bgr(bgr, lang_mode=lang_mode)
+
+
+ocr_engine = OcrEngine()

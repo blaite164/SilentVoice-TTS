@@ -315,6 +315,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "selection_reader_tts_voice": "",
     "selection_reader_strip_urls": True,
 
+    # Розпізнавання тексту з екрана (OCR)
+    "ocr_enabled": False,
+    "ocr_auto_speak": False,
+    "ocr_lang_mode": "auto",
+
     # 3. Субтитри OBS
     "obs_enabled": True,
     "obs_port": 8765,
@@ -357,6 +362,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "hotkey_repeat_last": "Ctrl+Shift+R",
     "hotkey_toggle_game_mode": "Ctrl+Shift+G",
     "hotkey_read_selection": "Ctrl+Shift+X",
+    "hotkey_ocr_screen": "Ctrl+Shift+O",
     "hotkey_stop_chat_tts": "",
     "hotkey_toggle_chat_tts": "",
     "sound_feedback": True,
