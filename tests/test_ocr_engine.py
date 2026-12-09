@@ -872,10 +872,16 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         self.assertEqual(fired, [True])
 
     def test_ocr_card_install_gating_and_auto_speak_modes(self) -> None:
+        from PySide6.QtCore import Qt
         from PySide6.QtGui import QImage
         from PySide6.QtWidgets import QApplication
         from core.config import config
+        from ui.dialogs import DIALOG_STYLESHEET
         from ui.main_window import MainWindow
+        from ui.main_window.styles import MAIN_STYLESHEET
+
+        self.assertIn("QCheckBox:disabled", MAIN_STYLESHEET)
+        self.assertIn("QCheckBox:disabled", DIALOG_STYLESHEET)
 
         _app = QApplication.instance() or QApplication([])
         orig = dict(config._data)
@@ -892,6 +898,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                 win = MainWindow()
                 try:
                     self.assertFalse(win.ocr_enable_chk.isEnabled())
+                    self.assertEqual(win.ocr_enable_chk.cursor().shape(), Qt.CursorShape.ArrowCursor)
                     self.assertFalse(win.ocr_enable_chk.isChecked())
                     self.assertFalse(config.get("ocr_enabled"))
                     self.assertTrue(win.ocr_auto_speak_chk.isHidden())
@@ -915,6 +922,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                 win = MainWindow()
                 try:
                     self.assertTrue(win.ocr_enable_chk.isEnabled())
+                    self.assertEqual(win.ocr_enable_chk.cursor().shape(), Qt.CursorShape.PointingHandCursor)
                     self.assertFalse(win.ocr_auto_speak_chk.isHidden())
                     self.assertFalse(win.ocr_appearance_btn.isHidden())
                     self.assertFalse(win.ocr_capture_now_btn.isHidden())

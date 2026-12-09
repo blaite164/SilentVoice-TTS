@@ -571,6 +571,7 @@ class ReaderOcrTabMixin:
                 self.ocr_enable_chk.setChecked(False)
                 self.ocr_enable_chk.blockSignals(False)
                 self.ocr_enable_chk.setEnabled(False)
+                self.ocr_enable_chk.setCursor(Qt.CursorShape.ArrowCursor)
                 self.ocr_enable_chk.setToolTip(
                     tr("ocr.enable_not_installed_tip", "Спочатку встановіть OCR")
                 )
@@ -590,6 +591,9 @@ class ReaderOcrTabMixin:
         else:
             if hasattr(self, "ocr_enable_chk"):
                 self.ocr_enable_chk.setEnabled(not busy)
+                self.ocr_enable_chk.setCursor(
+                    Qt.CursorShape.ArrowCursor if busy else Qt.CursorShape.PointingHandCursor
+                )
                 self.ocr_enable_chk.setToolTip("")
             if hasattr(self, "ocr_auto_speak_chk"):
                 self.ocr_auto_speak_chk.setVisible(True)

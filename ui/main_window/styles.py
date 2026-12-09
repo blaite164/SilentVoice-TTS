@@ -216,6 +216,9 @@ QCheckBox {
     font-size: 13px;
     spacing: 9px;
 }
+QCheckBox:disabled {
+    color: #6E7790;
+}
 QCheckBox#wrapCheckIndicator {
     spacing: 0px;
     padding: 0px;
@@ -228,7 +231,7 @@ QCheckBox::indicator {
     border: 1px solid #525E85;
     background-color: #1B1F2D;
 }
-QCheckBox::indicator:hover {
+QCheckBox::indicator:enabled:hover {
     border-color: #7C5CFF;
 }
 QCheckBox::indicator:checked {
@@ -236,8 +239,8 @@ QCheckBox::indicator:checked {
     border-color: #827BFF;
 }
 QCheckBox::indicator:disabled {
-    background-color: #161A26;
-    border-color: #303750;
+    background-color: #252B3D;
+    border: 1px solid #3A425B;
 }
 QCheckBox::indicator:checked:disabled {
     background-color: #3A3866;
