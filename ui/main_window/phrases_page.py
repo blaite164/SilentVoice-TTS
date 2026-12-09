@@ -230,6 +230,9 @@ class PhrasesPageMixin:
                 item.widget().deleteLater()
 
         phrases: List[Dict[str, str]] = config.get("quick_phrases", [])
+        # Створюємо іконки один раз поза циклом замість повторного парсингу SVG для кожної плитки.
+        edit_icon = QIcon(str(BUNDLE_DIR / "assets" / "edit.svg"))
+        del_icon = QIcon(str(BUNDLE_DIR / "assets" / "delete.svg"))
         cols = 3
         max_visible_rows = 9
         max_cell_h = 0
@@ -269,7 +272,7 @@ class PhrasesPageMixin:
             edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             # In a frozen onedir build, assets are stored under PyInstaller's
             # bundle directory (_internal), not beside the executable.
-            edit_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "edit.svg")))
+            edit_btn.setIcon(edit_icon)
             edit_btn.setIconSize(QSize(14, 14))
             edit_btn.setStyleSheet("padding: 0px; qproperty-iconSize: 14px 14px;")
             edit_btn.clicked.connect(lambda checked=False, i=idx: self._on_edit_quick_phrase(i))
@@ -278,7 +281,7 @@ class PhrasesPageMixin:
             del_btn = QPushButton()
             del_btn.setFixedSize(24, 24)
             del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            del_btn.setIcon(QIcon(str(BUNDLE_DIR / "assets" / "delete.svg")))
+            del_btn.setIcon(del_icon)
             del_btn.setIconSize(QSize(15, 15))
             del_btn.setContentsMargins(0, 0, 0, 0)
             del_btn.setStyleSheet("QPushButton { padding: 0px; text-align: center; }")

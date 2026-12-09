@@ -62,6 +62,7 @@ from ui.dialogs import (
     WrappingCheckBox,
     WrappingRowLayout,
     make_label_selectable,
+    open_in_explorer,
     sync_collapsible_parent_layout,
     toggle_collapsible_widget,
 )
@@ -1607,7 +1608,8 @@ class AudioSystemPageMixin:
         loc_dir = get_locales_dir()
         loc_dir.mkdir(parents=True, exist_ok=True)
         try:
-            os.startfile(str(loc_dir))
+            if not open_in_explorer(loc_dir, select_file=False, anchor_widget=self):
+                raise RuntimeError("Could not open locales folder")
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error", "Помилка"), str(exc))
 
@@ -1615,7 +1617,8 @@ class AudioSystemPageMixin:
         logs_dir = DATA_DIR / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         try:
-            os.startfile(str(logs_dir))
+            if not open_in_explorer(logs_dir, select_file=False, anchor_widget=self):
+                raise RuntimeError("Could not open logs folder")
         except Exception as exc:
             QMessageBox.warning(self, tr("common.error", "Помилка"), str(exc))
 

@@ -125,6 +125,7 @@ from .common import (
     DIALOG_STYLESHEET,
     get_check_svg_qss_url,
     center_dialog_on_screen,
+    open_in_explorer,
     _resolve_widget_screen,
     clamp_combo_popup_to_screen,
     _DialogCenterEventFilter,
@@ -1062,16 +1063,7 @@ class CrashReportDialog(QDialog):
             return None
 
     def _reveal_in_explorer(self, path: Path) -> None:
-        import os
-        import subprocess
-
-        try:
-            if os.name == "nt":
-                subprocess.Popen(["explorer", f"/select,{path}"])
-                return
-        except Exception:
-            pass
-        _dlg_ns().QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        open_in_explorer(path, select_file=True, anchor_widget=self)
 
     def _on_open_zip_only(self) -> None:
         zp = self._ensure_zip()

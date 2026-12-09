@@ -412,6 +412,136 @@ class AppLoggerTests(unittest.TestCase):
                 self.assertNotIn("Tester", log_body)
                 self.assertNotIn("secret-token-123456", log_body)
 
+    def test_compute_centered_explorer_rect_handles_dpi_and_monitors(self) -> None:
+        from ui.dialogs import compute_centered_explorer_rect
+
+        cases = [
+            # 100% 1080p
+            (0, 0, 1920, 1040, 96, 880, 560),
+            # 130% ~125 DPI on 1080p
+            (0, 0, 1920, 1040, 125, 1100, 700),
+            # 200% 4K
+            (0, 0, 3840, 2080, 192, 1760, 1120),
+            # Small laptop display
+            (0, 0, 1366, 728, 96, 600, 400),
+            # Negative multi-monitor coordinates at 130% DPI
+            (-1920, 0, 0, 1040, 125, 1100, 700),
+        ]
+        for left, top, right, bottom, dpi, min_expected_w, min_expected_h in cases:
+            x, y, w, h = compute_centered_explorer_rect(left, top, right, bottom, dpi=dpi)
+            work_w = right - left
+            work_h = bottom - top
+            self.assertGreaterEqual(w, min_expected_w)
+            self.assertGreaterEqual(h, min_expected_h)
+            self.assertGreaterEqual(x, left)
+            self.assertGreaterEqual(y, top)
+            self.assertLessEqual(x + w, right)
+            self.assertLessEqual(y + h, bottom)
+            # Centered within +/-1 px rounding
+            self.assertAlmostEqual(x + w / 2.0, left + work_w / 2.0, delta=1.5)
+            self.assertAlmostEqual(y + h / 2.0, top + work_h / 2.0, delta=1.5)
+
+    def test_format_explorer_args_and_fallback_when_shellexecute_fails(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from PySide6.QtCore import QUrl
+        from ui.dialogs import open_in_explorer
+        from ui.dialogs.common import _format_explorer_args
+
+        p_file = Path(r"C:\Users\Test User\SilentVoice_crash_test.zip")
+        p_dir = Path(r"C:\Users\Test User\logs")
+        self.assertEqual(_format_explorer_args(p_file, select_file=True), f'/select,"{os.path.normpath(str(p_file))}"')
+        self.assertEqual(_format_explorer_args(p_dir, select_file=False), f'"{os.path.normpath(str(p_dir))}"')
+
+        fake_desk = MagicMock()
+        fake_desk.openUrl.return_value = True
+        fake_user32 = MagicMock()
+        fake_user32.MonitorFromPoint.return_value = 0
+        fake_user32.GetMonitorInfoW.return_value = 0
+        fake_user32.EnumWindows.return_value = 1
+        fake_shell32 = MagicMock()
+        fake_shell32.ShellExecuteW.return_value = 2  # <= 32 triggers QDesktopServices fallback
+        fake_windll = SimpleNamespace(user32=fake_user32, shell32=fake_shell32)
+
+        with (
+            patch("ui.dialogs.QDesktopServices", fake_desk),
+            patch("ctypes.windll", fake_windll, create=True),
+        ):
+            ok = open_in_explorer(p_file, select_file=True)
+
+        self.assertTrue(ok)
+        fake_desk.openUrl.assert_called_once_with(QUrl.fromLocalFile(str(p_file.parent)))
+
+    def test_post_ui_background_tasks_wait_for_deferred_ui_and_run_once(self) -> None:
+        from unittest.mock import MagicMock, patch
+        import ui.main_window.window as mw_mod
+
+        win = mw_mod.MainWindow.__new__(mw_mod.MainWindow)
+        win._post_show_tasks_scheduled = False
+        win._post_ui_bg_tasks_scheduled = False
+        win._quit_in_progress = False
+        win._lang_net_retry_timer = MagicMock()
+        win._ollama_install_check_timer = MagicMock()
+        win._deferred_tts_tabs = {1: (MagicMock(), "_build_tab")}
+        win._deferred_pages = {1: (MagicMock(), "_build_page")}
+        win._apply_window_capture_protection = MagicMock()
+        win._apply_native_win_icon = MagicMock()
+        win._connect_twitch_chat_bridge = MagicMock()
+        win._start_socks5_probe = MagicMock()
+        win._check_post_update_notice = MagicMock()
+        win._auto_connect_silero_bot = MagicMock()
+        win._auto_sync_all_online_providers = MagicMock()
+        win._auto_sync_all_ai_providers = MagicMock()
+        win._ensure_ollama_server = MagicMock()
+        win._start_saved_local_llm_servers = MagicMock()
+        win._auto_check_for_updates_on_startup = MagicMock()
+        win._ensure_tts_tab_built = MagicMock(side_effect=lambda idx, sync_selectors=False: win._deferred_tts_tabs.pop(idx, None))
+        win._ensure_page_built = MagicMock(side_effect=lambda idx: win._deferred_pages.pop(idx, None))
+        win._sync_tts_page_selectors = MagicMock()
+        win._populate_api_add_combos = MagicMock()
+        win._refresh_status_banners = MagicMock()
+
+        bg_calls: list[str] = []
+        orig_bg = mw_mod.MainWindow._schedule_post_ui_background_tasks
+
+        def _tracked_bg():
+            bg_calls.append("bg")
+            orig_bg(win)
+
+        win._schedule_post_ui_background_tasks = _tracked_bg
+        win._step_deferred_ui_build = mw_mod.MainWindow._step_deferred_ui_build.__get__(win, mw_mod.MainWindow)
+        win._ensure_all_deferred_ui_built = mw_mod.MainWindow._ensure_all_deferred_ui_built.__get__(win, mw_mod.MainWindow)
+        win._schedule_post_show_tasks = mw_mod.MainWindow._schedule_post_show_tasks.__get__(win, mw_mod.MainWindow)
+
+        scheduled_cbs: list[object] = []
+
+        def _capture_timer(_ms: int, cb) -> None:
+            scheduled_cbs.append(cb)
+
+        with (
+            patch.object(mw_mod.QApplication, "platformName", return_value="windows"),
+            patch.object(mw_mod.QTimer, "singleShot", side_effect=_capture_timer),
+            patch.object(mw_mod, "obs_server") as mock_obs,
+            patch.object(mw_mod, "tts_manager"),
+        ):
+            win._schedule_post_show_tasks()
+            # Background tasks must NOT run while deferred tabs/pages remain unbuilt
+            self.assertEqual(bg_calls, [])
+            mock_obs.start.assert_not_called()
+
+            # Step 1 builds deferred tab, still has deferred page -> still no bg tasks
+            scheduled_cbs[-1]()
+            self.assertEqual(bg_calls, [])
+
+            # Step 2 builds final deferred page -> now triggers background tasks once
+            scheduled_cbs[-1]()
+            self.assertEqual(bg_calls, ["bg"])
+
+            # Calling _ensure_all_deferred_ui_built or _schedule_post_ui_background_tasks again is a no-op
+            win._ensure_all_deferred_ui_built()
+            orig_bg(win)
+            self.assertEqual(bg_calls, ["bg"])
+
 
 if __name__ == "__main__":
     unittest.main()

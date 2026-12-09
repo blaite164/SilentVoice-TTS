@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import faulthandler
+import gc
 import os
 import socket
 import subprocess
@@ -466,6 +467,25 @@ def main() -> int:
 
     app = QApplication(sys.argv)
 
+    # Виконуємо циклічний GC лише в головному потоці Qt: у Python 3.14 + PySide6
+    # спрацювання GC у фоновому потоці під час побудови UI може викликати access violation.
+    _gc_was_enabled = gc.isenabled()
+    gc.disable()
+
+    def _run_main_thread_gc() -> None:
+        if _QUITTING_NORMALLY:
+            return
+        try:
+            gc.collect()
+        except Exception:
+            pass
+
+    _gc_timer = QTimer(app)
+    _gc_timer.setInterval(15000)
+    _gc_timer.timeout.connect(_run_main_thread_gc)
+    _gc_timer.start()
+    app.setProperty("_main_thread_gc_timer", _gc_timer)
+
     class _NoWheelComboFilter(QObject):
         """Глобально вимикає зміну значень QComboBox коліщатком миші у всіх вікнах додатку."""
 
@@ -586,6 +606,7 @@ def main() -> int:
             sync_default_quick_phrases_for_lang("en")
 
     window = MainWindow()
+    app.aboutToQuit.connect(_gc_timer.stop)
     app.aboutToQuit.connect(window.force_quit_app)
     ipc_bridge = _IpcShowBridge(app)
     ipc_bridge.show_requested.connect(window.restore_from_tray)
@@ -711,6 +732,10 @@ def main() -> int:
         return app.exec()
     finally:
         try:
+            _gc_timer.stop()
+        except Exception:
+            pass
+        try:
             watchdog_timer.stop()
         except Exception:
             pass
@@ -749,6 +774,11 @@ def main() -> int:
         except Exception:
             pass
         _release_instance_lock()
+        if _gc_was_enabled:
+            try:
+                gc.enable()
+            except Exception:
+                pass
         if orig_cfg_backup is not None:
             from core.config import CONFIG_FILE
             CONFIG_FILE.write_text(orig_cfg_backup, encoding="utf-8")

@@ -343,7 +343,8 @@ class ModelInstallerMixin:
                         kokoro_onnx_engine.unload()
                 self._warmed_models = {item for item in self._warmed_models if item[0] != engine_id}
 
-            gc.collect()
+            if threading.current_thread() is threading.main_thread():
+                gc.collect()
 
             delete_err: Optional[Exception] = None
             if eng_dir.exists():
@@ -354,7 +355,8 @@ class ModelInstallerMixin:
                         break
                     except OSError as exc:
                         delete_err = exc
-                        gc.collect()
+                        if threading.current_thread() is threading.main_thread():
+                            gc.collect()
                         if attempt < 3:
                             (tm_ns() or sys.modules[__name__]).time.sleep(0.1)
                 if eng_dir.exists():

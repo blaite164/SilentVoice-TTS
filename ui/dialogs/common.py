@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
+import time
 import weakref
 import webbrowser
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import (
@@ -407,6 +410,291 @@ def center_dialog_on_screen(dlg: QDialog, *, adjust_size: bool = False) -> None:
         dlg.move(tx, ty)
     except Exception:
         pass
+
+
+def compute_centered_explorer_rect(
+    work_left: int,
+    work_top: int,
+    work_right: int,
+    work_bottom: int,
+    dpi: int = 96,
+) -> tuple[int, int, int, int]:
+    """Обчислює нормальний розмір і позицію вікна Провідника по центру робочої області монітора."""
+    work_w = max(320, int(work_right) - int(work_left))
+    work_h = max(240, int(work_bottom) - int(work_top))
+    margin_x = min(64, max(16, work_w // 20))
+    margin_y = min(64, max(16, work_h // 20))
+    max_w = max(320, work_w - margin_x * 2)
+    max_h = max(240, work_h - margin_y * 2)
+    scale = max(1.0, float(dpi or 96) / 96.0)
+    min_w = int(round(880 * scale))
+    cap_w = int(round(1220 * scale))
+    min_h = int(round(560 * scale))
+    cap_h = int(round(800 * scale))
+    target_w = min(max_w, max(min(min_w, max_w), min(cap_w, int(round(work_w * 0.68)))))
+    target_h = min(max_h, max(min(min_h, max_h), min(cap_h, int(round(work_h * 0.72)))))
+    target_x = int(work_left) + (work_w - target_w) // 2
+    target_y = int(work_top) + (work_h - target_h) // 2
+    return (target_x, target_y, target_w, target_h)
+
+
+def _format_explorer_args(path: Path, *, select_file: bool) -> str:
+    norm = os.path.normpath(str(path))
+    if select_file:
+        return f'/select,"{norm}"'
+    return f'"{norm}"'
+
+
+def open_in_explorer(
+    path: Path | str,
+    *,
+    select_file: bool = False,
+    anchor_widget: Optional[QWidget] = None,
+) -> bool:
+    """
+    Відкриває файл або папку у Провіднику Windows через ShellExecuteW (без CREATE_NO_WINDOW
+    і з правильним екрануванням шляхів із пробілами) та гарантує нормальний розмір
+    і центрування вікна на моніторі навіть за нестандартного DPI-масштабу Windows.
+    """
+    target = Path(path)
+    folder_dir = target.parent if select_file else target
+
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _MONITORINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD),
+                ]
+
+            user32 = ctypes.windll.user32
+            shell32 = ctypes.windll.shell32
+
+            enum_cb_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+            user32.MonitorFromWindow.restype = wintypes.HMONITOR
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            user32.MonitorFromPoint.restype = wintypes.HMONITOR
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+            user32.GetMonitorInfoW.restype = wintypes.BOOL
+            user32.EnumWindows.argtypes = [enum_cb_type, wintypes.LPARAM]
+            user32.EnumWindows.restype = wintypes.BOOL
+            user32.IsWindowVisible.argtypes = [wintypes.HWND]
+            user32.IsWindowVisible.restype = wintypes.BOOL
+            user32.IsIconic.argtypes = [wintypes.HWND]
+            user32.IsIconic.restype = wintypes.BOOL
+            user32.IsZoomed.argtypes = [wintypes.HWND]
+            user32.IsZoomed.restype = wintypes.BOOL
+            user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            user32.GetClassNameW.restype = ctypes.c_int
+            user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+            user32.GetWindowTextLengthW.restype = ctypes.c_int
+            user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+            user32.GetWindowTextW.restype = ctypes.c_int
+            user32.GetForegroundWindow.argtypes = []
+            user32.GetForegroundWindow.restype = wintypes.HWND
+            user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            user32.GetWindowRect.restype = wintypes.BOOL
+            user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.ShowWindow.restype = wintypes.BOOL
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND,
+                wintypes.HWND,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                wintypes.UINT,
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            user32.SetForegroundWindow.restype = wintypes.BOOL
+            shell32.ShellExecuteW.argtypes = [
+                wintypes.HWND,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                ctypes.c_int,
+            ]
+            shell32.ShellExecuteW.restype = wintypes.HINSTANCE
+
+            anchor_hwnd = 0
+            if anchor_widget is not None and QApplication.platformName() != "offscreen":
+                try:
+                    win = anchor_widget.window()
+                    if win is not None and win.isVisible():
+                        anchor_hwnd = int(win.winId())
+                except Exception:
+                    anchor_hwnd = 0
+
+            hmon = user32.MonitorFromWindow(wintypes.HWND(anchor_hwnd), 2) if anchor_hwnd else None
+            if not hmon:
+                hmon = user32.MonitorFromPoint(wintypes.POINT(0, 0), 1)
+
+            mi = _MONITORINFO()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO)
+            work_left, work_top, work_right, work_bottom = 0, 0, 1920, 1040
+            if hmon and user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                work_left = int(mi.rcWork.left)
+                work_top = int(mi.rcWork.top)
+                work_right = int(mi.rcWork.right)
+                work_bottom = int(mi.rcWork.bottom)
+
+            dpi_val = 96
+            try:
+                shcore = ctypes.windll.shcore
+                shcore.GetDpiForMonitor.argtypes = [
+                    wintypes.HMONITOR,
+                    ctypes.c_int,
+                    ctypes.POINTER(wintypes.UINT),
+                    ctypes.POINTER(wintypes.UINT),
+                ]
+                shcore.GetDpiForMonitor.restype = ctypes.HRESULT
+                dpi_x = wintypes.UINT(96)
+                dpi_y = wintypes.UINT(96)
+                if hmon and shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dpi_x), ctypes.byref(dpi_y)) == 0:
+                    if dpi_x.value >= 72:
+                        dpi_val = int(dpi_x.value)
+            except Exception:
+                dpi_val = 96
+
+            tx, ty, tw, th = compute_centered_explorer_rect(
+                work_left, work_top, work_right, work_bottom, dpi=dpi_val
+            )
+
+            def _get_class_name(hwnd_val: int) -> str:
+                buf = ctypes.create_unicode_buffer(64)
+                ln = user32.GetClassNameW(wintypes.HWND(hwnd_val), buf, 64)
+                return buf.value[:ln] if ln > 0 else ""
+
+            def _get_window_title(hwnd_val: int) -> str:
+                ln = user32.GetWindowTextLengthW(wintypes.HWND(hwnd_val))
+                if ln <= 0:
+                    return ""
+                buf = ctypes.create_unicode_buffer(ln + 1)
+                copied = user32.GetWindowTextW(wintypes.HWND(hwnd_val), buf, ln + 1)
+                return buf.value[:copied] if copied > 0 else ""
+
+            def _list_explorer_hwnds(*, visible_only: bool) -> list[int]:
+                found: list[int] = []
+
+                @enum_cb_type
+                def _cb(hwnd_val, _lp):
+                    if hwnd_val:
+                        h_int = int(hwnd_val)
+                        if (not visible_only or user32.IsWindowVisible(wintypes.HWND(h_int))) and _get_class_name(h_int) == "CabinetWClass":
+                            found.append(h_int)
+                    return True
+
+                user32.EnumWindows(_cb, 0)
+                return found
+
+            existing_hwnds = set(_list_explorer_hwnds(visible_only=False))
+            args_str = _format_explorer_args(target, select_file=select_file)
+            res = shell32.ShellExecuteW(None, "open", "explorer.exe", args_str, None, 1)
+            if int(res or 0) > 32:
+                folder_token = folder_dir.name.casefold()
+
+                def _center_explorer_worker() -> None:
+                    deadline = time.monotonic() + 3.0
+                    started = time.monotonic()
+                    target_hwnd = 0
+                    is_new = False
+
+                    while time.monotonic() < deadline:
+                        visible_cabinets = _list_explorer_hwnds(visible_only=True)
+                        for h_val in visible_cabinets:
+                            if h_val not in existing_hwnds:
+                                target_hwnd = h_val
+                                is_new = True
+                                break
+                        if target_hwnd:
+                            break
+                        if (time.monotonic() - started) >= 0.45:
+                            fg_raw = user32.GetForegroundWindow()
+                            fg = int(fg_raw) if fg_raw else 0
+                            if fg and user32.IsWindowVisible(wintypes.HWND(fg)) and _get_class_name(fg) == "CabinetWClass":
+                                target_hwnd = fg
+                                break
+                            if folder_token:
+                                for h_val in visible_cabinets:
+                                    if folder_token in _get_window_title(h_val).casefold():
+                                        target_hwnd = h_val
+                                        break
+                            if target_hwnd:
+                                break
+                        time.sleep(0.04)
+
+                    if not target_hwnd:
+                        return
+
+                    hwnd_w = wintypes.HWND(target_hwnd)
+                    rc = wintypes.RECT()
+                    if not user32.GetWindowRect(hwnd_w, ctypes.byref(rc)):
+                        return
+                    cur_w = int(rc.right) - int(rc.left)
+                    cur_h = int(rc.bottom) - int(rc.top)
+                    is_iconic = bool(user32.IsIconic(hwnd_w))
+                    is_zoomed = bool(user32.IsZoomed(hwnd_w))
+                    outside_work = (
+                        rc.right <= work_left + 80
+                        or rc.left >= work_right - 80
+                        or rc.bottom <= work_top + 80
+                        or rc.top >= work_bottom - 80
+                        or rc.left < work_left - 32
+                        or rc.top < work_top - 32
+                        or rc.right > work_right + 32
+                        or rc.bottom > work_bottom + 32
+                    )
+                    should_reposition = (
+                        is_new
+                        or is_iconic
+                        or not is_zoomed
+                        or cur_w < 500
+                        or cur_h < 350
+                        or outside_work
+                    )
+                    if not should_reposition:
+                        return
+
+                    swp_flags = 0x0004 | 0x0020 | 0x0040  # SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW
+                    if is_iconic or is_zoomed:
+                        user32.ShowWindow(hwnd_w, 9)  # SW_RESTORE
+                    user32.SetWindowPos(hwnd_w, wintypes.HWND(0), tx, ty, tw, th, swp_flags)
+                    user32.SetForegroundWindow(hwnd_w)
+
+                    time.sleep(0.18)
+                    rc2 = wintypes.RECT()
+                    if user32.GetWindowRect(hwnd_w, ctypes.byref(rc2)):
+                        w2 = int(rc2.right) - int(rc2.left)
+                        h2 = int(rc2.bottom) - int(rc2.top)
+                        if (
+                            abs(int(rc2.left) - tx) > 20
+                            or abs(int(rc2.top) - ty) > 20
+                            or abs(w2 - tw) > 20
+                            or abs(h2 - th) > 20
+                        ):
+                            if user32.IsIconic(hwnd_w) or user32.IsZoomed(hwnd_w):
+                                user32.ShowWindow(hwnd_w, 9)
+                            user32.SetWindowPos(hwnd_w, wintypes.HWND(0), tx, ty, tw, th, swp_flags)
+
+                threading.Thread(
+                    target=_center_explorer_worker,
+                    daemon=True,
+                    name="ExplorerWindowCenterer",
+                ).start()
+                return True
+        except Exception:
+            pass
+
+    return bool(_dlg_ns().QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder_dir))))
 
 
 

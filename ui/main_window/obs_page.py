@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 
-from ui.dialogs import HelpButton, WrappingCheckBox, make_label_selectable
+from ui.dialogs import HelpButton, WrappingCheckBox, make_label_selectable, open_in_explorer
 
 from ._compat import config, obs_server
 from .styles import make_header_with_help
@@ -472,7 +472,7 @@ class ObsPageMixin:
         from core.obs_server import ensure_custom_obs_templates
 
         tpl_dir = ensure_custom_obs_templates()
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(tpl_dir)))
+        open_in_explorer(tpl_dir, select_file=False, anchor_widget=self)
 
     def _reload_obs_custom_template(self) -> None:
         self._refresh_obs_template_modes()

@@ -272,6 +272,7 @@ class MainWindow(
         self._first_run_lang_prompt_active = False
         self._first_run_help_scheduled = False
         self._post_show_tasks_scheduled = False
+        self._post_ui_bg_tasks_scheduled = False
         self._lang_net_retry_timer = QTimer(self)
         self._lang_net_retry_timer.setInterval(15000)
         self._lang_net_retry_timer.timeout.connect(self._check_pending_first_run_lang)
@@ -289,10 +290,31 @@ class MainWindow(
             app.sendPostedEvents()
 
     def _schedule_post_show_tasks(self) -> None:
-        """Планує фонові задачі, добудову прихованих вкладок і автопрогрів ПІСЛЯ показу головного вікна."""
+        """Планує добудову прихованих вкладок і фонові задачі ПІСЛЯ показу головного вікна."""
         if getattr(self, "_post_show_tasks_scheduled", False) or getattr(self, "_quit_in_progress", False):
             return
         self._post_show_tasks_scheduled = True
+        is_offscreen = QApplication.platformName() == "offscreen"
+
+        if not bool(config.get("first_run_lang_checked", False)):
+            self._lang_net_retry_timer.start()
+
+        if is_offscreen:
+            self._schedule_post_ui_background_tasks()
+            return
+
+        QTimer.singleShot(50, self._apply_window_capture_protection)
+        QTimer.singleShot(60, self._apply_native_win_icon)
+        if getattr(self, "_deferred_tts_tabs", None) or getattr(self, "_deferred_pages", None):
+            QTimer.singleShot(25, self._step_deferred_ui_build)
+        else:
+            self._schedule_post_ui_background_tasks()
+
+    def _schedule_post_ui_background_tasks(self) -> None:
+        """Запускає фонові сервери, проксі й автопрогрів після завершення побудови UI."""
+        if getattr(self, "_post_ui_bg_tasks_scheduled", False) or getattr(self, "_quit_in_progress", False):
+            return
+        self._post_ui_bg_tasks_scheduled = True
         is_offscreen = QApplication.platformName() == "offscreen"
 
         def _hook_tg_speaker() -> None:
@@ -302,9 +324,6 @@ class MainWindow(
 
             telegram_silero.set_speaker_changed_callback(self.tg_bot_voice_detected.emit)
 
-        if not bool(config.get("first_run_lang_checked", False)):
-            self._lang_net_retry_timer.start()
-
         if is_offscreen:
             if config.get("obs_enabled", True):
                 obs_server.start(int(config.get("obs_port", 8765)))
@@ -313,28 +332,23 @@ class MainWindow(
             if bool(config.get("use_socks5_proxy", False)):
                 self._start_socks5_probe()
         else:
-            if getattr(self, "_deferred_tts_tabs", None) or getattr(self, "_deferred_pages", None):
-                QTimer.singleShot(25, self._step_deferred_ui_build)
             if bool(config.get("use_socks5_proxy", False)):
-                QTimer.singleShot(80, self._start_socks5_probe)
-            QTimer.singleShot(50, self._apply_window_capture_protection)
-            QTimer.singleShot(60, self._apply_native_win_icon)
-            QTimer.singleShot(280, self._connect_twitch_chat_bridge)
-            QTimer.singleShot(300, _hook_tg_speaker)
+                QTimer.singleShot(30, self._start_socks5_probe)
+            QTimer.singleShot(60, self._connect_twitch_chat_bridge)
+            QTimer.singleShot(90, _hook_tg_speaker)
             if config.get("obs_enabled", True):
-                QTimer.singleShot(450, lambda: obs_server.start(int(config.get("obs_port", 8765))))
-
-        QTimer.singleShot(500, lambda: tts_manager.schedule_smart_warmup(0.5, "startup"))
-        QTimer.singleShot(650, self._check_post_update_notice)
-        QTimer.singleShot(900, self._auto_connect_silero_bot)
-        QTimer.singleShot(1100, self._auto_sync_all_online_providers)
-        QTimer.singleShot(1300, self._auto_sync_all_ai_providers)
-        if not is_offscreen:
+                QTimer.singleShot(150, lambda: obs_server.start(int(config.get("obs_port", 8765))))
             self._ollama_install_check_timer.start()
+
+        QTimer.singleShot(250, lambda: tts_manager.schedule_smart_warmup(0.5, "startup"))
+        QTimer.singleShot(350, self._check_post_update_notice)
+        QTimer.singleShot(550, self._auto_connect_silero_bot)
+        QTimer.singleShot(750, self._auto_sync_all_online_providers)
+        QTimer.singleShot(950, self._auto_sync_all_ai_providers)
         if bool(config.get("ai_spellcheck_enabled", False)):
-            QTimer.singleShot(1500, self._ensure_ollama_server)
-            QTimer.singleShot(1800, self._start_saved_local_llm_servers)
-        QTimer.singleShot(3500, self._auto_check_for_updates_on_startup)
+            QTimer.singleShot(1150, self._ensure_ollama_server)
+            QTimer.singleShot(1450, self._start_saved_local_llm_servers)
+        QTimer.singleShot(3000, self._auto_check_for_updates_on_startup)
 
     def eventFilter(self, watched, event) -> bool:
         """Знімає фокус із текстових та числових полів при натисканні Esc або при кліку поза полем вводу."""
@@ -772,6 +786,8 @@ class MainWindow(
         self._sync_tts_page_selectors()
         self._populate_api_add_combos()
         self._refresh_status_banners()
+        if getattr(self, "_post_show_tasks_scheduled", False):
+            self._schedule_post_ui_background_tasks()
 
     def _step_deferred_ui_build(self) -> None:
         if getattr(self, "_quit_in_progress", False):
@@ -800,6 +816,7 @@ class MainWindow(
                         QTimer.singleShot(5, self._step_deferred_ui_build)
                         return
             self._refresh_status_banners()
+            self._schedule_post_ui_background_tasks()
         finally:
             if use_install_cache:
                 tts_manager.end_install_status_cache()
