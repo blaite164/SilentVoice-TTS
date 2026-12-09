@@ -304,10 +304,10 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                 self.assertEqual(spoken[-1], "Second line")
                 self.assertEqual(QApplication.clipboard().text(), "Second line")
 
-                # Overlay settings from "Текст на екрані" update OCR window theme
-                config._data["overlay_bg_color"] = "#223344"
-                config._data["overlay_font_size"] = 22
-                config._data["overlay_elements_opacity"] = 80
+                # Independent OCR window appearance settings update OCR window theme without affecting overlay
+                config._data["ocr_window_bg_color"] = "#223344"
+                config._data["ocr_window_font_size"] = 22
+                config._data["ocr_window_elements_opacity"] = 80
                 ocr_win.apply_theme_from_config()
                 self.assertEqual(ocr_win._bg_paint_color.name().lower(), "#223344")
                 self.assertIn("font-size: 22px;", ocr_win.input_edit.styleSheet())
@@ -437,9 +437,12 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                 win = MainWindow()
                 try:
                     self.assertFalse(hasattr(win, "ocr_lang_combo"))
-                    self.assertFalse(hasattr(win, "ocr_auto_speak_chk"))
                     self.assertFalse(hasattr(win, "ocr_cjk_btn"))
+                    self.assertTrue(hasattr(win, "ocr_auto_speak_chk"))
+                    self.assertTrue(hasattr(win, "ocr_auto_speak_show_win_chk"))
+                    self.assertTrue(hasattr(win, "ocr_appearance_btn"))
                     self.assertFalse(win.ocr_capture_now_btn.isHidden())
+                    self.assertFalse(win.ocr_appearance_btn.isHidden())
 
                     win.ocr_enable_chk.setChecked(True)
                     self.assertTrue(config.get("ocr_enabled"))
@@ -449,10 +452,11 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                     self.assertEqual(win.ocr_window.input_edit.text(), "Текст із картинки and English")
                     mock_speak.assert_not_called()
 
-                    # Overlay theme preview syncs both fallback_window and ocr_window even in text_only style
+                    # Overlay theme preview does NOT affect ocr_window (OCR has independent appearance)
                     config._data["overlay_bg_color"] = "#102030"
+                    config._data["ocr_window_bg_color"] = "#13151F"
                     win._apply_overlay_preview("text_only")
-                    self.assertEqual(win.ocr_window._bg_paint_color.name().lower(), "#102030")
+                    self.assertEqual(win.ocr_window._bg_paint_color.name().lower(), "#13151f")
 
                     # Moving OCR window does NOT affect overlay X/Y sliders or fallback_window position
                     prev_x_slider = win.ov_x_slider.value()
@@ -866,6 +870,182 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
 
         self.assertEqual(ret, 1)
         self.assertEqual(fired, [True])
+
+    def test_ocr_card_install_gating_and_auto_speak_modes(self) -> None:
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QApplication
+        from core.config import config
+        from ui.main_window import MainWindow
+
+        _app = QApplication.instance() or QApplication([])
+        orig = dict(config._data)
+        try:
+            config._data["ocr_enabled"] = True
+            config._data["ocr_auto_speak"] = False
+            config._data["ocr_auto_speak_show_window"] = True
+
+            # 1) When OCR is NOT installed: enable checkbox is disabled & unchecked, all secondary controls hidden
+            with (
+                patch.object(config, "save", return_value=None),
+                patch("core.ocr_engine.is_ocr_installed", return_value=False),
+            ):
+                win = MainWindow()
+                try:
+                    self.assertFalse(win.ocr_enable_chk.isEnabled())
+                    self.assertFalse(win.ocr_enable_chk.isChecked())
+                    self.assertFalse(config.get("ocr_enabled"))
+                    self.assertTrue(win.ocr_auto_speak_chk.isHidden())
+                    self.assertTrue(win.ocr_auto_speak_show_win_wrap.isHidden())
+                    self.assertTrue(win.ocr_appearance_btn.isHidden())
+                    self.assertTrue(win.ocr_capture_now_btn.isHidden())
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+
+            # 2) When OCR IS installed: enable checkbox enabled; sub-checkbox follows auto_speak; auto-speak modes work
+            with (
+                patch.object(config, "save", return_value=None),
+                patch("core.ocr_engine.is_ocr_installed", return_value=True),
+                patch("ui.main_window.tts_manager.speak") as mock_speak,
+                patch("threading.Thread") as mock_thread,
+            ):
+                win = MainWindow()
+                try:
+                    self.assertTrue(win.ocr_enable_chk.isEnabled())
+                    self.assertFalse(win.ocr_auto_speak_chk.isHidden())
+                    self.assertFalse(win.ocr_appearance_btn.isHidden())
+                    self.assertFalse(win.ocr_capture_now_btn.isHidden())
+                    # auto_speak=False -> sub-checkbox hidden
+                    self.assertTrue(win.ocr_auto_speak_show_win_wrap.isHidden())
+
+                    # Enable auto_speak -> sub-checkbox appears
+                    win.ocr_auto_speak_chk.setChecked(True)
+                    self.assertTrue(config.get("ocr_auto_speak"))
+                    self.assertFalse(win.ocr_auto_speak_show_win_wrap.isHidden())
+
+                    # Mode A: auto_speak=True, show_window=True -> opens window AND auto-speaks
+                    win.ocr_auto_speak_show_win_chk.setChecked(True)
+                    self.assertTrue(config.get("ocr_auto_speak_show_window"))
+                    win._ocr_request_seq += 1
+                    req_a = win._ocr_request_seq
+                    win._on_ocr_region_captured(QImage(20, 20, QImage.Format.Format_RGB32), None)
+                    self.assertTrue(win.ocr_window.isVisible())
+                    win._on_ocr_recognition_finished(req_a, "Авто озвучення", 90, "")
+                    self.assertEqual(win.ocr_window.input_edit.text(), "Авто озвучення")
+                    mock_speak.assert_called_once()
+                    self.assertEqual(mock_speak.call_args.args[0], "Авто озвучення")
+                    self.assertTrue(mock_speak.call_args.kwargs.get("is_selection_reader"))
+
+                    # Mode B: auto_speak=True, show_window=False -> does NOT open window, still auto-speaks
+                    mock_speak.reset_mock()
+                    win.ocr_window.hide_instantly_for_capture()
+                    win.ocr_auto_speak_show_win_chk.setChecked(False)
+                    self.assertFalse(config.get("ocr_auto_speak_show_window"))
+                    win._ocr_request_seq += 1
+                    req_b = win._ocr_request_seq
+                    win._on_ocr_region_captured(QImage(20, 20, QImage.Format.Format_RGB32), None)
+                    self.assertFalse(win.ocr_window.isVisible())
+                    win._on_ocr_recognition_finished(req_b, "Без вікна", 75, "")
+                    self.assertFalse(win.ocr_window.isVisible())
+                    mock_speak.assert_called_once()
+                    self.assertEqual(mock_speak.call_args.args[0], "Без вікна")
+                    self.assertTrue(mock_speak.call_args.kwargs.get("is_selection_reader"))
+
+                    # Uncheck auto_speak -> sub-checkbox hides again
+                    win.ocr_auto_speak_chk.setChecked(False)
+                    self.assertTrue(win.ocr_auto_speak_show_win_wrap.isHidden())
+                    _ = mock_thread
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            config._data = orig
+
+    def test_ocr_appearance_dialog_controls_and_decoupling(self) -> None:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from core.config import config
+        from ui.dialogs import OcrAppearanceDialog
+        from ui.main_window import MainWindow
+
+        _app = QApplication.instance() or QApplication([])
+        orig = dict(config._data)
+        try:
+            config._data["overlay_font_size"] = 18
+            config._data["overlay_bg_color"] = "#13151F"
+            config._data["ocr_window_font_size"] = 18
+            config._data["ocr_window_bg_color"] = "#13151F"
+            with (
+                patch.object(config, "save", return_value=None),
+                patch("core.ocr_engine.is_ocr_installed", return_value=True),
+            ):
+                win = MainWindow()
+                try:
+                    win._open_ocr_appearance_dialog()
+                    QApplication.processEvents()
+
+                    reg = getattr(win, "_sv_non_modal_dialogs", {})
+                    self.assertIn("ocr_appearance", reg)
+                    dlg = reg["ocr_appearance"]
+                    self.assertIsInstance(dlg, OcrAppearanceDialog)
+                    self.assertFalse(dlg.isModal())
+                    self.assertEqual(dlg.windowModality(), Qt.WindowModality.NonModal)
+
+                    # Has only OCR-relevant controls (no style combo, outline, shadow, max_width, move_btn)
+                    self.assertFalse(hasattr(dlg, "ov_style_combo"))
+                    self.assertFalse(hasattr(dlg, "ov_outline_slider"))
+                    self.assertFalse(hasattr(dlg, "ov_shadow_slider"))
+                    self.assertFalse(hasattr(dlg, "ov_max_width_slider"))
+                    self.assertFalse(hasattr(dlg, "move_ov_btn"))
+
+                    # Changing OCR sliders updates ocr_window_* without touching overlay_* or fallback_window
+                    prev_fb_bg = win.fallback_window._bg_paint_color.name().lower()
+                    dlg.font_slider.setValue(24)
+                    dlg.bg_op_slider.setValue(55)
+                    dlg.x_slider.setValue(45)
+                    dlg.y_slider.setValue(180)
+                    dlg.el_op_slider.setValue(80)
+                    QApplication.processEvents()
+
+                    self.assertEqual(config.get("ocr_window_font_size"), 24)
+                    self.assertEqual(config.get("ocr_window_bg_opacity"), 55)
+                    self.assertEqual(config.get("ocr_window_x_offset"), 45)
+                    self.assertEqual(config.get("ocr_window_y_offset"), 180)
+                    self.assertEqual(config.get("ocr_window_elements_opacity"), 80)
+                    self.assertEqual(config.get("overlay_font_size"), 18)
+                    self.assertEqual(win.fallback_window._bg_paint_color.name().lower(), prev_fb_bg)
+                    self.assertTrue(win.ocr_window.isVisible())
+                    self.assertIn("font-size: 24px", win.ocr_window.input_edit.styleSheet())
+
+                    # Dragging ocr_window updates dialog X/Y sliders live
+                    win.ocr_window.position_changed.emit(-75, 220)
+                    self.assertEqual(dlg.x_slider.value(), -75)
+                    self.assertEqual(dlg.y_slider.value(), 220)
+
+                    # Reset defaults restores ocr_window_* defaults cleanly
+                    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                        dlg._on_reset_defaults()
+                    self.assertEqual(config.get("ocr_window_font_size"), 18)
+                    self.assertEqual(config.get("ocr_window_bg_opacity"), 78)
+                    self.assertEqual(config.get("ocr_window_x_offset"), 0)
+                    self.assertEqual(config.get("ocr_window_y_offset"), 140)
+                    self.assertEqual(config.get("ocr_window_elements_opacity"), 100)
+                    self.assertEqual(dlg.font_slider.value(), 18)
+                    self.assertEqual(dlg.y_slider.value(), 140)
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            config._data = orig
 
 
 if __name__ == "__main__":

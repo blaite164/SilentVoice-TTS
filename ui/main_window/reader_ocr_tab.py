@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import tr
 
-from ui.dialogs import HelpButton, make_label_selectable
+from ui.dialogs import HelpButton, OcrAppearanceDialog, make_label_selectable, open_non_modal_dialog
 
 from ._compat import config, tts_manager
 from .styles import _fit_compact_action_btn
@@ -166,7 +166,7 @@ class ReaderOcrTabMixin:
                     "<b>Офлайн OCR (PP-OCRv5):</b> розпізнає текст із будь-якої ділянки екрана (ігри, картинки, відео, меню, спливаючі підказки).<br><br>"
                     "1. Натисніть гарячу клавішу OCR та обведіть потрібну область мишкою (підтримуються всі монітори та будь-який масштаб Windows, напр. 130%).<br>"
                     "2. Українська, російська, англійська та ще 30+ мов розпізнаються <b>навіть упереміш в одному рядку</b> без підміни літер.<br>"
-                    "3. Відкриється вікно, де текст можна відредагувати, скопіювати або одразу озвучити.",
+                    "3. Відкриється вікно, де текст можна відредагувати, скопіювати або одразу озвучити (вигляд налаштовується кнопкою «Оформлення вікна»).",
                 ),
             )
         )
@@ -213,6 +213,23 @@ class ReaderOcrTabMixin:
         ocr_hk_row.addWidget(self.ocr_rec_btn)
         ocr_lay.addLayout(ocr_hk_row)
 
+        self.ocr_auto_speak_chk = QCheckBox(
+            tr("ocr.auto_speak_chk", "🔊 Автоматично озвучувати розпізнаний текст")
+        )
+        self.ocr_auto_speak_chk.setChecked(bool(config.get("ocr_auto_speak", False)))
+        ocr_lay.addWidget(self.ocr_auto_speak_chk)
+
+        self.ocr_auto_speak_show_win_wrap = QWidget()
+        ocr_sub_lay = QHBoxLayout(self.ocr_auto_speak_show_win_wrap)
+        ocr_sub_lay.setContentsMargins(24, 0, 0, 0)
+        ocr_sub_lay.setSpacing(0)
+        self.ocr_auto_speak_show_win_chk = QCheckBox(
+            tr("ocr.auto_speak_show_window_chk", "Відкривати вікно OCR при автоозвученні")
+        )
+        self.ocr_auto_speak_show_win_chk.setChecked(bool(config.get("ocr_auto_speak_show_window", True)))
+        ocr_sub_lay.addWidget(self.ocr_auto_speak_show_win_chk)
+        ocr_lay.addWidget(self.ocr_auto_speak_show_win_wrap)
+
         ocr_act_row = QHBoxLayout()
         ocr_act_row.setSpacing(8)
 
@@ -221,6 +238,11 @@ class ReaderOcrTabMixin:
         self.ocr_capture_now_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ocr_capture_now_btn.clicked.connect(self._start_ocr_capture)
         ocr_act_row.addWidget(self.ocr_capture_now_btn)
+
+        self.ocr_appearance_btn = QPushButton(tr("ocr.appearance_btn", "🎨 Оформлення вікна"))
+        self.ocr_appearance_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ocr_appearance_btn.clicked.connect(self._open_ocr_appearance_dialog)
+        ocr_act_row.addWidget(self.ocr_appearance_btn)
 
         ocr_act_row.addStretch(1)
 
@@ -327,6 +349,8 @@ class ReaderOcrTabMixin:
 
         self._refresh_ocr_ui_state()
         self.ocr_enable_chk.toggled.connect(lambda _c: self._save_ocr_settings())
+        self.ocr_auto_speak_chk.toggled.connect(lambda _c: self._save_ocr_settings())
+        self.ocr_auto_speak_show_win_chk.toggled.connect(lambda _c: self._save_ocr_settings())
 
         scroll.setWidget(content)
         return scroll
@@ -523,14 +547,65 @@ class ReaderOcrTabMixin:
             return
         self._speak_selection_reader_text(cleaned, source or "selection")
 
+    def _open_ocr_appearance_dialog(self) -> None:
+        open_non_modal_dialog(
+            self,
+            "ocr_appearance",
+            lambda: OcrAppearanceDialog(getattr(self, "ocr_window", None), self),
+        )
+
     def _refresh_ocr_ui_state(self) -> None:
         if not hasattr(self, "ocr_status_lbl"):
             return
         from core.ocr_engine import is_ocr_installed
 
         installed = is_ocr_installed()
-        enabled = bool(self.ocr_enable_chk.isChecked()) if hasattr(self, "ocr_enable_chk") else bool(config.get("ocr_enabled", False))
         busy = bool(getattr(self, "_ocr_download_busy", False))
+
+        if not installed:
+            was_enabled = bool(config.get("ocr_enabled", False)) or (
+                hasattr(self, "ocr_enable_chk") and self.ocr_enable_chk.isChecked()
+            )
+            if hasattr(self, "ocr_enable_chk"):
+                self.ocr_enable_chk.blockSignals(True)
+                self.ocr_enable_chk.setChecked(False)
+                self.ocr_enable_chk.blockSignals(False)
+                self.ocr_enable_chk.setEnabled(False)
+                self.ocr_enable_chk.setToolTip(
+                    tr("ocr.enable_not_installed_tip", "Спочатку встановіть OCR")
+                )
+            if was_enabled:
+                config.set("ocr_enabled", False)
+                if hasattr(self, "_refresh_ocr_hotkey_availability"):
+                    self._refresh_ocr_hotkey_availability()
+                if hasattr(self, "keyboard_hook"):
+                    self.keyboard_hook.update_from_config(config.data)
+            if hasattr(self, "ocr_auto_speak_chk"):
+                self.ocr_auto_speak_chk.setVisible(False)
+            if hasattr(self, "ocr_auto_speak_show_win_wrap"):
+                self.ocr_auto_speak_show_win_wrap.setVisible(False)
+            if hasattr(self, "ocr_appearance_btn"):
+                self.ocr_appearance_btn.setVisible(False)
+                self.ocr_appearance_btn.setEnabled(False)
+        else:
+            if hasattr(self, "ocr_enable_chk"):
+                self.ocr_enable_chk.setEnabled(not busy)
+                self.ocr_enable_chk.setToolTip("")
+            if hasattr(self, "ocr_auto_speak_chk"):
+                self.ocr_auto_speak_chk.setVisible(True)
+                self.ocr_auto_speak_chk.setEnabled(not busy)
+                show_sub = self.ocr_auto_speak_chk.isChecked()
+            else:
+                show_sub = bool(config.get("ocr_auto_speak", False))
+            if hasattr(self, "ocr_auto_speak_show_win_wrap"):
+                self.ocr_auto_speak_show_win_wrap.setVisible(show_sub)
+            if hasattr(self, "ocr_auto_speak_show_win_chk"):
+                self.ocr_auto_speak_show_win_chk.setEnabled(not busy)
+            if hasattr(self, "ocr_appearance_btn"):
+                self.ocr_appearance_btn.setVisible(not busy)
+                self.ocr_appearance_btn.setEnabled(not busy)
+
+        enabled = bool(self.ocr_enable_chk.isChecked()) if hasattr(self, "ocr_enable_chk") else bool(config.get("ocr_enabled", False))
 
         if not installed:
             self.ocr_status_lbl.setText(tr("ocr.status.not_installed", "📦 Не встановлено"))
@@ -577,7 +652,13 @@ class ReaderOcrTabMixin:
     def _save_ocr_settings(self, *_args: Any) -> None:
         if not hasattr(self, "ocr_enable_chk"):
             return
-        config.set("ocr_enabled", self.ocr_enable_chk.isChecked())
+        enabled = self.ocr_enable_chk.isChecked() if self.ocr_enable_chk.isEnabled() else False
+        updates: dict[str, Any] = {"ocr_enabled": enabled}
+        if hasattr(self, "ocr_auto_speak_chk"):
+            updates["ocr_auto_speak"] = self.ocr_auto_speak_chk.isChecked()
+        if hasattr(self, "ocr_auto_speak_show_win_chk"):
+            updates["ocr_auto_speak_show_window"] = self.ocr_auto_speak_show_win_chk.isChecked()
+        config.update(updates)
         self._refresh_ocr_ui_state()
         self._refresh_ocr_hotkey_availability()
         if hasattr(self, "keyboard_hook"):
@@ -594,6 +675,16 @@ class ReaderOcrTabMixin:
                 return
             ocr_engine.unload()
             delete_ocr_models("all")
+            if hasattr(self, "ocr_window") and self.ocr_window.isVisible():
+                self.ocr_window.hide_instantly_for_capture()
+            reg = getattr(self, "_sv_non_modal_dialogs", None)
+            if isinstance(reg, dict):
+                app_dlg = reg.pop("ocr_appearance", None)
+                if app_dlg is not None:
+                    try:
+                        app_dlg.close()
+                    except Exception:
+                        pass
             self._refresh_ocr_ui_state()
             return
 
@@ -641,8 +732,10 @@ class ReaderOcrTabMixin:
         _ = pack
         self._ocr_download_busy = False
         self._ocr_download_cancel = None
-        if ok and hasattr(self, "ocr_enable_chk") and not self.ocr_enable_chk.isChecked():
-            self.ocr_enable_chk.setChecked(True)
+        if ok and hasattr(self, "ocr_enable_chk"):
+            self.ocr_enable_chk.setEnabled(True)
+            if not self.ocr_enable_chk.isChecked():
+                self.ocr_enable_chk.setChecked(True)
         self._refresh_ocr_ui_state()
         if not ok and err_msg:
             from ui.dialogs import ErrorPopupDialog
@@ -660,9 +753,17 @@ class ReaderOcrTabMixin:
         return self._ocr_coordinator
 
     def _on_ocr_screen_hotkey(self) -> None:
-        if not bool(config.get("ocr_enabled", False)):
+        from core.ocr_engine import is_ocr_installed
+
+        if not bool(config.get("ocr_enabled", False)) or not is_ocr_installed():
             return
         self._start_ocr_capture()
+
+    @staticmethod
+    def _should_open_ocr_window() -> bool:
+        if not bool(config.get("ocr_auto_speak", False)):
+            return True
+        return bool(config.get("ocr_auto_speak_show_window", True))
 
     def _start_ocr_capture(self) -> None:
         from core.ocr_engine import is_ocr_installed
@@ -705,7 +806,10 @@ class ReaderOcrTabMixin:
         self._ocr_capture_busy = False
         self._ocr_last_screen_geom = screen_geom
         req_id = self._ocr_request_seq
-        self.ocr_window.open_for_ocr_loading()
+        if self._should_open_ocr_window():
+            self.ocr_window.open_for_ocr_loading()
+        elif hasattr(self, "live_status_label"):
+            self.live_status_label.setText(tr("ocr.dialog.recognizing", "⏳ Розпізнавання..."))
 
         def _ocr_worker() -> None:
             from core.ocr_engine import ocr_engine
@@ -728,7 +832,20 @@ class ReaderOcrTabMixin:
     def _on_ocr_recognition_finished(self, req_id: int, text: str, elapsed_ms: int, err_msg: str) -> None:
         if req_id != self._ocr_request_seq:
             return
-        self.ocr_window.set_ocr_result(text, elapsed_ms, err_msg)
+        auto_speak = bool(config.get("ocr_auto_speak", False))
+        open_window = self._should_open_ocr_window()
+        if open_window:
+            self.ocr_window.set_ocr_result(text, elapsed_ms, err_msg)
+        if auto_speak:
+            clean_err = str(err_msg or "").strip()
+            clean_text = str(text or "").strip()
+            if clean_err:
+                if not open_window and hasattr(self, "live_status_label"):
+                    self.live_status_label.setText(f"⚠️ {clean_err}")
+            elif clean_text:
+                self._on_ocr_dialog_speak_requested(clean_text)
+            elif not open_window and hasattr(self, "live_status_label"):
+                self.live_status_label.setText(tr("ocr.dialog.empty_status", "Текст не знайдено"))
 
     def _on_ocr_dialog_speak_requested(self, raw_text: str) -> None:
         from core.selection_reader import clean_selection_text

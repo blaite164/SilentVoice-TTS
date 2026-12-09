@@ -1740,7 +1740,7 @@
   "reader.source.ocr": "Ekran (OCR)",
   "ocr.card.title": "📷 Rozpoznawanie tekstu z ekranu (OCR)",
   "ocr.help.title": "Jak działa rozpoznawanie tekstu z ekranu?",
-  "ocr.help.body": "<b>Offline OCR (PP-OCRv5):</b> rozpoznaje tekst z dowolnego miejsca na ekranie (gry, obrazy, wideo, menu, podpowiedzi).<br><br>1. Naciśnij skrót OCR i zaznacz obszar myszką (działa na wszystkich monitorach i przy dowolnym skalowaniu Windows, np. 130%).<br>2. Wszystkie języki razem (cyrylica, angielski, europejskie i azjatyckie) są rozpoznawane automatycznie <b>nawet wymieszane w jednym wierszu</b>.<br>3. Tekst otwiera się w aktywnym oknie wprowadzania, gdzie można go edytować, skopiować lub odczytać. Wygląd i pozycja okna pochodzą z ustawień «Tekst na ekranie».",
+  "ocr.help.body": "<b>Offline OCR (PP-OCRv5):</b> rozpoznaje tekst z dowolnego miejsca na ekranie (gry, obrazy, wideo, menu, podpowiedzi).<br><br>1. Naciśnij skrót OCR i zaznacz obszar myszką (działa na wszystkich monitorach i przy dowolnym skalowaniu Windows, np. 130%).<br>2. Wszystkie języki razem (cyrylica, angielski, europejskie i azjatyckie) są rozpoznawane automatycznie <b>nawet wymieszane w jednym wierszu</b>.<br>3. Tekst otwiera się w oknie, gdzie można go edytować, skopiować lub odczytać (wygląd dostosujesz przyciskiem «Wygląd okna»).",
   "ocr.enable_chk": "Włącz rozpoznawanie tekstu z ekranu skrótem",
   "ocr.hotkey_lbl": "Skrót OCR:",
   "ocr.capture_now_btn": "📷 Zaznacz tekst na ekranie",
@@ -1756,5 +1756,12 @@
   "ocr.window.speak_tooltip": "Odczytaj tekst (lub zaznaczony fragment) (Enter)",
   "ocr.dialog.recognizing": "⏳ Rozpoznawanie...",
   "ocr.dialog.empty_status": "Nie znaleziono tekstu",
-  "ocr.dialog.error_status": "⚠️ Błąd"
+  "ocr.dialog.error_status": "⚠️ Błąd",
+  "ocr.enable_not_installed_tip": "Najpierw zainstaluj OCR",
+  "ocr.auto_speak_chk": "🔊 Automatycznie odczytuj rozpoznany tekst",
+  "ocr.auto_speak_show_window_chk": "Otwieraj okno OCR przy automatycznym odczycie",
+  "ocr.appearance_btn": "🎨 Wygląd okna",
+  "ocr.appearance.title": "🎨 Wygląd okna OCR",
+  "ocr.appearance.bg_opacity": "Nieprzezroczystość tła:",
+  "ocr.window.preview_sample": "Cześć! Tak będzie wyglądać okno rozpoznanego tekstu (OCR).\nMożesz zmienić czcionkę, kolory, przezroczystość lub przeciągnąć je myszką."
 }

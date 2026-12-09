@@ -1740,7 +1740,7 @@
   "reader.source.ocr": "Bildschirm (OCR)",
   "ocr.card.title": "📷 Bildschirm-Texterkennung (OCR)",
   "ocr.help.title": "Wie funktioniert die Bildschirm-OCR?",
-  "ocr.help.body": "<b>Offline-OCR (PP-OCRv5):</b> erkennt Text überall auf dem Bildschirm (Spiele, Bilder, Videos, Menüs, Tooltips).<br><br>1. Drücken Sie den OCR-Kurzbefehl und ziehen Sie einen Rahmen über den Text (funktioniert auf allen Monitoren und bei jeder Windows-Skalierung wie 130%).<br>2. Alle Sprachen zusammen (Kyrillisch, Englisch, europäische und asiatische Schriften) werden automatisch <b>selbst gemischt in einer Zeile</b> erkannt.<br>3. Der Text öffnet sich im aktiven Eingabefenster zum Bearbeiten, Kopieren oder Vorlesen. Aussehen und Position folgen den Einstellungen unter «Text auf dem Bildschirm».",
+  "ocr.help.body": "<b>Offline-OCR (PP-OCRv5):</b> erkennt Text aus jedem Bildschirmbereich (Spiele, Bilder, Videos, Menüs, Tooltips).<br><br>1. Drücken Sie den OCR-Hotkey und ziehen Sie mit der Maus einen Rahmen (funktioniert auf allen Monitoren und bei jeder Windows-Skalierung, z. B. 130 %).<br>2. Alle Sprachen zusammen (Kyrillisch, Englisch, europäische und asiatische) werden automatisch erkannt — <b>sogar gemischt in derselben Zeile</b>.<br>3. Der Text öffnet sich in einem Fenster zum Bearbeiten, Kopieren oder Vorlesen (Aussehen über «Fenster-Aussehen» anpassbar).",
   "ocr.enable_chk": "Bildschirm-Texterkennung per Kurzbefehl aktivieren",
   "ocr.hotkey_lbl": "OCR-Kurzbefehl:",
   "ocr.capture_now_btn": "📷 Text auf dem Bildschirm wählen",
@@ -1756,5 +1756,12 @@
   "ocr.window.speak_tooltip": "Text (oder markierten Teil) vorlesen (Enter)",
   "ocr.dialog.recognizing": "⏳ Erkennung läuft...",
   "ocr.dialog.empty_status": "Kein Text gefunden",
-  "ocr.dialog.error_status": "⚠️ Fehler"
+  "ocr.dialog.error_status": "⚠️ Fehler",
+  "ocr.enable_not_installed_tip": "OCR zuerst installieren",
+  "ocr.auto_speak_chk": "🔊 Erkannten Text automatisch vorlesen",
+  "ocr.auto_speak_show_window_chk": "OCR-Fenster beim automatischen Vorlesen öffnen",
+  "ocr.appearance_btn": "🎨 Fenster-Aussehen",
+  "ocr.appearance.title": "🎨 OCR-Fenster-Aussehen",
+  "ocr.appearance.bg_opacity": "Hintergrunddeckkraft:",
+  "ocr.window.preview_sample": "Hallo! So sieht das Fenster für erkannten Text (OCR) aus.\nSie können Schriftart, Farben und Transparenz ändern oder es mit der Maus verschieben."
 }

@@ -473,7 +473,7 @@ class HotkeysOverlayPageMixin:
                 if not self.selection_reader_enable_chk.isChecked():
                     self.selection_reader_enable_chk.setChecked(True)
             if from_ocr_tab and dlg.recorded_hotkey and hasattr(self, "ocr_enable_chk"):
-                if not self.ocr_enable_chk.isChecked():
+                if self.ocr_enable_chk.isEnabled() and not self.ocr_enable_chk.isChecked():
                     self.ocr_enable_chk.setChecked(True)
             self.keyboard_hook.update_from_config(config.data)
             self._refresh_status_banners()
@@ -1120,8 +1120,6 @@ class HotkeysOverlayPageMixin:
         self.fallback_window.apply_theme_from_config()
         if self.fallback_window.isVisible():
             self.fallback_window.reposition_only()
-        if hasattr(self, "ocr_window"):
-            self.ocr_window.apply_theme_from_config()
         if style != "interactive_window":
             self.overlay.reposition()
             if self.overlay.isVisible() and self.overlay._mode == "preview":
@@ -1139,8 +1137,6 @@ class HotkeysOverlayPageMixin:
                 self.overlay.update()
         if hasattr(self, "fallback_window"):
             self.fallback_window.sync_draggable_cursor()
-        if hasattr(self, "ocr_window"):
-            self.ocr_window.sync_draggable_cursor()
 
     def _on_toggle_overlay_move_mode(self) -> None:
         new_state = not self.overlay.is_move_mode
@@ -1235,8 +1231,6 @@ class HotkeysOverlayPageMixin:
         self.fallback_window.apply_theme_from_config()
         if self.fallback_window.isVisible():
             self.fallback_window._sync_window_size_and_theme_for_show()
-        if hasattr(self, "ocr_window"):
-            self.ocr_window.apply_theme_from_config()
         if hasattr(self, "chk_overlay_draggable"):
             self.chk_overlay_draggable.blockSignals(True)
             self.chk_overlay_draggable.setChecked(False)
@@ -1282,8 +1276,6 @@ class HotkeysOverlayPageMixin:
                     obs_server.broadcast_style()
                 else:
                     self.fallback_window.apply_theme_from_config()
-                    if hasattr(self, "ocr_window"):
-                        self.ocr_window.apply_theme_from_config()
                     self.overlay.show_preview()
 
     def _on_hide_from_capture_toggled(self, checked: bool) -> None:

@@ -1740,7 +1740,7 @@
   "reader.source.ocr": "Pantalla (OCR)",
   "ocr.card.title": "📷 Reconocimiento de texto en pantalla (OCR)",
   "ocr.help.title": "¿Cómo funciona el OCR en pantalla?",
-  "ocr.help.body": "<b>OCR sin conexión (PP-OCRv5):</b> reconoce texto en cualquier parte de la pantalla (juegos, imágenes, vídeos, menús, avisos).<br><br>1. Pulsa el atajo OCR y traza un recuadro sobre el texto (funciona en todos los monitores y con cualquier escala de Windows, p. ej. 130%).<br>2. Todos los idiomas juntos (cirílico, inglés, europeos y asiáticos) se leen automáticamente <b>incluso mezclados en la misma línea</b>.<br>3. El texto se abre en la ventana activa de entrada para editar, copiar o leer en voz alta. El aspecto y la posición siguen los ajustes de «Texto en pantalla».",
+  "ocr.help.body": "<b>OCR sin conexión (PP-OCRv5):</b> extrae texto de cualquier parte de la pantalla (juegos, imágenes, vídeos, menús, avisos).<br><br>1. Pulsa el atajo de OCR y selecciona el área con el ratón (funciona en todos los monitores y con cualquier escala de Windows, p. ej. 130%).<br>2. Todos los idiomas juntos (cirílico, inglés, europeos y asiáticos) se reconocen automáticamente <b>incluso mezclados en la misma línea</b>.<br>3. El texto se abre en una ventana editable para copiarlo o leerlo en voz alta (ajusta su aspecto con «Apariencia de ventana»).",
   "ocr.enable_chk": "Activar reconocimiento de texto en pantalla por atajo",
   "ocr.hotkey_lbl": "Atajo de OCR:",
   "ocr.capture_now_btn": "📷 Seleccionar texto en pantalla",
@@ -1756,5 +1756,12 @@
   "ocr.window.speak_tooltip": "Leer en voz alta el texto (o la parte seleccionada) (Enter)",
   "ocr.dialog.recognizing": "⏳ Reconociendo...",
   "ocr.dialog.empty_status": "No se encontró texto",
-  "ocr.dialog.error_status": "⚠️ Error"
+  "ocr.dialog.error_status": "⚠️ Error",
+  "ocr.enable_not_installed_tip": "Instala OCR primero",
+  "ocr.auto_speak_chk": "🔊 Leer automáticamente el texto reconocido",
+  "ocr.auto_speak_show_window_chk": "Abrir la ventana de OCR al leer automáticamente",
+  "ocr.appearance_btn": "🎨 Apariencia de ventana",
+  "ocr.appearance.title": "🎨 Apariencia de la ventana OCR",
+  "ocr.appearance.bg_opacity": "Opacidad del fondo:",
+  "ocr.window.preview_sample": "¡Hola! Así se verá la ventana de texto reconocido (OCR).\nPuedes cambiar la fuente, los colores, la opacidad o arrastrarla con el ratón."
 }

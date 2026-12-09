@@ -1740,7 +1740,7 @@
   "reader.source.ocr": "Screen (OCR)",
   "ocr.card.title": "📷 Screen Text Recognition (OCR)",
   "ocr.help.title": "How does Screen OCR work?",
-  "ocr.help.body": "<b>Offline OCR (PP-OCRv5):</b> captures text from anywhere on screen (games, images, videos, menus, tooltips).<br><br>1. Press the OCR hotkey and drag a box over the text (works on all monitors and any Windows display scale such as 130%).<br>2. All languages together (Cyrillic, English, European, and Asian scripts) are recognized automatically <b>even mixed on the same line</b>.<br>3. The text opens in the active input window where you can edit, copy, or speak it. Window appearance and position follow the «On-Screen Text» settings.",
+  "ocr.help.body": "<b>Offline OCR (PP-OCRv5):</b> extracts text from any screen area (games, images, videos, menus, tooltips).<br><br>1. Press the OCR hotkey and drag a box with your mouse (works across all monitors and any Windows DPI scale, e.g. 130%).<br>2. All languages together (Cyrillic, English, European, and Asian) are recognized automatically <b>even mixed on the same line</b>.<br>3. The text opens in an editable window where you can copy or speak it right away (customize its look via the «Window appearance» button).",
   "ocr.enable_chk": "Enable screen text recognition (OCR) hotkey",
   "ocr.hotkey_lbl": "OCR hotkey:",
   "ocr.capture_now_btn": "📷 Select text on screen",
@@ -1756,5 +1756,12 @@
   "ocr.window.speak_tooltip": "Speak text (or selected part) (Enter)",
   "ocr.dialog.recognizing": "⏳ Recognizing...",
   "ocr.dialog.empty_status": "No text found",
-  "ocr.dialog.error_status": "⚠️ Error"
+  "ocr.dialog.error_status": "⚠️ Error",
+  "ocr.enable_not_installed_tip": "Install OCR first",
+  "ocr.auto_speak_chk": "🔊 Automatically speak recognized text",
+  "ocr.auto_speak_show_window_chk": "Open OCR window during auto-speak",
+  "ocr.appearance_btn": "🎨 Window appearance",
+  "ocr.appearance.title": "🎨 OCR Window Appearance",
+  "ocr.appearance.bg_opacity": "Background opacity:",
+  "ocr.window.preview_sample": "Hello! This is how the recognized text (OCR) window will look.\nYou can change the font, colors, opacity, or drag it with your mouse."
 }

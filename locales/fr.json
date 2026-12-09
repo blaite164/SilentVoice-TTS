@@ -1740,7 +1740,7 @@
   "reader.source.ocr": "Écran (OCR)",
   "ocr.card.title": "📷 Reconnaissance de texte à l'écran (OCR)",
   "ocr.help.title": "Comment fonctionne l'OCR d'écran ?",
-  "ocr.help.body": "<b>OCR hors ligne (PP-OCRv5) :</b> extrait le texte partout à l'écran (jeux, images, vidéos, menus, infobulles).<br><br>1. Appuyez sur le raccourci OCR et tracez un cadre autour du texte (fonctionne sur tous les écrans et à toute échelle Windows, ex. 130%).<br>2. Toutes les langues ensemble (cyrillique, anglais, langues européennes et asiatiques) sont lues automatiquement <b>même mélangées sur la même ligne</b>.<br>3. Le texte s'ouvre dans la fenêtre de saisie active pour être modifié, copié ou lu. Son apparence et sa position suivent les réglages « Texte à l'écran ».",
+  "ocr.help.body": "<b>OCR hors ligne (PP-OCRv5) :</b> extrait le texte partout à l'écran (jeux, images, vidéos, menus, infobulles).<br><br>1. Appuyez sur le raccourci OCR et tracez un cadre autour du texte (fonctionne sur tous les écrans et à toute échelle Windows, ex. 130%).<br>2. Toutes les langues ensemble (cyrillique, anglais, langues européennes et asiatiques) sont lues automatiquement <b>même mélangées sur la même ligne</b>.<br>3. Le texte s'ouvre dans une fenêtre pour être modifié, copié ou lu à voix haute (apparence réglable via « Apparence de la fenêtre »).",
   "ocr.enable_chk": "Activer la reconnaissance de texte à l'écran par raccourci",
   "ocr.hotkey_lbl": "Raccourci OCR :",
   "ocr.capture_now_btn": "📷 Sélectionner du texte à l'écran",
@@ -1756,5 +1756,12 @@
   "ocr.window.speak_tooltip": "Lire le texte (ou la partie sélectionnée) (Entrée)",
   "ocr.dialog.recognizing": "⏳ Reconnaissance...",
   "ocr.dialog.empty_status": "Aucun texte trouvé",
-  "ocr.dialog.error_status": "⚠️ Erreur"
+  "ocr.dialog.error_status": "⚠️ Erreur",
+  "ocr.enable_not_installed_tip": "Installez d'abord l'OCR",
+  "ocr.auto_speak_chk": "🔊 Lire automatiquement le texte reconnu",
+  "ocr.auto_speak_show_window_chk": "Ouvrir la fenêtre OCR lors de la lecture automatique",
+  "ocr.appearance_btn": "🎨 Apparence de la fenêtre",
+  "ocr.appearance.title": "🎨 Apparence de la fenêtre OCR",
+  "ocr.appearance.bg_opacity": "Opacité de l'arrière-plan :",
+  "ocr.window.preview_sample": "Bonjour ! Voici à quoi ressemblera la fenêtre du texte reconnu (OCR).\nVous pouvez modifier la police, les couleurs, l'opacité ou la déplacer à la souris."
 }
