@@ -265,7 +265,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
     def test_fallback_input_window_ocr_mode_copy_speak_theme_and_instant_hide(self) -> None:
         from PySide6.QtGui import QTextCursor
         from PySide6.QtWidgets import QApplication
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
         from ui.overlay_window import FallbackInputWindow
 
         _app = QApplication.instance() or QApplication([])
@@ -423,7 +423,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
 
     def test_main_window_simplified_ocr_card_and_overlay_window_sync(self) -> None:
         from PySide6.QtWidgets import QApplication
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
         from ui.main_window import MainWindow
 
         _app = QApplication.instance() or QApplication([])
@@ -485,7 +485,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
     def test_main_window_init_triggers_zero_stray_top_level_show_events(self) -> None:
         from PySide6.QtCore import QEvent, QObject
         from PySide6.QtWidgets import QApplication, QWidget
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
         from ui.main_window import MainWindow
 
         app = QApplication.instance() or QApplication([])
@@ -530,7 +530,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
             open_non_modal_dialog,
         )
         from ui.main_window import MainWindow
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
 
         app = QApplication.instance() or QApplication([])
         orig = dict(config._data)
@@ -599,7 +599,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         from PySide6.QtCore import QPoint, Qt
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication, QLabel
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
         from ui.dialogs import (
             ApiGuideDialog,
             ErrorPopupDialog,
@@ -875,7 +875,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         from PySide6.QtCore import Qt
         from PySide6.QtGui import QImage
         from PySide6.QtWidgets import QApplication
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
         from ui.dialogs import DIALOG_STYLESHEET
         from ui.main_window import MainWindow
         from ui.main_window.styles import MAIN_STYLESHEET
@@ -978,7 +978,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
     def test_ocr_appearance_dialog_controls_and_decoupling(self) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QApplication, QMessageBox
-        from core.config import config
+        from core.config import DEFAULT_CONFIG, config
         from ui.dialogs import OcrAppearanceDialog
         from ui.main_window import MainWindow
 
@@ -1005,12 +1005,16 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                     self.assertFalse(dlg.isModal())
                     self.assertEqual(dlg.windowModality(), Qt.WindowModality.NonModal)
 
-                    # Has only OCR-relevant controls (no style combo, outline, shadow, max_width, move_btn)
+                    # Has only OCR-relevant controls (no draggable chk, style combo, outline, shadow, max_width, move_btn)
+                    self.assertFalse(hasattr(dlg, "chk_draggable"))
                     self.assertFalse(hasattr(dlg, "ov_style_combo"))
                     self.assertFalse(hasattr(dlg, "ov_outline_slider"))
                     self.assertFalse(hasattr(dlg, "ov_shadow_slider"))
                     self.assertFalse(hasattr(dlg, "ov_max_width_slider"))
                     self.assertFalse(hasattr(dlg, "move_ov_btn"))
+                    self.assertTrue(win.ocr_window._is_draggable())
+                    self.assertFalse(DEFAULT_CONFIG["ocr_auto_speak_show_window"])
+                    self.assertEqual(DEFAULT_CONFIG["ocr_window_elements_opacity"], 30)
 
                     # Changing OCR sliders updates ocr_window_* without touching overlay_* or fallback_window
                     prev_fb_bg = win.fallback_window._bg_paint_color.name().lower()
@@ -1043,9 +1047,10 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                     self.assertEqual(config.get("ocr_window_bg_opacity"), 78)
                     self.assertEqual(config.get("ocr_window_x_offset"), 0)
                     self.assertEqual(config.get("ocr_window_y_offset"), 140)
-                    self.assertEqual(config.get("ocr_window_elements_opacity"), 100)
+                    self.assertEqual(config.get("ocr_window_elements_opacity"), 30)
                     self.assertEqual(dlg.font_slider.value(), 18)
                     self.assertEqual(dlg.y_slider.value(), 140)
+                    self.assertEqual(dlg.el_op_slider.value(), 30)
                 finally:
                     win.ocr_window.close()
                     win.ocr_window.deleteLater()

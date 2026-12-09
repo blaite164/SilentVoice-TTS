@@ -281,11 +281,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "ocr_window_y_offset": 140,
     "ocr_window_width": 0,
     "ocr_window_height": 0,
-    "ocr_window_draggable": True,
     "ocr_window_font_size": 18,
     "ocr_window_text_opacity": 100,
     "ocr_window_bg_opacity": 78,
-    "ocr_window_elements_opacity": 100,
+    "ocr_window_elements_opacity": 30,
     "ocr_window_text_color": "#FFFFFF",
     "ocr_window_bg_color": "#13151F",
     "ocr_window_border_color": "#7C5CFF",
@@ -331,7 +330,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Розпізнавання тексту з екрана (OCR)
     "ocr_enabled": False,
     "ocr_auto_speak": False,
-    "ocr_auto_speak_show_window": True,
+    "ocr_auto_speak_show_window": False,
 
     # 3. Субтитри OBS
     "obs_enabled": True,

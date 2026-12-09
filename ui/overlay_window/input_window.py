@@ -333,7 +333,7 @@ class FallbackInputWindow(QWidget):
             font_sz = max(10, min(36, int(config.get("ocr_window_font_size", 18))))
             bg_op = max(0, min(100, int(config.get("ocr_window_bg_opacity", 78))))
             text_op = max(0, min(100, int(config.get("ocr_window_text_opacity", 100))))
-            el_op = max(15, min(100, int(config.get("ocr_window_elements_opacity", 100))))
+            el_op = max(15, min(100, int(config.get("ocr_window_elements_opacity", 30))))
         else:
             bg_hex = str(config.get("overlay_bg_color", "#13151F"))
             border_hex = str(config.get("overlay_border_color", "#7C5CFF"))
@@ -497,9 +497,7 @@ class FallbackInputWindow(QWidget):
         return 140 if self._ocr_mode else 85
 
     def _is_draggable(self) -> bool:
-        if self._ocr_mode:
-            return bool(config.get("ocr_window_draggable", True))
-        return bool(config.get("overlay_draggable", False))
+        return True if self._ocr_mode else bool(config.get("overlay_draggable", False))
 
     def _get_saved_ocr_custom_size(self) -> Optional[tuple[int, int]]:
         w = int(config.get("ocr_window_width", 0) or 0)

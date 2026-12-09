@@ -226,7 +226,7 @@ class ReaderOcrTabMixin:
         self.ocr_auto_speak_show_win_chk = QCheckBox(
             tr("ocr.auto_speak_show_window_chk", "Відкривати вікно OCR при автоозвученні")
         )
-        self.ocr_auto_speak_show_win_chk.setChecked(bool(config.get("ocr_auto_speak_show_window", True)))
+        self.ocr_auto_speak_show_win_chk.setChecked(bool(config.get("ocr_auto_speak_show_window", False)))
         ocr_sub_lay.addWidget(self.ocr_auto_speak_show_win_chk)
         ocr_lay.addWidget(self.ocr_auto_speak_show_win_wrap)
 
@@ -767,7 +767,7 @@ class ReaderOcrTabMixin:
     def _should_open_ocr_window() -> bool:
         if not bool(config.get("ocr_auto_speak", False)):
             return True
-        return bool(config.get("ocr_auto_speak_show_window", True))
+        return bool(config.get("ocr_auto_speak_show_window", False))
 
     def _start_ocr_capture(self) -> None:
         from core.ocr_engine import is_ocr_installed

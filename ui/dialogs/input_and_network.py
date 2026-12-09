@@ -930,40 +930,34 @@ class OcrAppearanceDialog(QDialog):
         grid.setVerticalSpacing(8)
         grid.setColumnStretch(1, 1)
 
-        self.chk_draggable = QCheckBox(tr("overlay.draggable_chk", "✥ Перетягувати вікно мишкою"))
-        self.chk_draggable.setChecked(bool(config.get("ocr_window_draggable", True)))
-        self.chk_draggable.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_draggable.toggled.connect(self._on_draggable_toggled)
-        grid.addWidget(self.chk_draggable, 0, 1)
-
-        grid.addWidget(QLabel(tr("ui_310", "Розмір букв:")), 1, 0)
+        grid.addWidget(QLabel(tr("ui_310", "Розмір букв:")), 0, 0)
         self.font_slider = self._make_slider_row(
-            grid, 1, 1, 10, 36, int(config.get("ocr_window_font_size", 18)), " px", self._on_setting_changed
+            grid, 0, 1, 10, 36, int(config.get("ocr_window_font_size", 18)), " px", self._on_setting_changed
         )
 
-        grid.addWidget(QLabel(tr("ui_311", "Яскравість (непрозорість) тексту:")), 2, 0)
+        grid.addWidget(QLabel(tr("ui_311", "Яскравість (непрозорість) тексту:")), 1, 0)
         self.txt_op_slider = self._make_slider_row(
-            grid, 2, 1, 0, 100, int(config.get("ocr_window_text_opacity", 100)), " %", self._on_setting_changed
+            grid, 1, 1, 0, 100, int(config.get("ocr_window_text_opacity", 100)), " %", self._on_setting_changed
         )
 
-        grid.addWidget(QLabel(tr("ocr.appearance.bg_opacity", "Непрозорість фону:")), 3, 0)
+        grid.addWidget(QLabel(tr("ocr.appearance.bg_opacity", "Непрозорість фону:")), 2, 0)
         self.bg_op_slider = self._make_slider_row(
-            grid, 3, 1, 0, 100, int(config.get("ocr_window_bg_opacity", 78)), " %", self._on_setting_changed
+            grid, 2, 1, 0, 100, int(config.get("ocr_window_bg_opacity", 78)), " %", self._on_setting_changed
         )
 
-        grid.addWidget(QLabel(tr("ui_315", "Позиція вліво / вправо (X):")), 4, 0)
+        grid.addWidget(QLabel(tr("ui_315", "Позиція вліво / вправо (X):")), 3, 0)
         self.x_slider = self._make_slider_row(
-            grid, 4, 1, -1000, 1000, int(config.get("ocr_window_x_offset", 0)), " px", self._on_setting_changed
+            grid, 3, 1, -1000, 1000, int(config.get("ocr_window_x_offset", 0)), " px", self._on_setting_changed
         )
 
-        grid.addWidget(QLabel(tr("ui_316", "Висота від низу екрана (Y):")), 5, 0)
+        grid.addWidget(QLabel(tr("ui_316", "Висота від низу екрана (Y):")), 4, 0)
         self.y_slider = self._make_slider_row(
-            grid, 5, 1, 5, 1000, int(config.get("ocr_window_y_offset", 140)), " px", self._on_setting_changed
+            grid, 4, 1, 5, 1000, int(config.get("ocr_window_y_offset", 140)), " px", self._on_setting_changed
         )
 
-        grid.addWidget(QLabel(tr("overlay.elements_opacity", "Прозорість вікна (крім фону):")), 6, 0)
+        grid.addWidget(QLabel(tr("overlay.elements_opacity", "Прозорість вікна (крім фону):")), 5, 0)
         self.el_op_slider = self._make_slider_row(
-            grid, 6, 1, 15, 100, int(config.get("ocr_window_elements_opacity", 100)), " %", self._on_setting_changed
+            grid, 5, 1, 15, 100, int(config.get("ocr_window_elements_opacity", 30)), " %", self._on_setting_changed
         )
 
         root_lay.addLayout(grid)
@@ -1047,11 +1041,6 @@ class OcrAppearanceDialog(QDialog):
     def _on_preview_clicked(self) -> None:
         if self._ocr_window is not None:
             self._ocr_window.show_ocr_preview()
-
-    def _on_draggable_toggled(self, checked: bool) -> None:
-        config.set("ocr_window_draggable", bool(checked))
-        if self._ocr_window is not None:
-            self._ocr_window.sync_draggable_cursor()
 
     def _on_ocr_window_dragged(self, x_off: int, y_off: int) -> None:
         self._set_slider_silently(self.x_slider, int(x_off))
@@ -1175,11 +1164,10 @@ class OcrAppearanceDialog(QDialog):
         if reset_colors is None:
             return
         upd: Dict[str, Any] = {
-            "ocr_window_draggable": True,
             "ocr_window_font_size": 18,
             "ocr_window_text_opacity": 100,
             "ocr_window_bg_opacity": 78,
-            "ocr_window_elements_opacity": 100,
+            "ocr_window_elements_opacity": 30,
             "ocr_window_x_offset": 0,
             "ocr_window_y_offset": 140,
             "ocr_window_screen_name": "",
@@ -1190,16 +1178,12 @@ class OcrAppearanceDialog(QDialog):
             upd.update(self.DEFAULT_COLOR_VALUES)
         config.update(upd)
 
-        self.chk_draggable.blockSignals(True)
-        self.chk_draggable.setChecked(True)
-        self.chk_draggable.blockSignals(False)
-
         self._set_slider_silently(self.font_slider, 18)
         self._set_slider_silently(self.txt_op_slider, 100)
         self._set_slider_silently(self.bg_op_slider, 78)
         self._set_slider_silently(self.x_slider, 0)
         self._set_slider_silently(self.y_slider, 140)
-        self._set_slider_silently(self.el_op_slider, 100)
+        self._set_slider_silently(self.el_op_slider, 30)
 
         if self._ocr_window is not None:
             self._ocr_window._ocr_has_user_resize = False
