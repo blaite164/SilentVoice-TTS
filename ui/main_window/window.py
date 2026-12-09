@@ -307,6 +307,9 @@ class MainWindow(
         QTimer.singleShot(60, self._apply_native_win_icon)
         if getattr(self, "_deferred_tts_tabs", None) or getattr(self, "_deferred_pages", None):
             QTimer.singleShot(25, self._step_deferred_ui_build)
+            # Страхувальний таймер: гарантує запуск фонових сервісів і прогріву,
+            # навіть якщо відкладена добудова UI затримається або перерветься.
+            QTimer.singleShot(2500, self._schedule_post_ui_background_tasks)
         else:
             self._schedule_post_ui_background_tasks()
 

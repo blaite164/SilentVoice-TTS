@@ -476,47 +476,54 @@ class AppLoggerTests(unittest.TestCase):
         from unittest.mock import MagicMock, patch
         import ui.main_window.window as mw_mod
 
-        win = mw_mod.MainWindow.__new__(mw_mod.MainWindow)
-        win._post_show_tasks_scheduled = False
-        win._post_ui_bg_tasks_scheduled = False
-        win._quit_in_progress = False
-        win._lang_net_retry_timer = MagicMock()
-        win._ollama_install_check_timer = MagicMock()
-        win._deferred_tts_tabs = {1: (MagicMock(), "_build_tab")}
-        win._deferred_pages = {1: (MagicMock(), "_build_page")}
-        win._apply_window_capture_protection = MagicMock()
-        win._apply_native_win_icon = MagicMock()
-        win._connect_twitch_chat_bridge = MagicMock()
-        win._start_socks5_probe = MagicMock()
-        win._check_post_update_notice = MagicMock()
-        win._auto_connect_silero_bot = MagicMock()
-        win._auto_sync_all_online_providers = MagicMock()
-        win._auto_sync_all_ai_providers = MagicMock()
-        win._ensure_ollama_server = MagicMock()
-        win._start_saved_local_llm_servers = MagicMock()
-        win._auto_check_for_updates_on_startup = MagicMock()
-        win._ensure_tts_tab_built = MagicMock(side_effect=lambda idx, sync_selectors=False: win._deferred_tts_tabs.pop(idx, None))
-        win._ensure_page_built = MagicMock(side_effect=lambda idx: win._deferred_pages.pop(idx, None))
-        win._sync_tts_page_selectors = MagicMock()
-        win._populate_api_add_combos = MagicMock()
-        win._refresh_status_banners = MagicMock()
+        def _make_dummy_win():
+            win = mw_mod.MainWindow.__new__(mw_mod.MainWindow)
+            win._post_show_tasks_scheduled = False
+            win._post_ui_bg_tasks_scheduled = False
+            win._quit_in_progress = False
+            win._lang_net_retry_timer = MagicMock()
+            win._ollama_install_check_timer = MagicMock()
+            win._deferred_tts_tabs = {1: (MagicMock(), "_build_tab")}
+            win._deferred_pages = {1: (MagicMock(), "_build_page")}
+            win._apply_window_capture_protection = MagicMock()
+            win._apply_native_win_icon = MagicMock()
+            win._connect_twitch_chat_bridge = MagicMock()
+            win._start_socks5_probe = MagicMock()
+            win._check_post_update_notice = MagicMock()
+            win._auto_connect_silero_bot = MagicMock()
+            win._auto_sync_all_online_providers = MagicMock()
+            win._auto_sync_all_ai_providers = MagicMock()
+            win._ensure_ollama_server = MagicMock()
+            win._start_saved_local_llm_servers = MagicMock()
+            win._auto_check_for_updates_on_startup = MagicMock()
+            win._ensure_tts_tab_built = MagicMock(
+                side_effect=lambda idx, sync_selectors=False: win._deferred_tts_tabs.pop(idx, None)
+            )
+            win._ensure_page_built = MagicMock(side_effect=lambda idx: win._deferred_pages.pop(idx, None))
+            win._sync_tts_page_selectors = MagicMock()
+            win._populate_api_add_combos = MagicMock()
+            win._refresh_status_banners = MagicMock()
 
-        bg_calls: list[str] = []
-        orig_bg = mw_mod.MainWindow._schedule_post_ui_background_tasks
+            bg_calls: list[str] = []
+            orig_bg = mw_mod.MainWindow._schedule_post_ui_background_tasks
 
-        def _tracked_bg():
-            bg_calls.append("bg")
-            orig_bg(win)
+            def _tracked_bg():
+                if not getattr(win, "_post_ui_bg_tasks_scheduled", False) and not getattr(win, "_quit_in_progress", False):
+                    bg_calls.append("bg")
+                orig_bg(win)
 
-        win._schedule_post_ui_background_tasks = _tracked_bg
-        win._step_deferred_ui_build = mw_mod.MainWindow._step_deferred_ui_build.__get__(win, mw_mod.MainWindow)
-        win._ensure_all_deferred_ui_built = mw_mod.MainWindow._ensure_all_deferred_ui_built.__get__(win, mw_mod.MainWindow)
-        win._schedule_post_show_tasks = mw_mod.MainWindow._schedule_post_show_tasks.__get__(win, mw_mod.MainWindow)
+            win._schedule_post_ui_background_tasks = _tracked_bg
+            win._step_deferred_ui_build = mw_mod.MainWindow._step_deferred_ui_build.__get__(win, mw_mod.MainWindow)
+            win._ensure_all_deferred_ui_built = mw_mod.MainWindow._ensure_all_deferred_ui_built.__get__(win, mw_mod.MainWindow)
+            win._schedule_post_show_tasks = mw_mod.MainWindow._schedule_post_show_tasks.__get__(win, mw_mod.MainWindow)
+            return win, bg_calls, orig_bg
 
-        scheduled_cbs: list[object] = []
+        # Case 1: Normal deferred UI completion triggers background tasks once; 2500ms fallback is a no-op
+        win, bg_calls, orig_bg = _make_dummy_win()
+        scheduled_timers: list[tuple[int, object]] = []
 
-        def _capture_timer(_ms: int, cb) -> None:
-            scheduled_cbs.append(cb)
+        def _capture_timer(ms: int, cb) -> None:
+            scheduled_timers.append((ms, cb))
 
         with (
             patch.object(mw_mod.QApplication, "platformName", return_value="windows"),
@@ -529,18 +536,47 @@ class AppLoggerTests(unittest.TestCase):
             self.assertEqual(bg_calls, [])
             mock_obs.start.assert_not_called()
 
+            step_timers = [cb for ms, cb in scheduled_timers if ms == 25 and cb == win._step_deferred_ui_build]
+            fallback_timers = [cb for ms, cb in scheduled_timers if ms == 2500 and cb == win._schedule_post_ui_background_tasks]
+            self.assertEqual(len(step_timers), 1)
+            self.assertEqual(len(fallback_timers), 1)
+
             # Step 1 builds deferred tab, still has deferred page -> still no bg tasks
-            scheduled_cbs[-1]()
+            step_timers[0]()
             self.assertEqual(bg_calls, [])
+            next_step = [cb for ms, cb in scheduled_timers if ms == 5 and cb == win._step_deferred_ui_build]
+            self.assertEqual(len(next_step), 1)
 
             # Step 2 builds final deferred page -> now triggers background tasks once
-            scheduled_cbs[-1]()
+            next_step[0]()
             self.assertEqual(bg_calls, ["bg"])
+            self.assertEqual(win._ollama_install_check_timer.start.call_count, 1)
 
-            # Calling _ensure_all_deferred_ui_built or _schedule_post_ui_background_tasks again is a no-op
+            # Firing 2500ms safety fallback afterwards or calling _ensure_all_deferred_ui_built is a no-op
+            fallback_timers[0]()
             win._ensure_all_deferred_ui_built()
             orig_bg(win)
             self.assertEqual(bg_calls, ["bg"])
+            self.assertEqual(win._ollama_install_check_timer.start.call_count, 1)
+
+        # Case 2: If deferred UI build never finishes, the 2500ms safety fallback still starts background tasks once
+        win2, bg_calls2, _ = _make_dummy_win()
+        scheduled_timers2: list[tuple[int, object]] = []
+
+        with (
+            patch.object(mw_mod.QApplication, "platformName", return_value="windows"),
+            patch.object(mw_mod.QTimer, "singleShot", side_effect=lambda ms, cb: scheduled_timers2.append((ms, cb))),
+            patch.object(mw_mod, "obs_server"),
+            patch.object(mw_mod, "tts_manager"),
+        ):
+            win2._schedule_post_show_tasks()
+            fallback2 = [cb for ms, cb in scheduled_timers2 if ms == 2500 and cb == win2._schedule_post_ui_background_tasks]
+            self.assertEqual(len(fallback2), 1)
+            self.assertEqual(bg_calls2, [])
+
+            fallback2[0]()
+            self.assertEqual(bg_calls2, ["bg"])
+            self.assertEqual(win2._ollama_install_check_timer.start.call_count, 1)
 
 
 if __name__ == "__main__":
