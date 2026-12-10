@@ -81,18 +81,55 @@ CUSTOM_EDGE_UK_DSP: Dict[str, Any] = {
 }
 
 
+_SILERO_NOISY_RU_VOICES = frozenset({
+    "silero_ru_kseniya",
+    "silero_ru_aidar",
+    "silero_ru_baya",
+})
+
+
+def _make_gate_default_dsp() -> Dict[str, Any]:
+    defaults = dict(DEFAULT_DSP_SETTINGS)
+    defaults["enabled"] = True
+    defaults["gate_enabled"] = True
+    defaults["gate_db"] = -45.0
+    return defaults
+
+
+def is_silero_noisy_ru_voice(engine_id: str, voice_id: str = "") -> bool:
+    """Повертає True для шумних російських голосів Silero, де нойз-гейт потрібен за замовчуванням."""
+    return str(engine_id or "").strip() == "silero" and str(voice_id or "").strip() in _SILERO_NOISY_RU_VOICES
+
+
+def ensure_forced_noise_gate_dsp(
+    dsp: Optional[Dict[str, Any]],
+    engine_id: str,
+    voice_id: str = "",
+) -> Optional[Dict[str, Any]]:
+    """
+    Примусово увімкнутий нойз-гейт для режимів без власної панелі DSP (читання виділеного тексту,
+    OCR, чат Twitch тощо) на шумних голосах Silero RU — без впливу на вкладку налаштувань DSP.
+    """
+    if not is_silero_noisy_ru_voice(engine_id, voice_id):
+        return dsp
+    out = dict(dsp) if isinstance(dsp, dict) else _make_gate_default_dsp()
+    out["enabled"] = True
+    out["gate_enabled"] = True
+    if "gate_db" not in out:
+        out["gate_db"] = -45.0
+    return out
+
+
 def _resolve_dsp_key_and_defaults(engine_id: str, voice_id: str = "") -> Tuple[str, Dict[str, Any]]:
-    """Визначає ключ збереження DSP та дефолтний пресет (для Chirp та кастомного Edge-голосу)."""
+    """Визначає ключ збереження DSP та дефолтний пресет (для Chirp, шумних Silero RU та кастомного Edge-голосу)."""
     v_str = str(voice_id or "").strip()
     if v_str.endswith("::custom"):
         defaults = dict(CUSTOM_EDGE_UK_DSP)
         return f"{engine_id}::voice::{v_str}", defaults
     if "chirp" in v_str.lower():
-        defaults = dict(DEFAULT_DSP_SETTINGS)
-        defaults["enabled"] = True
-        defaults["gate_enabled"] = True
-        defaults["gate_db"] = -45.0
-        return f"{engine_id}::chirp", defaults
+        return f"{engine_id}::chirp", _make_gate_default_dsp()
+    if engine_id == "silero" and v_str in _SILERO_NOISY_RU_VOICES:
+        return f"{engine_id}::ru_noisy", _make_gate_default_dsp()
     return engine_id, dict(DEFAULT_DSP_SETTINGS)
 
 
@@ -138,10 +175,22 @@ def _fx_highpass(x: np.ndarray, sr: int, cutoff: float = 80.0, order: int = 2) -
     nyquist = sr / 2.0
     if cutoff <= 0 or cutoff >= nyquist:
         return x
+    ord_i = max(1, int(order))
+    if "scipy.signal" in sys.modules:
+        try:
+            from scipy.signal import butter, sosfiltfilt
+
+            sos = butter(ord_i, cutoff, btype="highpass", fs=sr, output="sos")
+            return sosfiltfilt(sos, x).astype(np.float32)
+        except Exception:
+            pass
     try:
-        from scipy.signal import butter, sosfiltfilt
-        sos = butter(max(1, int(order)), cutoff, btype="highpass", fs=sr, output="sos")
-        return sosfiltfilt(sos, x).astype(np.float32)
+        n = len(x)
+        spec = np.fft.rfft(x.astype(np.float32))
+        freqs = np.fft.rfftfreq(n, d=1.0 / float(sr))
+        ratio = np.divide(float(cutoff), np.maximum(freqs, 1e-6))
+        mag = np.where(freqs > 0.0, 1.0 / (1.0 + np.power(ratio, 2 * ord_i)), 0.0)
+        return np.fft.irfft(spec * mag, n=n).astype(np.float32)
     except Exception:
         return x
 
@@ -202,15 +251,19 @@ def _fx_noise_gate(
     release_ms: float = 60.0,
     floor_db: float = -80.0,
 ) -> np.ndarray:
-    """Студійний нойз-гейт: плавно прибирає фоновий шум і гул у паузах між словами."""
+    """Студійний нойз-гейт на чистому NumPy (без холодного імпорту SciPy): прибирає фоновий шум у паузах."""
     if len(x) == 0:
         return x
-    from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
     thresh_lin = float(10.0 ** (threshold_db / 20.0))
     floor_lin = float(10.0 ** (floor_db / 20.0))
     win_len = max(1, int(sr * 0.004))
-    env = np.sqrt(np.maximum(0.0, uniform_filter1d(x * x, size=win_len, mode="constant")) + 1e-12).astype(np.float32)
+
+    env_hl = win_len // 2
+    env_hr = win_len - 1 - env_hl
+    sq_pad = np.pad((x * x).astype(np.float64), (env_hl + 1, env_hr), mode="constant")
+    cs_sq = np.cumsum(sq_pad)
+    env = np.sqrt(np.maximum(0.0, (cs_sq[win_len:] - cs_sq[:-win_len]) / float(win_len)) + 1e-12).astype(np.float32)
 
     attack_coef = float(np.exp(-1.0 / (max(1e-4, attack_ms * 0.001) * sr)))
     release_coef = float(np.exp(-1.0 / (max(1e-4, release_ms * 0.001) * sr)))
@@ -219,13 +272,11 @@ def _fx_noise_gate(
     open_raw = env >= thresh_lin
     if hold_samples > 0:
         w = hold_samples + 1
-        is_open = maximum_filter1d(
-            open_raw.astype(np.uint8),
-            size=w,
-            origin=-((w - 1) // 2),
-            mode="constant",
-            cval=0,
-        ).astype(bool)
+        hl = (w // 2) - ((w - 1) // 2)
+        hr = w - 1 - hl
+        op_pad = np.pad(open_raw.astype(np.int32), (hl + 1, hr), mode="constant")
+        cs_op = np.cumsum(op_pad)
+        is_open = (cs_op[w:] - cs_op[:-w]) > 0
     else:
         is_open = open_raw
 

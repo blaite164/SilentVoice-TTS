@@ -72,6 +72,7 @@ from core.tts.dsp import (
     _resolve_dsp_key_and_defaults,
     _time_stretch_ola,
     apply_engine_dsp,
+    ensure_forced_noise_gate_dsp,
     get_engine_dsp_settings,
     save_engine_dsp_settings,
 )
@@ -504,33 +505,29 @@ class TTSEngineManager(
 
 
     @staticmethod
-    def _dsp_needs_prewarm(engine_id: str, voice_id: str) -> bool:
+    def _dsp_uses_scipy(engine_id: str, voice_id: str) -> bool:
         dsp = get_engine_dsp_settings(engine_id, voice_id)
-        any_fx = (
+        return (
             bool(dsp.get("denoise_enabled", False))
             or bool(dsp.get("deess_enabled", False))
             or bool(dsp.get("speed_enabled", False))
             or bool(dsp.get("pitch_enabled", False))
-            or bool(dsp.get("gate_enabled", False))
         )
-        if any_fx and ("scipy.signal" not in sys.modules or "scipy.ndimage" not in sys.modules):
+
+    @classmethod
+    def _dsp_needs_prewarm(cls, engine_id: str, voice_id: str) -> bool:
+        if cls._dsp_uses_scipy(engine_id, voice_id) and (
+            "scipy.signal" not in sys.modules or "scipy.ndimage" not in sys.modules
+        ):
             return True
         return False
 
-
-    @staticmethod
-    def _prewarm_dsp_libs(engine_id: str, voice_id: str) -> None:
-        dsp = get_engine_dsp_settings(engine_id, voice_id)
-        any_fx = (
-            bool(dsp.get("denoise_enabled", False))
-            or bool(dsp.get("deess_enabled", False))
-            or bool(dsp.get("speed_enabled", False))
-            or bool(dsp.get("pitch_enabled", False))
-            or bool(dsp.get("gate_enabled", False))
-        )
+    @classmethod
+    def _prewarm_dsp_libs(cls, engine_id: str, voice_id: str) -> None:
+        any_scipy_fx = cls._dsp_uses_scipy(engine_id, voice_id)
         try:
             with _GLOBAL_IMPORT_LOCK:
-                if any_fx:
+                if any_scipy_fx:
                     import scipy.ndimage  # noqa: F401
                     import scipy.signal  # noqa: F401
                 # noisereduce imports PyTorch on some installations. Keep that
@@ -1422,6 +1419,7 @@ class TTSEngineManager(
             speed_override=speed_override,
             broadcast_obs=broadcast_obs,
             is_selection_reader=is_selection_reader,
+            is_viewer_chat=is_viewer_chat,
         )
         payload = (
             f"__FILE__{resolved_audio}||{clean}" if resolved_audio else clean,
@@ -1458,11 +1456,15 @@ class TTSEngineManager(
         speed_override: Optional[float] = None,
         broadcast_obs: bool = True,
         is_selection_reader: bool = False,
+        is_viewer_chat: bool = False,
     ) -> Dict[str, Any]:
         """Знімає копію активних налаштувань TTS/DSP для фрази в момент постановки в чергу."""
         snap_eng = str(engine_override or config.get("active_engine", "") or "").strip()
         snap_voice = str(voice_override or ("" if engine_override else config.get("active_voice", "")) or "").strip()
         snap_dsp = copy.deepcopy(get_engine_dsp_settings(snap_eng, snap_voice)) if snap_eng else None
+        force_noisy_gate = bool(is_selection_reader or is_viewer_chat)
+        if force_noisy_gate and snap_eng:
+            snap_dsp = ensure_forced_noise_gate_dsp(snap_dsp, snap_eng, snap_voice)
         if speed_override is not None:
             spd = max(0.5, min(2.0, float(speed_override)))
             if abs(spd - 1.0) > 0.01:
@@ -1498,6 +1500,7 @@ class TTSEngineManager(
             "online_item": online_item_snap,
             "broadcast_obs": bool(broadcast_obs),
             "is_selection_reader": bool(is_selection_reader),
+            "force_noisy_gate": bool(force_noisy_gate),
         }
 
     def _prepare_tts_synth_text(self, text: str, snap: Optional[Dict[str, Any]] = None) -> str:
@@ -1770,6 +1773,12 @@ class TTSEngineManager(
             if isinstance(snap.get("dsp"), dict) and primary_id == str(snap.get("engine") or "")
             else None
         )
+        force_noisy_gate = bool(snap.get("force_noisy_gate", False))
+        if force_noisy_gate:
+            base_dsp = snap_dsp if isinstance(snap_dsp, dict) else get_engine_dsp_settings(primary_id, primary_voice)
+            forced_dsp = ensure_forced_noise_gate_dsp(base_dsp, primary_id, primary_voice)
+            if forced_dsp is not None and (isinstance(snap_dsp, dict) or forced_dsp.get("gate_enabled")):
+                snap_dsp = forced_dsp
         snap_item = (
             snap.get("online_item")
             if isinstance(snap.get("online_item"), dict) and primary_id == str(snap.get("engine") or "")
@@ -1835,17 +1844,24 @@ class TTSEngineManager(
                     file=sys.stderr,
                 )
                 fb_synth_text = _for_engine_tags(synth_text, fb_id)
+                fb_dsp = (
+                    ensure_forced_noise_gate_dsp(
+                        get_engine_dsp_settings(fb_id, resolved_fb_voice), fb_id, resolved_fb_voice
+                    )
+                    if force_noisy_gate
+                    else None
+                )
                 fb_cache_key = (
-                    self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice, snapshot=snap)
+                    self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice, dsp_override=fb_dsp, snapshot=snap)
                     if snap
-                    else self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice)
+                    else self._build_audio_cache_key(fb_synth_text, fb_id, resolved_fb_voice, dsp_override=fb_dsp)
                 )
                 fb_cached = self._cache_lookup(fb_cache_key)
                 if fb_cached is not None:
                     return fb_cached
                 self.status_changed.emit(tr("tts.status.fallback_synth", "⚡ Запасний TTS ({title})...", title=fb_title))
                 samples, sr = self._synthesize_dispatch(fb_id, resolved_fb_voice, fb_synth_text, 1.0)
-                samples, sr = apply_engine_dsp(samples, sr, fb_id, resolved_fb_voice)
+                samples, sr = self._apply_dsp_with_snapshot(samples, sr, fb_id, resolved_fb_voice, fb_dsp)
                 self._cache_store(fb_cache_key, samples, sr, fb_title)
                 return samples, sr, fb_title
             # Retry the selected engine once when no usable backup is configured.
@@ -2284,6 +2300,12 @@ class TTSEngineManager(
             if isinstance(snap.get("dsp"), dict) and primary_id == str(snap.get("engine") or "")
             else None
         )
+        force_noisy_gate = bool(snap.get("force_noisy_gate", False))
+        if force_noisy_gate:
+            base_dsp = snap_dsp if isinstance(snap_dsp, dict) else get_engine_dsp_settings(primary_id, primary_voice)
+            forced_dsp = ensure_forced_noise_gate_dsp(base_dsp, primary_id, primary_voice)
+            if forced_dsp is not None and (isinstance(snap_dsp, dict) or forced_dsp.get("gate_enabled")):
+                snap_dsp = forced_dsp
         cache_key = (
             self._build_audio_cache_key(synth_text, primary_id, primary_voice, dsp_override=snap_dsp, snapshot=snap)
             if snap

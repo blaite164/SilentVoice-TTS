@@ -1149,20 +1149,104 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         self.assertFalse(any(name.startswith("torch") for name in imported))
 
     def test_vectorized_noise_gate_attenuates_silence_and_preserves_speech(self) -> None:
+        import sys
+        from core.tts.dsp import apply_engine_dsp
         from core.tts_manager import _fx_noise_gate
 
-        for sr in (48000, 48040):  # covers both even (1200) and odd (1201) hold_samples
-            t = np.linspace(0.0, 0.5, sr // 2, endpoint=False, dtype=np.float32)
-            speech = 0.25 * np.sin(2.0 * np.pi * 220.0 * t).astype(np.float32)
-            silence = 0.0005 * np.sin(2.0 * np.pi * 60.0 * t).astype(np.float32)
-            combined = np.concatenate([silence, speech, silence])
+        saved_sig = sys.modules.pop("scipy.signal", None)
+        saved_nd = sys.modules.pop("scipy.ndimage", None)
+        try:
+            for sr in (48000, 48040):  # covers both even (1200) and odd (1201) hold_samples
+                t = np.linspace(0.0, 0.5, sr // 2, endpoint=False, dtype=np.float32)
+                speech = 0.25 * np.sin(2.0 * np.pi * 220.0 * t).astype(np.float32)
+                silence = 0.0005 * np.sin(2.0 * np.pi * 60.0 * t).astype(np.float32)
+                combined = np.concatenate([silence, speech, silence])
 
-            out = _fx_noise_gate(combined, sr)
-            self.assertEqual(out.shape, combined.shape)
-            self.assertEqual(out.dtype, np.float32)
-            # Leading silence is attenuated; middle active speech stays strong
-            self.assertLess(float(np.max(np.abs(out[: sr // 4]))), 1e-4)
-            self.assertGreater(float(np.sqrt(np.mean(out[sr // 2 : sr] ** 2))), 0.12)
+                out = _fx_noise_gate(combined, sr)
+                self.assertEqual(out.shape, combined.shape)
+                self.assertEqual(out.dtype, np.float32)
+                # Leading silence is attenuated; middle active speech stays strong
+                self.assertLess(float(np.max(np.abs(out[: sr // 4]))), 1e-4)
+                self.assertGreater(float(np.sqrt(np.mean(out[sr // 2 : sr] ** 2))), 0.12)
+
+            out2, _ = apply_engine_dsp(
+                combined,
+                48000,
+                "silero",
+                "silero_ru_kseniya",
+                {"enabled": True, "gate_enabled": True, "gate_db": -45.0, "volume": 100},
+            )
+            self.assertEqual(out2.dtype, np.float32)
+            self.assertNotIn("scipy.signal", sys.modules)
+            self.assertNotIn("scipy.ndimage", sys.modules)
+        finally:
+            if saved_sig is not None:
+                sys.modules["scipy.signal"] = saved_sig
+            if saved_nd is not None:
+                sys.modules["scipy.ndimage"] = saved_nd
+
+    def test_silero_noisy_ru_voices_enable_noise_gate_by_default(self) -> None:
+        from core.tts.dsp import get_engine_dsp_settings
+
+        fake_cfg: dict = {}
+        with patch.object(config, "get", side_effect=lambda k, d=None: fake_cfg.get(k, d)):
+            for noisy_v in ("silero_ru_kseniya", "silero_ru_aidar", "silero_ru_baya"):
+                dsp = get_engine_dsp_settings("silero", noisy_v)
+                self.assertTrue(dsp["gate_enabled"], noisy_v)
+                self.assertTrue(dsp["enabled"], noisy_v)
+                self.assertEqual(dsp["gate_db"], -45.0)
+            for clean_v in ("silero_ru_xenia", "silero_ru_eugene", "silero_ua_tetiana"):
+                dsp = get_engine_dsp_settings("silero", clean_v)
+                self.assertFalse(dsp["gate_enabled"], clean_v)
+                self.assertFalse(dsp["enabled"], clean_v)
+
+    def test_forced_noise_gate_applies_in_selection_and_twitch_even_if_disabled_in_dsp_tab(self) -> None:
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        # Користувач вимкнув нойз-гейт вручну у вкладці Налаштування DSP
+        fake_cfg = {
+            "active_engine": "silero",
+            "active_voice": "silero_ru_kseniya",
+            "engine_dsp_settings": {
+                "silero::ru_noisy": {
+                    "volume": 100,
+                    "enabled": False,
+                    "gate_enabled": False,
+                    "gate_db": -45.0,
+                }
+            },
+        }
+        with patch("core.tts_manager.config.get", side_effect=lambda k, d=None: fake_cfg.get(k, d)):
+            # 1. Звичайний основний синтез поважає вимкнення користувача у вкладці налаштувань DSP
+            main_snap = mgr._capture_queue_snapshot()
+            self.assertFalse(main_snap["dsp"]["gate_enabled"])
+
+            # 2. Читання виділеного тексту / OCR — нойз-гейт для Kseniya/Aidar/Baya завжди ON
+            sel_snap = mgr._capture_queue_snapshot(
+                engine_override="silero",
+                voice_override="silero_ru_kseniya",
+                is_selection_reader=True,
+            )
+            self.assertTrue(sel_snap["dsp"]["gate_enabled"])
+            self.assertTrue(sel_snap["dsp"]["enabled"])
+
+            # 3. Twitch-чат / правила команд — нойз-гейт для Aidar/Baya також завжди ON
+            tw_snap = mgr._capture_queue_snapshot(
+                engine_override="silero",
+                voice_override="silero_ru_aidar",
+                is_viewer_chat=True,
+            )
+            self.assertTrue(tw_snap["dsp"]["gate_enabled"])
+            self.assertTrue(tw_snap["dsp"]["enabled"])
+
+            # 4. Чистий голос (Xenia) лишається без примусового нойз-гейту
+            xenia_snap = mgr._capture_queue_snapshot(
+                engine_override="silero",
+                voice_override="silero_ru_xenia",
+                is_selection_reader=True,
+            )
+            self.assertFalse(xenia_snap["dsp"]["gate_enabled"])
 
     def test_holos_fast_stress_trie_lookup_avoids_stanza_import(self) -> None:
         import sys
