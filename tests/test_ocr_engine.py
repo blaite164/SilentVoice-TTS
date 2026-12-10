@@ -18,8 +18,10 @@ from core.ocr_engine import (
     OcrEngine,
     OcrLineBox,
     _OCR_FILE_SHA256,
+    _align_refined_latin_replacement,
     _download_ocr_file_direct,
     _extract_refined_latin_word,
+    _extract_refined_path_token,
     _extract_yaml_character_dict,
     _find_merged_paren_replacements,
     _find_zero_to_o_replacements,
@@ -522,6 +524,188 @@ class OcrPureLogicTests(unittest.TestCase):
                 out_zh_en, _ms = eng.recognize_bgr(img)
             self.assertEqual(out_zh_en, "中文测试 Hello")
             self.assertIn("cjk", calls)
+
+    def test_repair_mixed_script_homoglyphs_fixes_alnum_tokens_without_touching_pure_scripts(self) -> None:
+        # Кирилична 'с' всередині hex-хешу замінюється на латинську 'c'
+        self.assertEqual(repair_mixed_script_homoglyphs("закомічено af617с7"), "закомічено af617c7")
+        # Чисті кириличні або латинські слова з цифрами не змінюються
+        for untouched in ("500грн", "225-річчю", "1080p", "Windows 11"):
+            self.assertEqual(repair_mixed_script_homoglyphs(untouched), untouched)
+
+    def test_glued_cyrillic_affixes_and_path_refinement_in_mixed_lines(self) -> None:
+        self.assertEqual(_align_refined_latin_replacement("вmаіn", "main"), "в main")
+        self.assertEqual(_align_refined_latin_replacement("наоrigin", "origin"), "на origin")
+        self.assertEqual(_align_refined_latin_replacement("mainта", "main"), "main та")
+        self.assertEqual(_align_refined_latin_replacement("Stеaт", "Steam"), "Steam")
+        self.assertEqual(_extract_refined_path_token("C: \\Mia\\123\\Git,", "С:[Мiа\\123]Git"), "C:\\Mia\\123\\Git")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            for fname in ("ppocrv5_mobile_det.onnx", "eslav_rec.onnx", "eslav_dict.txt", "latin_rec.onnx", "latin_dict.txt"):
+                (mdir / fname).write_bytes(b"stub")
+
+            eng = OcrEngine(models_dir=mdir)
+            img = np.zeros((160, 960, 3), dtype=np.uint8)
+            boxes = [(10, 10, 920, 46), (10, 56, 920, 92), (10, 102, 920, 138)]
+
+            def _spans(s: str):
+                return [(i * 2, i * 2 + 2) for i in range(len(s))]
+
+            latin_subcrop_count = 0
+
+            def fake_detailed(crops_in, pack: str):
+                nonlocal latin_subcrop_count
+                if pack == "eslav":
+                    s0 = "ізапушено вmаіn наоrigin і mainта Stеaт"
+                    s1 = "Синхронізовано в С:[Мiа\\123]Git, тест"
+                    s2 = "Шлях C:\\Документи\\file.txt готовий"
+                    return [
+                        (s0, 0.90, _spans(s0), float(len(s0) * 2)),
+                        (s1, 0.89, _spans(s1), float(len(s1) * 2)),
+                        (s2, 0.92, _spans(s2), float(len(s2) * 2)),
+                    ]
+                if pack == "latin":
+                    latin_subcrop_count += len(crops_in)
+                    # Усі 3 рядки містять унікальну кирилицю, тому викликається лише уточнення фрагментів
+                    return [
+                        ("в main", 0.96, _spans("в main"), 12.0),
+                        ("на origin", 0.96, _spans("на origin"), 18.0),
+                        ("main", 0.95, _spans("main"), 8.0),
+                        ("Steam", 0.98, _spans("Steam"), 10.0),
+                        ("C: \\Mia\\123\\Git,", 0.97, _spans("C: \\Mia\\123\\Git,"), 28.0),
+                    ]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_detailed),
+            ):
+                out_text, _ms = eng.recognize_bgr(img, lang_mode="auto")
+
+            self.assertEqual(latin_subcrop_count, 5)
+            self.assertEqual(
+                out_text,
+                "ізапушено в main на origin і main та Steam\n"
+                "Синхронізовано в C:\\Mia\\123\\Git, тест\n"
+                "Шлях C:\\Документи\\file.txt готовий",
+            )
+
+    def test_auto_mode_keeps_eslav_spaces_when_plain_latin_merges_words(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            for fname in ("ppocrv5_mobile_det.onnx", "eslav_rec.onnx", "eslav_dict.txt", "latin_rec.onnx", "latin_dict.txt"):
+                (mdir / fname).write_bytes(b"stub")
+
+            eng = OcrEngine(models_dir=mdir)
+            img = np.zeros((140, 520, 3), dtype=np.uint8)
+            boxes = [(10, 10, 480, 44), (10, 56, 480, 90)]
+
+            def _spans(s: str):
+                return [(i * 2, i * 2 + 2) for i in range(len(s))]
+
+            def fake_detailed(crops_in, pack: str):
+                if pack == "eslav":
+                    s0 = "(GitLab) ta github (GitHub)."
+                    s1 = "Grusse aus Munchen"
+                    return [
+                        (s0, 0.96, _spans(s0), float(len(s0) * 2)),
+                        (s1, 0.85, _spans(s1), float(len(s1) * 2)),
+                    ]
+                if pack == "latin":
+                    s0_lat = "(GitLab) tagithub(GitHub)."
+                    s1_lat = "Grüße aus München"
+                    return [
+                        (s0_lat, 0.97, _spans(s0_lat), float(len(s0_lat) * 2)),
+                        (s1_lat, 0.95, _spans(s1_lat), float(len(s1_lat) * 2)),
+                    ]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_detailed),
+            ):
+                out_text, _ms = eng.recognize_bgr(img, lang_mode="auto")
+
+            self.assertEqual(out_text, "(GitLab) ta github (GitHub).\nGrüße aus München")
+
+    def test_sort_boxes_reading_order_respects_line_h_and_horizontal_overlap(self) -> None:
+        # 3 похилі накладені по X рядки з високим bbox, але меншою фактичною висотою рядка line_h
+        tilted_boxes = [
+            OcrLineBox(x1=241, y1=33, x2=692, y2=153, text="Науково-популярне видання", conf=0.94, line_h=38),
+            OcrLineBox(x1=335, y1=96, x2=589, y2=183, text="Кривий Ріг", conf=0.80, line_h=47),
+            OcrLineBox(x1=77, y1=98, x2=870, y2=278, text="Присвячується 225-річчю міста", conf=0.95, line_h=46),
+        ]
+        rows = sort_boxes_reading_order(tilted_boxes)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(
+            join_ocr_lines(tilted_boxes),
+            "Науково-популярне видання\nКривий Ріг\nПрисвячується 225-річчю міста",
+        )
+
+        # Сусідні по горизонталі бокси без перекриття все ще об'єднуються в один рядок
+        same_line = [
+            OcrLineBox(x1=200, y1=10, x2=360, y2=42, text="github", conf=0.96, line_h=32),
+            OcrLineBox(x1=10, y1=12, x2=185, y2=43, text="GitLab та", conf=0.95, line_h=31),
+        ]
+        self.assertEqual(len(sort_boxes_reading_order(same_line)), 1)
+        self.assertEqual(join_ocr_lines(same_line), "GitLab та github")
+
+    def test_filters_tiny_low_confidence_noise_boxes_while_keeping_bullets_and_solo_boxes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            for fname in ("ppocrv5_mobile_det.onnx", "eslav_rec.onnx", "eslav_dict.txt", "latin_rec.onnx", "latin_dict.txt"):
+                (mdir / fname).write_bytes(b"stub")
+
+            eng = OcrEngine(models_dir=mdir)
+            img = np.zeros((220, 420, 3), dtype=np.uint8)
+            boxes = [
+                (10, 10, 30, 28),    # високонадійний маркер '•'
+                (38, 10, 320, 44),   # надійний заголовок
+                (10, 70, 58, 86),    # шум 5 символів із conf < 0.42
+                (10, 100, 30, 117),  # дрібний шум <=3 символів із conf < 0.66
+            ]
+
+            def _spans(s: str):
+                return [(i * 2, i * 2 + 2) for i in range(len(s))]
+
+            def fake_detailed(crops_in, pack: str):
+                if pack == "eslav":
+                    return [
+                        ("•", 0.74, _spans("•"), 2.0),
+                        ("ЕЛЕКТРОМАШПРОМСЕРВИС", 0.99, _spans("ЕЛЕКТРОМАШПРОМСЕРВИС"), 40.0),
+                        ("дi4mн", 0.23, _spans("дi4mн"), 10.0),
+                        ("Dew", 0.51, _spans("Dew"), 6.0),
+                    ]
+                if pack == "latin":
+                    return [
+                        ("•", 0.995, _spans("•"), 2.0),
+                        ("Jo", 0.64, _spans("Jo"), 4.0),
+                        ("Bin-", 0.53, _spans("Bin-"), 8.0),
+                        ("Jo", 0.64, _spans("Jo"), 4.0),
+                    ]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_detailed),
+            ):
+                out_filtered, _ms = eng.recognize_bgr(img, lang_mode="auto")
+
+            self.assertEqual(out_filtered, "• ЕЛЕКТРОМАШПРОМСЕРВИС")
+
+            # Коли надійних боксів немає, єдиний низькодовірний бокс не відкидається
+            def fake_solo(crops_in, pack: str):
+                if pack == "eslav":
+                    return [("Jo", 0.55, _spans("Jo"), 4.0)]
+                return [("Jo", 0.60, _spans("Jo"), 4.0)]
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=[(10, 10, 32, 26)]),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_solo),
+            ):
+                out_solo, _ms = eng.recognize_bgr(img, lang_mode="auto")
+
+            self.assertEqual(out_solo, "Jo")
 
 
 class OcrUiAndHotkeyTests(unittest.TestCase):

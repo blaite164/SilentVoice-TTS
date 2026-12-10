@@ -116,8 +116,10 @@ _CYR_TO_LAT: Dict[str, str] = {v: k for k, v in _LAT_TO_CYR.items()}
 
 _CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04FF]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z\u00C0-\u024F]")
+_LATIN_DIACRITIC_RE = re.compile(r"[\u00C0-\u024F]")
 _CJK_CHAR_RE = re.compile(r"[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]")
 _WORD_SPAN_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF]+")
+_HOMOGLYPH_SPAN_RE = re.compile(r"[A-Za-z\u00C0-\u024F\u0400-\u04FF0-9]+")
 _DET_MEAN: Any = None
 _DET_STD: Any = None
 
@@ -141,6 +143,7 @@ class OcrLineBox:
     text: str = ""
     conf: float = 0.0
     pack: str = ""
+    line_h: int = 0
 
 
 class _DetectedBox(tuple):
@@ -713,7 +716,7 @@ def repair_mixed_script_homoglyphs(text: str) -> str:
                 return "".join(_LAT_TO_CYR.get(ch, ch) for ch in word)
         return word
 
-    return _WORD_SPAN_RE.sub(_fix_word, text)
+    return _HOMOGLYPH_SPAN_RE.sub(_fix_word, text)
 
 
 def _extract_refined_latin_word(lat_w: str, orig_w: str) -> str:
@@ -737,6 +740,74 @@ def _extract_refined_latin_word(lat_w: str, orig_w: str) -> str:
             best_score = score
             best_tok = tok
     return best_tok if best_score[0] >= 0.45 else ""
+
+
+def _align_refined_latin_replacement(orig_w: str, clean_lat: str) -> str:
+    """Зберігає кириличний префікс/суфікс через пробіл, якщо `eslav` злив прийменник із латинським словом."""
+    if not orig_w or not clean_lat or len(clean_lat) >= len(orig_w):
+        return clean_lat
+
+    orig_norm = "".join(_CYR_TO_LAT.get(ch, ch) for ch in orig_w)
+    lat_cf = clean_lat.casefold()
+    best_res: Optional[Tuple[Tuple[float, int], str]] = None
+
+    for k in range(1, len(orig_w)):
+        prefix = orig_w[:k]
+        if any(_CYRILLIC_CHAR_RE.match(ch) and ch not in _CYR_TO_LAT for ch in prefix) and not any(
+            _LATIN_CHAR_RE.match(ch) and ch not in _LAT_TO_CYR for ch in prefix
+        ):
+            rest_norm = orig_norm[k:]
+            len_diff = abs(len(rest_norm) - len(clean_lat))
+            if rest_norm and len_diff <= 1:
+                ratio = SequenceMatcher(None, rest_norm.casefold(), lat_cf).ratio()
+                if ratio >= 0.80:
+                    cyr_prefix = "".join(_LAT_TO_CYR.get(ch, ch) for ch in prefix)
+                    score = (ratio, -len_diff)
+                    if best_res is None or score > best_res[0]:
+                        best_res = (score, f"{cyr_prefix} {clean_lat}")
+
+        suffix = orig_w[k:]
+        if any(_CYRILLIC_CHAR_RE.match(ch) and ch not in _CYR_TO_LAT for ch in suffix) and not any(
+            _LATIN_CHAR_RE.match(ch) and ch not in _LAT_TO_CYR for ch in suffix
+        ):
+            head_norm = orig_norm[:k]
+            len_diff = abs(len(head_norm) - len(clean_lat))
+            if head_norm and len_diff <= 1:
+                ratio = SequenceMatcher(None, head_norm.casefold(), lat_cf).ratio()
+                if ratio >= 0.80:
+                    cyr_suffix = "".join(_LAT_TO_CYR.get(ch, ch) for ch in suffix)
+                    score = (ratio, -len_diff)
+                    if best_res is None or score > best_res[0]:
+                        best_res = (score, f"{clean_lat} {cyr_suffix}")
+
+    return best_res[1] if best_res is not None else clean_lat
+
+
+def _extract_refined_path_token(lat_w: str, orig_tok: str) -> str:
+    """Виділяє уточнений шлях або код-токен із результату `latin` моделі."""
+    raw = str(lat_w or "").strip()
+    if not raw:
+        return ""
+    raw = re.sub(r":\s+([\\/])", r":\1", raw)
+    orig_norm = "".join(_CYR_TO_LAT.get(ch, ch) for ch in orig_tok).casefold()
+    best_tok = ""
+    best_score = (-1.0, -10**6)
+    for part in raw.split():
+        cand = part
+        while cand and cand[0] in ",.;!?" and not orig_tok.startswith(cand[0]):
+            cand = cand[1:]
+        while cand and cand[-1] in ",.;!?" and not orig_tok.endswith(cand[-1]):
+            cand = cand[:-1]
+        if not cand or _CYRILLIC_CHAR_RE.search(cand):
+            continue
+        if abs(len(cand) - len(orig_tok)) > max(2, len(orig_tok) // 4):
+            continue
+        ratio = SequenceMatcher(None, orig_norm, cand.casefold()).ratio()
+        score = (ratio, -abs(len(cand) - len(orig_tok)))
+        if score > best_score:
+            best_score = score
+            best_tok = cand
+    return best_tok if best_score[0] >= 0.65 else ""
 
 
 def _is_paren_glyph_mask(cc_mask: np.ndarray, ch_paren: str) -> bool:
@@ -990,7 +1061,7 @@ def sort_boxes_reading_order(boxes: Sequence[OcrLineBox]) -> List[List[OcrLineBo
     """Групує прямокутники у візуальні рядки (зверху вниз, зліва направо)."""
     if not boxes:
         return []
-    heights = sorted(max(1, b.y2 - b.y1) for b in boxes)
+    heights = sorted(b.line_h if b.line_h > 0 else max(1, b.y2 - b.y1) for b in boxes)
     median_h = heights[len(heights) // 2]
     row_tol = max(6.0, median_h * 0.55)
 
@@ -1002,6 +1073,13 @@ def sort_boxes_reading_order(boxes: Sequence[OcrLineBox]) -> List[List[OcrLineBo
         placed = False
         for i in range(len(rows) - 1, -1, -1):
             if abs(cy - row_centers[i]) <= row_tol:
+                has_x_overlap = any(
+                    (min(box.x2, item.x2) - max(box.x1, item.x1))
+                    > 0.35 * max(1, min(box.x2 - box.x1, item.x2 - item.x1))
+                    for item in rows[i]
+                )
+                if has_x_overlap:
+                    continue
                 rows[i].append(box)
                 row_centers[i] = sum((item.y1 + item.y2) * 0.5 for item in rows[i]) / len(rows[i])
                 placed = True
@@ -1278,8 +1356,8 @@ class OcrEngine:
         best_packs: Sequence[str],
         eslav_details: Sequence[Tuple[str, float, List[Tuple[int, int]], float]],
     ) -> Dict[int, List[Tuple[int, int, str]]]:
-        """Збирає заміни англійських/латинських слів всередині кириличних рядків через `latin` модель."""
-        word_tasks: List[Tuple[int, int, int, str, np.ndarray]] = []
+        """Збирає заміни англійських/латинських слів і шляхів всередині кириличних рядків через `latin` модель."""
+        tasks: List[Tuple[str, int, int, int, str, np.ndarray]] = []
         for line_i, (pack, detail) in enumerate(zip(best_packs, eslav_details)):
             if pack != "eslav":
                 continue
@@ -1291,7 +1369,46 @@ class OcrEngine:
             if crop_w < 16:
                 continue
             pad_px = max(8, int(round(crop.shape[0] * 0.22)))
+            covered_spans: List[Tuple[int, int]] = []
+
+            for m in re.finditer(r"\S+", txt):
+                raw_tok = m.group(0)
+                l_trim = len(raw_tok) - len(raw_tok.lstrip(",.;!?\"'«»"))
+                r_trim = len(raw_tok) - len(raw_tok.rstrip(",.;!?\"'«»"))
+                core_s = m.start() + l_trim
+                core_e = m.end() - r_trim
+                if core_e <= core_s:
+                    continue
+                core_tok = txt[core_s:core_e]
+                if len(core_tok) < 5:
+                    continue
+                has_path_sep = (
+                    "\\" in core_tok
+                    or ":/" in core_tok
+                    or (":" in core_tok and any(ch in core_tok for ch in ("\\", "/", "[", "]", "|")))
+                )
+                if not has_path_sep:
+                    continue
+                has_unique_lat = any(_LATIN_CHAR_RE.match(ch) and ch not in _LAT_TO_CYR for ch in core_tok)
+                has_unique_cyr = any(_CYRILLIC_CHAR_RE.match(ch) and ch not in _CYR_TO_LAT for ch in core_tok)
+                if not has_unique_lat or has_unique_cyr:
+                    continue
+                needs_path_refine = bool(_CYRILLIC_CHAR_RE.search(core_tok)) or (
+                    any(ch in core_tok for ch in ("[", "]", "|")) and ("\\" in core_tok or ":" in core_tok)
+                )
+                if not needs_path_refine:
+                    continue
+                t_s = spans[core_s][0]
+                t_e = spans[core_e - 1][1]
+                wx1 = max(0, int(round((t_s / active_seq_len) * crop_w)) - pad_px)
+                wx2 = min(crop_w, int(round((t_e / active_seq_len) * crop_w)) + pad_px)
+                if wx2 - wx1 >= 8:
+                    tasks.append(("path", line_i, core_s, core_e, core_tok, crop[:, wx1:wx2]))
+                    covered_spans.append((core_s, core_e))
+
             for m in _WORD_SPAN_RE.finditer(txt):
+                if any(m.start() < ce and cs < m.end() for cs, ce in covered_spans):
+                    continue
                 wtxt = m.group(0)
                 has_lat = bool(_LATIN_CHAR_RE.search(wtxt))
                 if not has_lat:
@@ -1310,21 +1427,24 @@ class OcrEngine:
                 wx1 = max(0, int(round((t_s / active_seq_len) * crop_w)) - pad_px)
                 wx2 = min(crop_w, int(round((t_e / active_seq_len) * crop_w)) + pad_px)
                 if wx2 - wx1 >= 8:
-                    word_tasks.append((line_i, m.start(), m.end(), wtxt, crop[:, wx1:wx2]))
+                    tasks.append(("word", line_i, m.start(), m.end(), wtxt, crop[:, wx1:wx2]))
 
-        if not word_tasks:
+        if not tasks:
             return {}
-        lat_results = self._recognize_crops([t[4] for t in word_tasks], "latin")
+        lat_results = self._recognize_crops([t[5] for t in tasks], "latin")
         replacements_by_line: Dict[int, List[Tuple[int, int, str]]] = {}
-        for (line_i, s_pos, e_pos, orig_w, _wcrop), (lat_w, lat_conf) in zip(word_tasks, lat_results):
+        for (kind, line_i, s_pos, e_pos, orig_w, _wcrop), (lat_w, lat_conf) in zip(tasks, lat_results):
+            if kind == "path":
+                clean_path = _extract_refined_path_token(lat_w, orig_w)
+                if clean_path and lat_conf >= 0.90:
+                    replacements_by_line.setdefault(line_i, []).append((s_pos, e_pos, clean_path))
+                continue
+
             clean_lat = _extract_refined_latin_word(lat_w, orig_w)
-            if (
-                clean_lat
-                and lat_conf >= 0.85
-                and not _CYRILLIC_CHAR_RE.search(clean_lat)
-                and abs(len(clean_lat) - len(orig_w)) <= max(2, len(orig_w) // 2)
-            ):
-                replacements_by_line.setdefault(line_i, []).append((s_pos, e_pos, clean_lat))
+            if clean_lat and lat_conf >= 0.85 and not _CYRILLIC_CHAR_RE.search(clean_lat):
+                aligned = _align_refined_latin_replacement(orig_w, clean_lat)
+                if abs(len(aligned.replace(" ", "")) - len(orig_w)) <= max(2, len(orig_w) // 2):
+                    replacements_by_line.setdefault(line_i, []).append((s_pos, e_pos, aligned))
         return replacements_by_line
 
     def _refine_mixed_latin_words(
@@ -1397,8 +1517,11 @@ class OcrEngine:
                 if p_reps:
                     for s_pos, e_pos, rep in sorted(p_reps, key=lambda x: x[0], reverse=True):
                         txt = txt[:s_pos] + rep + txt[e_pos:]
+                line_h = int(crop.shape[0]) if getattr(b, "is_rotated", False) else max(1, b[3] - b[1])
                 line_boxes.append(
-                    OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=chosen_pack)
+                    OcrLineBox(
+                        x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=chosen_pack, line_h=line_h
+                    )
                 )
         else:
             eslav_details = list(self._recognize_crops_detailed(crops, "eslav"))
@@ -1427,8 +1550,18 @@ class OcrEngine:
                         cur_txt = best_texts[idx_pos]
                         cur_conf = best_confs[idx_pos]
                         has_unique_cyr = any(ch not in _CYR_TO_LAT for ch in _CYRILLIC_CHAR_RE.findall(cur_txt))
-                        if (not _CYRILLIC_CHAR_RE.search(cur_txt) and lat_conf >= cur_conf - 0.01) or (
-                            not has_unique_cyr and lat_conf > cur_conf + 0.04
+                        cur_compact = re.sub(r"\s+", "", cur_txt).casefold()
+                        lat_compact = re.sub(r"\s+", "", lat_txt).casefold()
+                        latin_collapsed_spaces = (
+                            not _LATIN_DIACRITIC_RE.search(lat_txt)
+                            and len(cur_txt.split()) > len(lat_txt.split())
+                            and bool(cur_compact)
+                            and SequenceMatcher(None, cur_compact, lat_compact).ratio() >= 0.92
+                            and lat_conf < cur_conf + 0.06
+                        )
+                        if not latin_collapsed_spaces and (
+                            (not _CYRILLIC_CHAR_RE.search(cur_txt) and lat_conf >= cur_conf - 0.01)
+                            or (not has_unique_cyr and lat_conf > cur_conf + 0.04)
                         ):
                             best_texts[idx_pos] = lat_txt
                             best_confs[idx_pos] = lat_conf
@@ -1442,8 +1575,13 @@ class OcrEngine:
             for line_i, (crop, detail) in enumerate(zip(crops, best_details)):
                 d_txt, _d_conf, d_spans, d_seq = detail
                 merged_reps = list(word_reps.get(line_i, ()))
-                merged_reps.extend(_find_merged_paren_replacements(crop, d_txt, d_spans, d_seq))
-                merged_reps.extend(_find_zero_to_o_replacements(crop, d_txt, d_spans, d_seq))
+                for rep_list in (
+                    _find_merged_paren_replacements(crop, d_txt, d_spans, d_seq),
+                    _find_zero_to_o_replacements(crop, d_txt, d_spans, d_seq),
+                ):
+                    for rs, re_pos, r_txt in rep_list:
+                        if not any(rs < oe and os_pos < re_pos for os_pos, oe, _ in merged_reps):
+                            merged_reps.append((rs, re_pos, r_txt))
                 if merged_reps:
                     cur = best_texts[line_i]
                     for s_pos, e_pos, new_part in sorted(merged_reps, key=lambda x: x[0], reverse=True):
@@ -1498,10 +1636,23 @@ class OcrEngine:
                             best_confs[idx_pos] = cjk_conf
                             best_packs[idx_pos] = "cjk"
 
-            line_boxes = [
-                OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=pk)
-                for b, txt, conf, pk in zip(raw_boxes, best_texts, best_confs, best_packs)
-            ]
+            has_reliable_box = any(
+                conf >= 0.85 and len(txt.strip()) >= 4 for txt, conf in zip(best_texts, best_confs)
+            )
+            line_boxes = []
+            for b, crop, txt, conf, pk in zip(raw_boxes, crops, best_texts, best_confs, best_packs):
+                s_txt = txt.strip()
+                crop_h = int(crop.shape[0]) if crop.ndim >= 2 else max(1, b[3] - b[1])
+                if has_reliable_box and s_txt and (
+                    conf < 0.42
+                    or (conf < 0.58 and len(s_txt) <= 4 and crop_h <= 24)
+                    or (conf < 0.66 and len(s_txt) <= 3 and crop_h <= 20)
+                ):
+                    continue
+                line_h = int(crop.shape[0]) if getattr(b, "is_rotated", False) else max(1, b[3] - b[1])
+                line_boxes.append(
+                    OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=pk, line_h=line_h)
+                )
 
         final_text = join_ocr_lines(line_boxes)
         elapsed_ms = int((time.perf_counter() - t0) * 1000)
