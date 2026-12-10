@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import html as _html
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from PySide6.QtCore import QSize, QTimer, Qt
 from PySide6.QtGui import QIcon

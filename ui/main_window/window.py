@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QBoxLayout,
+    QCheckBox,
     QComboBox as QtComboBox,
     QFrame,
     QHBoxLayout,
@@ -65,7 +66,7 @@ from .styles import (
     calculate_default_window_width,
     create_app_icon,
 )
-from .widgets import VoiceComboBox
+from .widgets import QComboBox, VoiceComboBox
 from .tts_local_tab import TtsLocalTabMixin
 from .tts_online_tab import TtsOnlineTabMixin
 from .tts_settings_tab import TtsSettingsTabMixin

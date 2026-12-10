@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Dict
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (

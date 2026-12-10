@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Dict, List
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon

@@ -16,12 +16,15 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 from core.config import DATA_DIR, config
 from core.i18n import tr
 from core.lazy_import import lazy_module
 from core.win_api import shell32
+
+if TYPE_CHECKING:
+    from core.vban import VbanPlayback
 
 _vban = lazy_module("core.vban")
 np = lazy_module("numpy")
