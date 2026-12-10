@@ -17,7 +17,10 @@ except ImportError:
 from core.ocr_engine import (
     OcrEngine,
     OcrLineBox,
+    _extract_refined_latin_word,
     _extract_yaml_character_dict,
+    _find_merged_paren_replacements,
+    _is_paren_glyph_mask,
     ctc_greedy_decode,
     is_ocr_installed,
     join_ocr_lines,
@@ -132,6 +135,95 @@ class OcrPureLogicTests(unittest.TestCase):
                 out_text, _ms = eng.recognize_bgr(img, lang_mode="auto")
 
             self.assertEqual(out_text, "Настройки Steam\nGrüße aus München")
+
+    def test_refine_mixed_latin_words_does_not_duplicate_adjacent_parens_and_preserves_real_double_parens(self) -> None:
+        self.assertEqual(_extract_refined_latin_word("(http", "httр"), "http")
+        self.assertEqual(_extract_refined_latin_word("((Steam))", "Stеaт"), "Steam")
+        self.assertEqual(_extract_refined_latin_word("а (Steam)", "Stеaт"), "Steam")
+        self.assertEqual(_extract_refined_latin_word("«Server»:", "Sеrvег"), "Server")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            for fname in ("ppocrv5_mobile_det.onnx", "eslav_rec.onnx", "eslav_dict.txt", "latin_rec.onnx", "latin_dict.txt"):
+                (mdir / fname).write_bytes(b"stub")
+
+            eng = OcrEngine(models_dir=mdir)
+            img = np.zeros((140, 620, 3), dtype=np.uint8)
+            boxes = [(10, 10, 560, 42), (10, 56, 560, 88)]
+
+            def _make_spans(s: str):
+                return [(i * 2, i * 2 + 2) for i in range(len(s))]
+
+            latin_calls = 0
+
+            def fake_detailed(crops_in, pack: str):
+                nonlocal latin_calls
+                if pack == "eslav":
+                    s0 = "Видаляти посилання (httр / www) перед озвученням"
+                    s1 = "Помилка (Stеaт) і ((Sеrvег))"
+                    return [
+                        (s0, 0.98, _make_spans(s0), float(len(s0) * 2)),
+                        (s1, 0.96, _make_spans(s1), float(len(s1) * 2)),
+                    ]
+                if pack == "latin":
+                    latin_calls += 1
+                    # Імітуємо, що latin захопила сусідні дужки через pad_px
+                    return [
+                        ("(Steam", 0.99, _make_spans("(Steam"), 12.0),
+                        ("((Server))", 0.99, _make_spans("((Server))"), 20.0),
+                    ]
+                return []
+
+            with (
+                patch.object(eng, "_detect_boxes_on_padded", return_value=boxes),
+                patch.object(eng, "_recognize_crops_detailed", side_effect=fake_detailed),
+            ):
+                out_text, _ms = eng.recognize_bgr(img, lang_mode="auto")
+
+            self.assertEqual(latin_calls, 1)
+            self.assertEqual(
+                out_text,
+                "Видаляти посилання (http / www) перед озвученням\nПомилка (Steam) і ((Server))",
+            )
+
+    def test_find_merged_paren_replacements_restores_real_double_parens_and_ignores_single(self) -> None:
+        # Допоміжна функція малювання реалістичної кривої '(' або ')' на темному фоні
+        def _draw_paren(buf: np.ndarray, x_left: int, y0: int, y1: int, kind: str) -> None:
+            h = y1 - y0
+            for dy in range(h):
+                t = (dy / max(1, h - 1)) * 2.0 - 1.0  # -1..+1
+                curve = int(round(4.0 * (t * t)))
+                dx = curve if kind == "(" else (4 - curve)
+                for thick in (0, 1):
+                    px = x_left + dx + thick
+                    if 0 <= px < buf.shape[1]:
+                        buf[y0 + dy, px, :] = 240
+
+        # 1) Дві реальні дужки '((' + літера 'h' з правого боку, яку CTC злив в одну '(' (span len=4)
+        crop2 = np.full((34, 90, 3), 24, dtype=np.uint8)
+        _draw_paren(crop2, 10, 4, 30, "(")
+        _draw_paren(crop2, 19, 4, 30, "(")
+        crop2[4:30, 31:34, :] = 240  # вертикальна ніжка 'h' праворуч
+        crop2[13:30, 34:41, :] = 240  # права частина 'h'
+        # txt="(h", де '(' отримала широкий span (3, 7), а 'h' — (8, 12) у 30-кроковій шкалі (3 px/крок)
+        reps2 = _find_merged_paren_replacements(crop2, "(h", [(3, 7), (10, 14)], 30.0)
+        self.assertEqual(reps2, [(0, 1, "((")])
+
+        # 2) Одинарна дужка '(' перед вертикальною ніжкою 'h' — навіть при span=3 не подвоюється
+        crop1 = np.full((34, 90, 3), 24, dtype=np.uint8)
+        _draw_paren(crop1, 10, 4, 30, "(")
+        crop1[4:30, 22:25, :] = 240
+        crop1[13:30, 25:32, :] = 240
+        reps1 = _find_merged_paren_replacements(crop1, "(h", [(3, 6), (7, 11)], 30.0)
+        self.assertEqual(reps1, [])
+
+        # 3) Перевірка геометрії дуги _is_paren_glyph_mask для '(', ')' і прямої палички
+        mask_l = crop2[4:30, 10:16, 0] > 100
+        self.assertTrue(_is_paren_glyph_mask(mask_l, "("))
+        self.assertFalse(_is_paren_glyph_mask(mask_l, ")"))
+        straight_bar = np.ones((24, 5), dtype=bool)
+        self.assertFalse(_is_paren_glyph_mask(straight_bar, "("))
+        self.assertFalse(_is_paren_glyph_mask(straight_bar, ")"))
 
     def test_qimage_to_bgr_handles_odd_width_stride(self) -> None:
         from PySide6.QtGui import QColor, QImage

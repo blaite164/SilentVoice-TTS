@@ -11,6 +11,7 @@ core/ocr_engine.py — Офлайн багатомовний OCR екрана н
 from __future__ import annotations
 
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 import os
 from pathlib import Path
 import re
@@ -497,6 +498,159 @@ def repair_mixed_script_homoglyphs(text: str) -> str:
     return _WORD_SPAN_RE.sub(_fix_word, text)
 
 
+def _extract_refined_latin_word(lat_w: str, orig_w: str) -> str:
+    """Виділяє чисте латинське слово з результату `latin` моделі без сусідніх дужок, лапок і пробілів."""
+    tokens = [
+        m.group(0)
+        for m in _WORD_SPAN_RE.finditer(str(lat_w or "").strip())
+        if not _CYRILLIC_CHAR_RE.search(m.group(0))
+    ]
+    if not tokens:
+        return ""
+    if len(tokens) == 1:
+        return tokens[0]
+    orig_norm = "".join(_CYR_TO_LAT.get(ch, ch) for ch in orig_w).casefold()
+    best_tok = ""
+    best_score = (-1.0, -10**6)
+    for tok in tokens:
+        ratio = SequenceMatcher(None, orig_norm, tok.casefold()).ratio()
+        score = (ratio, -abs(len(tok) - len(orig_w)))
+        if score > best_score:
+            best_score = score
+            best_tok = tok
+    return best_tok if best_score[0] >= 0.45 else ""
+
+
+def _is_paren_glyph_mask(cc_mask: np.ndarray, ch_paren: str) -> bool:
+    """Перевіряє, чи має бінарна компонента дугоподібну геометрію дужки `(` або `)`."""
+    h, w = cc_mask.shape
+    if h < 6 or w < 3:
+        return False
+    q = max(1, h // 5)
+    mid_s = max(0, h // 2 - max(1, h // 6))
+    mid_e = min(h, h // 2 + max(1, h // 6) + 1)
+    top_xs = np.where(cc_mask[:q, :])[1]
+    mid_xs = np.where(cc_mask[mid_s:mid_e, :])[1]
+    bot_xs = np.where(cc_mask[h - q :, :])[1]
+    if len(top_xs) == 0 or len(mid_xs) == 0 or len(bot_xs) == 0:
+        return False
+    top_x = float(top_xs.mean())
+    mid_x = float(mid_xs.mean())
+    bot_x = float(bot_xs.mean())
+    if ch_paren == "(":
+        if not ((top_x - mid_x) >= 0.65 and (bot_x - mid_x) >= 0.65):
+            return False
+        return float(cc_mask[mid_s:mid_e, max(1, w // 2) :].mean()) < 0.28
+    if not ((mid_x - top_x) >= 0.65 and (mid_x - bot_x) >= 0.65):
+        return False
+    return float(cc_mask[mid_s:mid_e, : max(1, w - w // 2)].mean()) < 0.28
+
+
+def _find_merged_paren_replacements(
+    crop: np.ndarray,
+    txt: str,
+    spans: Sequence[Tuple[int, int]],
+    active_seq_len: float,
+) -> List[Tuple[int, int, str]]:
+    """
+    Виявляє подвійні/потрійні дужки `((` / `))`, злиті CTC-декодером у менше символів,
+    підраховуючи узгоджені за висотою/шириною дугоподібні компоненти в інтервалі span.
+    """
+    if not txt or ("(" not in txt and ")" not in txt) or len(spans) != len(txt):
+        return []
+    if crop is None or crop.ndim < 2 or crop.shape[0] < 6 or crop.shape[1] < 8:
+        return []
+
+    ch, cw = crop.shape[:2]
+    gray = 0.114 * crop[:, :, 0] + 0.587 * crop[:, :, 1] + 0.299 * crop[:, :, 2]
+    bg = float(np.median(np.concatenate([gray[0, :], gray[-1, :]])))
+    fg = np.abs(gray - bg)
+    fmax = max(1.0, float(np.percentile(fg, 98)))
+    if fmax < 15.0:
+        return []
+
+    fg_bin = fg > (0.34 * fmax)
+    act_rows = np.where(fg_bin.sum(axis=1) > 0)[0]
+    if len(act_rows) == 0:
+        return []
+    y0, y1 = int(act_rows[0]), int(act_rows[-1]) + 1
+    band_h = max(4, y1 - y0)
+    px_per_t = float(cw) / max(1.0, float(active_seq_len))
+
+    from scipy import ndimage
+
+    reps: List[Tuple[int, int, str]] = []
+    i = 0
+    while i < len(txt):
+        c = txt[i]
+        if c not in ("(", ")"):
+            i += 1
+            continue
+        j = i + 1
+        while j < len(txt) and txt[j] == c:
+            j += 1
+        count_ctc = j - i
+        ts = spans[i][0]
+        te = spans[j - 1][1]
+        span_len = te - ts
+        if span_len < max(3, 2 * count_ctc + 1):
+            i = j
+            continue
+
+        prev_te = spans[i - 1][1] if i > 0 else 0
+        next_ts = spans[j][0] if j < len(txt) else active_seq_len
+        has_left_neighbor = i > 0 and txt[i - 1] != " "
+        has_right_neighbor = j < len(txt) and txt[j] != " "
+        pad_px = max(2, int(round(band_h * 0.25)))
+        left_px = max(0, int(round(ts * px_per_t)) - pad_px)
+        right_px = min(cw, int(round(te * px_per_t)) + pad_px)
+        if has_left_neighbor:
+            mid_l = int(round(((prev_te + ts) * 0.5) * px_per_t))
+            left_px = max(left_px, mid_l - 1)
+        if has_right_neighbor:
+            mid_r = int(round(((te + next_ts) * 0.5) * px_per_t))
+            right_px = min(right_px, mid_r + 2)
+        if right_px - left_px < 4:
+            i = j
+            continue
+
+        sub = fg_bin[y0:y1, left_px:right_px]
+        labeled, n_cc = ndimage.label(sub, structure=np.ones((3, 3), dtype=np.int8))
+        cand_ccs: List[Tuple[int, int]] = []
+        sub_w = sub.shape[1]
+        for cid in range(1, n_cc + 1):
+            ys, xs = np.where(labeled == cid)
+            x_min, x_max = int(xs.min()), int(xs.max())
+            y_min, y_max = int(ys.min()), int(ys.max())
+            cc_h = y_max - y_min + 1
+            cc_w = x_max - x_min + 1
+            if cc_h < max(6, int(round(band_h * 0.62))):
+                continue
+            if has_left_neighbor and x_min == 0 and cc_w <= 2:
+                continue
+            if has_right_neighbor and x_max == sub_w - 1 and cc_w <= 2:
+                continue
+            mask = labeled[y_min : y_max + 1, x_min : x_max + 1] == cid
+            if _is_paren_glyph_mask(mask, c):
+                cand_ccs.append((cc_h, cc_w))
+
+        if len(cand_ccs) > count_ctc:
+            max_h = max(cc[0] for cc in cand_ccs)
+            ref_ws = sorted(cc[1] for cc in cand_ccs if cc[0] >= max_h - 3)
+            med_w = ref_ws[len(ref_ws) // 2] if ref_ws else 4
+            consistent = [
+                cc
+                for cc in cand_ccs
+                if cc[0] >= max_h - max(3, int(round(max_h * 0.15)))
+                and abs(cc[1] - med_w) <= max(2, int(round(med_w * 0.45)))
+            ]
+            if len(consistent) > count_ctc:
+                valid_count = min(count_ctc + 2, len(consistent))
+                reps.append((i, j, c * valid_count))
+        i = j
+    return reps
+
+
 def sort_boxes_reading_order(boxes: Sequence[OcrLineBox]) -> List[List[OcrLineBox]]:
     """Групує прямокутники у візуальні рядки (зверху вниз, зліва направо)."""
     if not boxes:
@@ -741,14 +895,13 @@ class OcrEngine:
     def _recognize_crops(self, crops: Sequence[np.ndarray], pack: str) -> List[Tuple[str, float]]:
         return [(t, c) for t, c, _s, _l in self._recognize_crops_detailed(crops, pack)]
 
-    def _refine_mixed_latin_words(
+    def _collect_mixed_latin_replacements(
         self,
         crops: Sequence[np.ndarray],
-        best_texts: List[str],
         best_packs: Sequence[str],
         eslav_details: Sequence[Tuple[str, float, List[Tuple[int, int]], float]],
-    ) -> None:
-        """Уточнює англійські/латинські слова всередині кириличних рядків через `latin` модель."""
+    ) -> Dict[int, List[Tuple[int, int, str]]]:
+        """Збирає заміни англійських/латинських слів всередині кириличних рядків через `latin` модель."""
         word_tasks: List[Tuple[int, int, int, str, np.ndarray]] = []
         for line_i, (pack, detail) in enumerate(zip(best_packs, eslav_details)):
             if pack != "eslav":
@@ -772,6 +925,9 @@ class OcrEngine:
                 # у які eslav підмішав кириличні двійники чи схожі літери (напр. Stеaт, Sеrvег).
                 if not unique_lat or not has_cyr:
                     continue
+                cyr_chars = _CYRILLIC_CHAR_RE.findall(wtxt)
+                if all(ch in _CYR_TO_LAT for ch in cyr_chars):
+                    continue
                 t_s = spans[m.start()][0]
                 t_e = spans[m.end() - 1][1]
                 wx1 = max(0, int(round((t_s / active_seq_len) * crop_w)) - pad_px)
@@ -780,11 +936,11 @@ class OcrEngine:
                     word_tasks.append((line_i, m.start(), m.end(), wtxt, crop[:, wx1:wx2]))
 
         if not word_tasks:
-            return
+            return {}
         lat_results = self._recognize_crops([t[4] for t in word_tasks], "latin")
         replacements_by_line: Dict[int, List[Tuple[int, int, str]]] = {}
         for (line_i, s_pos, e_pos, orig_w, _wcrop), (lat_w, lat_conf) in zip(word_tasks, lat_results):
-            clean_lat = lat_w.strip()
+            clean_lat = _extract_refined_latin_word(lat_w, orig_w)
             if (
                 clean_lat
                 and lat_conf >= 0.85
@@ -792,7 +948,17 @@ class OcrEngine:
                 and abs(len(clean_lat) - len(orig_w)) <= max(2, len(orig_w) // 2)
             ):
                 replacements_by_line.setdefault(line_i, []).append((s_pos, e_pos, clean_lat))
+        return replacements_by_line
 
+    def _refine_mixed_latin_words(
+        self,
+        crops: Sequence[np.ndarray],
+        best_texts: List[str],
+        best_packs: Sequence[str],
+        eslav_details: Sequence[Tuple[str, float, List[Tuple[int, int]], float]],
+    ) -> None:
+        """Уточнює англійські/латинські слова всередині кириличних рядків через `latin` модель."""
+        replacements_by_line = self._collect_mixed_latin_replacements(crops, best_packs, eslav_details)
         for line_i, reps in replacements_by_line.items():
             cur = best_texts[line_i]
             for s_pos, e_pos, new_w in sorted(reps, key=lambda x: x[0], reverse=True):
@@ -822,13 +988,19 @@ class OcrEngine:
                 chosen_pack = "eslav"
             elif chosen_pack == "latin" and not has_latin:
                 chosen_pack = "eslav"
-            recs = self._recognize_crops(crops, chosen_pack)
-            line_boxes = [
-                OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=chosen_pack)
-                for b, (txt, conf) in zip(raw_boxes, recs)
-            ]
+            det_recs = self._recognize_crops_detailed(crops, chosen_pack)
+            line_boxes = []
+            for b, crop, (txt, conf, spans, seq_len) in zip(raw_boxes, crops, det_recs):
+                p_reps = _find_merged_paren_replacements(crop, txt, spans, seq_len)
+                if p_reps:
+                    for s_pos, e_pos, rep in sorted(p_reps, key=lambda x: x[0], reverse=True):
+                        txt = txt[:s_pos] + rep + txt[e_pos:]
+                line_boxes.append(
+                    OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=chosen_pack)
+                )
         else:
             eslav_details = self._recognize_crops_detailed(crops, "eslav")
+            best_details = list(eslav_details)
             best_texts = [t for t, _c, _s, _l in eslav_details]
             best_confs = [c for _t, c, _s, _l in eslav_details]
             best_packs = ["eslav"] * len(crops)
@@ -845,8 +1017,8 @@ class OcrEngine:
                 ]
                 if lat_indices:
                     lat_crops = [crops[i] for i in lat_indices]
-                    lat_recs = self._recognize_crops(lat_crops, "latin")
-                    for idx_pos, (lat_txt, lat_conf) in zip(lat_indices, lat_recs):
+                    lat_details = self._recognize_crops_detailed(lat_crops, "latin")
+                    for idx_pos, (lat_txt, lat_conf, lat_spans, lat_seq) in zip(lat_indices, lat_details):
                         if not lat_txt:
                             continue
                         cur_txt = best_texts[idx_pos]
@@ -858,8 +1030,21 @@ class OcrEngine:
                             best_texts[idx_pos] = lat_txt
                             best_confs[idx_pos] = lat_conf
                             best_packs[idx_pos] = "latin"
+                            best_details[idx_pos] = (lat_txt, lat_conf, lat_spans, lat_seq)
 
-                self._refine_mixed_latin_words(crops, best_texts, best_packs, eslav_details)
+                word_reps = self._collect_mixed_latin_replacements(crops, best_packs, eslav_details)
+            else:
+                word_reps = {}
+
+            for line_i, (crop, detail) in enumerate(zip(crops, best_details)):
+                d_txt, _d_conf, d_spans, d_seq = detail
+                merged_reps = list(word_reps.get(line_i, ()))
+                merged_reps.extend(_find_merged_paren_replacements(crop, d_txt, d_spans, d_seq))
+                if merged_reps:
+                    cur = best_texts[line_i]
+                    for s_pos, e_pos, new_part in sorted(merged_reps, key=lambda x: x[0], reverse=True):
+                        cur = cur[:s_pos] + new_part + cur[e_pos:]
+                    best_texts[line_i] = cur
 
             if has_cjk:
                 cjk_indices: List[int] = []
