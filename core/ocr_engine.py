@@ -651,6 +651,123 @@ def _find_merged_paren_replacements(
     return reps
 
 
+def _find_zero_to_o_replacements(
+    crop: np.ndarray,
+    txt: str,
+    spans: Sequence[Tuple[int, int]],
+    active_seq_len: float,
+) -> List[Tuple[int, int, str]]:
+    """
+    Виправляє `0` на `O`/`О`, коли символ за геометрією є круглим і порожнім всередині,
+    а не вузьким овалом чи перекресленим нулем `0`.
+    """
+    if not txt or "0" not in txt or len(spans) != len(txt):
+        return []
+    if crop is None or crop.ndim < 2 or crop.shape[0] < 6 or crop.shape[1] < 8:
+        return []
+
+    has_lat = bool(_LATIN_CHAR_RE.search(txt))
+    has_cyr = bool(_CYRILLIC_CHAR_RE.search(txt))
+    if not has_lat and not has_cyr:
+        return []
+
+    ch, cw = crop.shape[:2]
+    gray = 0.114 * crop[:, :, 0] + 0.587 * crop[:, :, 1] + 0.299 * crop[:, :, 2]
+    bg = float(np.median(np.concatenate([gray[0, :], gray[-1, :]])))
+    fg = np.abs(gray - bg)
+    fmax = max(1.0, float(np.percentile(fg, 98)))
+    if fmax < 15.0:
+        return []
+
+    from scipy import ndimage
+
+    fg_bin = fg > (0.42 * fmax)
+    labeled, n_cc = ndimage.label(fg_bin, structure=np.ones((3, 3), dtype=np.int8))
+    if n_cc <= 0:
+        return []
+
+    cc_info: List[Tuple[int, float, int, int, int, int, int, int]] = []
+    min_h = max(6, int(ch * 0.35))
+    for cid in range(1, n_cc + 1):
+        ys, xs = np.where(labeled == cid)
+        y0, y1 = int(ys.min()), int(ys.max())
+        x0, x1 = int(xs.min()), int(xs.max())
+        h = y1 - y0 + 1
+        w = x1 - x0 + 1
+        if h < min_h or w < 4:
+            continue
+        cc_info.append((cid, 0.5 * float(x0 + x1), y0, y1, x0, x1, w, h))
+    if not cc_info:
+        return []
+
+    px_per_t = float(cw) / max(1.0, float(active_seq_len))
+    max_dist = max(8.0, float(ch) * 0.55)
+    reps: List[Tuple[int, int, str]] = []
+
+    for i, c in enumerate(txt):
+        if c != "0":
+            continue
+        prev_ch = txt[i - 1] if i > 0 else ""
+        next_ch = txt[i + 1] if i + 1 < len(txt) else ""
+        if prev_ch.isdigit() or next_ch.isdigit() or next_ch == "%":
+            continue
+        if prev_ch in (".", ",", ":", "$", "€", "£", "₴") or next_ch in (".", ","):
+            continue
+        if txt[:i].rstrip().endswith(("=", "<", ">", "≈", "±")):
+            continue
+
+        ts, te = spans[i]
+        cx = ((ts + te) * 0.5) * px_per_t
+        best: Optional[Tuple[int, float, int, int, int, int, int, int]] = None
+        best_dist = 10**9
+        for info in cc_info:
+            dist = abs(info[1] - cx)
+            if dist < best_dist and dist <= max_dist:
+                best_dist = dist
+                best = info
+        if best is None:
+            continue
+
+        cid, _xm, y0, y1, x0, x1, w, h = best
+        ar = float(w) / max(1.0, float(h))
+        if not (0.835 <= ar <= 1.25):
+            continue
+
+        mask = labeled[y0 : y1 + 1, x0 : x1 + 1] == cid
+        hole = ndimage.binary_fill_holes(mask) & (~mask)
+        hole_px = int(hole.sum())
+        if hole_px < max(4, int(w * h * 0.08)):
+            continue
+        hys, hxs = np.where(hole)
+        hole_ar = float(hxs.max() - hxs.min() + 1) / max(1.0, float(hys.max() - hys.min() + 1))
+        if hole_ar < 0.42:
+            continue
+
+        cy0, cy1 = max(0, h // 2 - max(1, h // 8)), min(h, h // 2 + max(1, h // 8) + 1)
+        cx0, cx1 = max(0, w // 2 - max(1, w // 8)), min(w, w // 2 + max(1, w // 8) + 1)
+        if float(fg_bin[y0 + cy0 : y0 + cy1, x0 + cx0 : x0 + cx1].mean()) >= 0.15:
+            continue
+
+        tok_s = i
+        while tok_s > 0 and not txt[tok_s - 1].isspace():
+            tok_s -= 1
+        tok_e = i + 1
+        while tok_e < len(txt) and not txt[tok_e].isspace():
+            tok_e += 1
+        tok = txt[tok_s:tok_e]
+        if _LATIN_CHAR_RE.search(tok):
+            rep_ch = "O"
+        elif _CYRILLIC_CHAR_RE.search(tok):
+            rep_ch = "О"
+        elif has_lat and not has_cyr:
+            rep_ch = "O"
+        else:
+            rep_ch = "О" if has_cyr else "O"
+        reps.append((i, i + 1, rep_ch))
+
+    return reps
+
+
 def sort_boxes_reading_order(boxes: Sequence[OcrLineBox]) -> List[List[OcrLineBox]]:
     """Групує прямокутники у візуальні рядки (зверху вниз, зліва направо)."""
     if not boxes:
@@ -992,6 +1109,7 @@ class OcrEngine:
             line_boxes = []
             for b, crop, (txt, conf, spans, seq_len) in zip(raw_boxes, crops, det_recs):
                 p_reps = _find_merged_paren_replacements(crop, txt, spans, seq_len)
+                p_reps.extend(_find_zero_to_o_replacements(crop, txt, spans, seq_len))
                 if p_reps:
                     for s_pos, e_pos, rep in sorted(p_reps, key=lambda x: x[0], reverse=True):
                         txt = txt[:s_pos] + rep + txt[e_pos:]
@@ -1040,6 +1158,7 @@ class OcrEngine:
                 d_txt, _d_conf, d_spans, d_seq = detail
                 merged_reps = list(word_reps.get(line_i, ()))
                 merged_reps.extend(_find_merged_paren_replacements(crop, d_txt, d_spans, d_seq))
+                merged_reps.extend(_find_zero_to_o_replacements(crop, d_txt, d_spans, d_seq))
                 if merged_reps:
                     cur = best_texts[line_i]
                     for s_pos, e_pos, new_part in sorted(merged_reps, key=lambda x: x[0], reverse=True):

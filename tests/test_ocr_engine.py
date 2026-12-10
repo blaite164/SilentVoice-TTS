@@ -20,6 +20,7 @@ from core.ocr_engine import (
     _extract_refined_latin_word,
     _extract_yaml_character_dict,
     _find_merged_paren_replacements,
+    _find_zero_to_o_replacements,
     _is_paren_glyph_mask,
     ctc_greedy_decode,
     is_ocr_installed,
@@ -224,6 +225,48 @@ class OcrPureLogicTests(unittest.TestCase):
         straight_bar = np.ones((24, 5), dtype=bool)
         self.assertFalse(_is_paren_glyph_mask(straight_bar, "("))
         self.assertFalse(_is_paren_glyph_mask(straight_bar, ")"))
+
+    def test_find_zero_to_o_replacements_distinguishes_circular_o_from_narrow_and_slashed_zero(self) -> None:
+        def _draw_ring(w: int, h: int, *, slashed: bool = False) -> np.ndarray:
+            buf = np.full((34, 160, 3), 24, dtype=np.uint8)
+            x0, y0 = 110, 5
+            yc, xc = y0 + (h - 1) / 2.0, x0 + (w - 1) / 2.0
+            rx, ry = w / 2.0, h / 2.0
+            for y in range(y0, y0 + h):
+                for x in range(x0, x0 + w):
+                    d = ((x - xc) / rx) ** 2 + ((y - yc) / ry) ** 2
+                    if 0.30 <= d <= 1.05:
+                        buf[y, x, :] = 240
+            if slashed:
+                cy = y0 + h // 2
+                cx = x0 + w // 2
+                buf[cy - 2 : cy + 3, cx - 2 : cx + 3, :] = 240
+            return buf
+
+        def _make_spans(s: str):
+            return [(i * 3, i * 3 + 2) for i in range(len(s))]
+
+        # 1) Кругле кільце 24x24 на позиції '0' у "Ctrl+Shift+0" -> відновлюється в латинську 'O'
+        txt_hk = "Ctrl+Shift+0"
+        spans_hk = [(i * 3, i * 3 + 2) for i in range(len(txt_hk))]
+        # Останній символ '0' біля x=122..145 при ширині 160 і seq_len=40 (4 px/крок -> ts=30, te=34, cx=128)
+        spans_hk[-1] = (29, 32)
+        crop_o = _draw_ring(24, 24)
+        self.assertEqual(_find_zero_to_o_replacements(crop_o, txt_hk, spans_hk, 40.0), [(11, 12, "O")])
+
+        # 2) Вузький овал 15x24 -> лишається нулем '0'
+        crop_narrow0 = _draw_ring(15, 24)
+        self.assertEqual(_find_zero_to_o_replacements(crop_narrow0, txt_hk, spans_hk, 40.0), [])
+
+        # 3) Перекреслений / крапковий нуль 20x22 із заповненим центром -> лишається '0'
+        crop_slash0 = _draw_ring(20, 22, slashed=True)
+        self.assertEqual(_find_zero_to_o_replacements(crop_slash0, txt_hk, spans_hk, 40.0), [])
+
+        # 4) Навіть кругле кільце у числовому контексті не перетворюється на 'O'
+        for num_txt, ts_idx in (("v1.0", 3), ("100%", 2), ("x = 0", 4)):
+            sp = _make_spans(num_txt)
+            sp[ts_idx] = (29, 32)
+            self.assertEqual(_find_zero_to_o_replacements(crop_o, num_txt, sp, 40.0), [])
 
     def test_qimage_to_bgr_handles_odd_width_stride(self) -> None:
         from PySide6.QtGui import QColor, QImage
