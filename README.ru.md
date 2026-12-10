@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
-    <img alt="Скачать" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=2EA44F&logo=windows&logoColor=white">
+    <img alt="Скачать" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=2ea44f&logo=github">
   </a>
 </p>
 
