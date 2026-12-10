@@ -24,6 +24,8 @@ from core.ocr_engine import (
     _find_merged_paren_replacements,
     _find_zero_to_o_replacements,
     _is_paren_glyph_mask,
+    _min_area_rect_from_mask,
+    _warp_quad_bgr,
     compute_file_sha256,
     ctc_greedy_decode,
     install_ocr_models,
@@ -362,6 +364,55 @@ class OcrPureLogicTests(unittest.TestCase):
                     install_ocr_models(pack="base", models_dir=inst_dir)
             self.assertIn("checksum mismatch", str(ctx.exception))
             self.assertFalse((inst_dir / "ppocrv5_mobile_det.onnx").exists())
+
+    def test_min_area_rect_and_qtransform_warp_deskews_tilted_and_vertical_regions(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        _app = QApplication.instance() or QApplication([])
+
+        # 1) Нахилена маска під кутом ~ -15°
+        mask_tilt = np.zeros((100, 220), dtype=bool)
+        for t in range(-75, 76):
+            cx = int(round(110 + t * np.cos(np.radians(-15.0))))
+            cy = int(round(50 + t * np.sin(np.radians(-15.0))))
+            mask_tilt[max(0, cy - 6) : min(100, cy + 7), max(0, cx - 1) : min(220, cx + 2)] = True
+        rect_t = _min_area_rect_from_mask(mask_tilt, 0, 0, 1.0, 1.0)
+        self.assertIsNotNone(rect_t)
+        assert rect_t is not None
+        u, v, u_min, u_max, v_min, v_max, ang = rect_t
+        self.assertAlmostEqual(ang, -15.0, delta=3.0)
+        self.assertGreater(u_max - u_min, 120.0)
+        self.assertLess(v_max - v_min, 24.0)
+
+        # Вирівнюємо нахилену смугу кольору RGB=(20, 40, 220) -> BGR=(220, 40, 20) на світлому фоні (245, 245, 245)
+        canvas = np.full((100, 220, 3), 245, dtype=np.uint8)
+        canvas[mask_tilt] = np.array([220, 40, 20], dtype=np.uint8)
+        pad_v = 8.0
+        pad_u = 8.0
+        corners = np.array(
+            [
+                (u_min - pad_u) * u + (v_min - pad_v) * v,
+                (u_max + pad_u) * u + (v_min - pad_v) * v,
+                (u_max + pad_u) * u + (v_max + pad_v) * v,
+                (u_min - pad_u) * u + (v_max + pad_v) * v,
+            ],
+            dtype=np.float64,
+        )
+        dst_w = int(round((u_max - u_min) + 2 * pad_u))
+        dst_h = int(round((v_max - v_min) + 2 * pad_v))
+        warped = _warp_quad_bgr(canvas, corners, dst_w, dst_h, bg_bgr=(245, 245, 245))
+        self.assertEqual(warped.shape, (dst_h, dst_w, 3))
+        # По центру висоти вирівняного кропу смуга тепер горизонтальна: крайні верх/низ світлі, центр зафарбований
+        self.assertGreater(float(warped[0, :, 2].mean()), 230.0)
+        self.assertLess(float(warped[dst_h // 2, dst_w // 4 : (3 * dst_w) // 4, 2].mean()), 50.0)
+
+        # 2) Вертикальна маска (~90°)
+        mask_vert = np.zeros((160, 60), dtype=bool)
+        mask_vert[15:145, 24:36] = True
+        rect_v = _min_area_rect_from_mask(mask_vert, 0, 0, 1.0, 1.0)
+        self.assertIsNotNone(rect_v)
+        assert rect_v is not None
+        self.assertAlmostEqual(abs(rect_v[6]), 90.0, delta=2.0)
 
     def test_qimage_to_bgr_handles_odd_width_stride(self) -> None:
         from PySide6.QtGui import QColor, QImage

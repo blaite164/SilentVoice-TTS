@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 import hashlib
+import math
 import os
 from pathlib import Path
 import re
@@ -140,6 +141,28 @@ class OcrLineBox:
     text: str = ""
     conf: float = 0.0
     pack: str = ""
+
+
+class _DetectedBox(tuple):
+    """4-кортеж `(x1, y1, x2, y2)` із опційним вирівняним кропом для похилого тексту."""
+
+    crop: Optional[np.ndarray]
+    angle_deg: float
+    is_rotated: bool
+
+    def __new__(
+        cls,
+        coords: Tuple[int, int, int, int],
+        *,
+        crop: Optional[np.ndarray] = None,
+        angle_deg: float = 0.0,
+        is_rotated: bool = False,
+    ) -> "_DetectedBox":
+        obj = super().__new__(cls, coords)
+        obj.crop = crop
+        obj.angle_deg = float(angle_deg)
+        obj.is_rotated = bool(is_rotated)
+        return obj
 
 
 def is_ocr_base_installed(models_dir: Optional[Path] = None) -> bool:
@@ -479,6 +502,126 @@ def _resize_bgr_qimage(bgr: np.ndarray, new_w: int, new_h: int) -> np.ndarray:
         Qt.TransformationMode.SmoothTransformation,
     )
     return qimage_to_bgr_array(scaled)
+
+
+def _min_area_rect_from_mask(
+    sub_mask: np.ndarray,
+    x0: int,
+    y0: int,
+    scale_x: float,
+    scale_y: float,
+) -> Optional[Tuple[np.ndarray, np.ndarray, float, float, float, float, float]]:
+    """Знаходить мінімальний за площею повернутий прямокутник для бінарної маски в координатах кадру."""
+    from scipy import ndimage
+    from scipy.spatial import ConvexHull
+
+    eroded = ndimage.binary_erosion(sub_mask)
+    edge = sub_mask & (~eroded)
+    ys, xs = np.where(edge)
+    if len(xs) < 3:
+        ys, xs = np.where(sub_mask)
+    if len(xs) < 3:
+        return None
+
+    pts = np.column_stack(((xs + x0 + 0.5) * scale_x, (ys + y0 + 0.5) * scale_y))
+    try:
+        hull = ConvexHull(pts)
+        hpts = pts[hull.vertices]
+    except Exception:
+        return None
+    n = len(hpts)
+    if n < 3:
+        return None
+
+    best_area = float("inf")
+    best: Optional[Tuple[np.ndarray, np.ndarray, float, float, float, float]] = None
+    for i in range(n):
+        edge_vec = hpts[(i + 1) % n] - hpts[i]
+        elen = float(math.hypot(edge_vec[0], edge_vec[1]))
+        if elen < 1e-6:
+            continue
+        u = edge_vec / elen
+        v = np.array([-u[1], u[0]], dtype=np.float64)
+        pu = hpts @ u
+        pv = hpts @ v
+        u_min, u_max = float(pu.min()), float(pu.max())
+        v_min, v_max = float(pv.min()), float(pv.max())
+        area = (u_max - u_min) * (v_max - v_min)
+        if area < best_area:
+            best_area = area
+            best = (u, v, u_min, u_max, v_min, v_max)
+    if best is None:
+        return None
+
+    u, v, u_min, u_max, v_min, v_max = best
+    if (v_max - v_min) > (u_max - u_min):
+        u, v = v, -u
+        pu = hpts @ u
+        pv = hpts @ v
+        u_min, u_max = float(pu.min()), float(pu.max())
+        v_min, v_max = float(pv.min()), float(pv.max())
+
+    if abs(u[0]) >= abs(u[1]):
+        if u[0] < 0:
+            u = -u
+            v = -v
+            u_min, u_max = -u_max, -u_min
+            v_min, v_max = -v_max, -v_min
+    else:
+        if u[1] < 0:
+            u = -u
+            v = -v
+            u_min, u_max = -u_max, -u_min
+            v_min, v_max = -v_max, -v_min
+
+    if (u[0] * v[1] - u[1] * v[0]) < 0:
+        v = -v
+        v_min, v_max = -v_max, -v_min
+
+    angle_deg = math.degrees(math.atan2(u[1], u[0]))
+    return u, v, u_min, u_max, v_min, v_max, angle_deg
+
+
+def _warp_quad_bgr(
+    padded_bgr: np.ndarray,
+    corners: np.ndarray,
+    dst_w: int,
+    dst_h: int,
+    bg_bgr: Tuple[int, int, int] = (255, 255, 255),
+) -> np.ndarray:
+    """Вирівнює повернутий чотирикутник у горизонтальний BGR-кроп через `QtGui.QTransform.quadToQuad`."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF, QTransform
+
+    h, w = padded_bgr.shape[:2]
+    tw = max(8, min(4096, int(dst_w)))
+    th = max(8, min(1024, int(dst_h)))
+    if h <= 0 or w <= 0 or len(corners) != 4:
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+
+    rgb = np.ascontiguousarray(padded_bgr[:, :, ::-1])
+    src_img = QImage(rgb.data, w, h, w * 3, QImage.Format.Format_RGB888)
+    src_poly = QPolygonF([QPointF(float(p[0]), float(p[1])) for p in corners])
+    dst_poly = QPolygonF(
+        [
+            QPointF(0.0, 0.0),
+            QPointF(float(tw), 0.0),
+            QPointF(float(tw), float(th)),
+            QPointF(0.0, float(th)),
+        ]
+    )
+    tx = QTransform()
+    if not QTransform.quadToQuad(src_poly, dst_poly, tx):
+        return np.zeros((0, 0, 3), dtype=np.uint8)
+
+    out = QImage(tw, th, QImage.Format.Format_RGB888)
+    out.fill(QColor(int(bg_bgr[2]), int(bg_bgr[1]), int(bg_bgr[0])))
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    painter.setTransform(tx)
+    painter.drawImage(0, 0, src_img)
+    painter.end()
+    return qimage_to_bgr_array(out)
 
 
 def _ctc_decode_with_spans(logits: np.ndarray, chars: Sequence[str]) -> Tuple[str, float, List[Tuple[int, int]]]:
@@ -1032,7 +1175,49 @@ class OcrEngine:
             by1 = max(0, y1 - pad_y)
             bx2 = min(w_p, x2 + pad_x)
             by2 = min(h_p, y2 + pad_y)
-            if bx2 - bx1 >= 6 and by2 - by1 >= 6:
+            if bx2 - bx1 < 6 or by2 - by1 < 6:
+                continue
+
+            mrect = _min_area_rect_from_mask(sub_mask, xs.start, ys.start, scale_x, scale_y)
+            warped_crop: Optional[np.ndarray] = None
+            rot_angle = 0.0
+            is_rotated = False
+            if mrect is not None:
+                u, v, u_min, u_max, v_min, v_max, angle_deg = mrect
+                len_u = max(4.0, u_max - u_min)
+                len_v = max(4.0, v_max - v_min)
+                if abs(angle_deg) >= 4.0 and (len_u / len_v >= 1.35 or abs(angle_deg) >= 55.0):
+                    pad_v = max(5.0, len_v * 0.60)
+                    pad_u = max(6.0, len_v * 0.55)
+                    corners = np.array(
+                        [
+                            (u_min - pad_u) * u + (v_min - pad_v) * v,
+                            (u_max + pad_u) * u + (v_min - pad_v) * v,
+                            (u_max + pad_u) * u + (v_max + pad_v) * v,
+                            (u_min - pad_u) * u + (v_max + pad_v) * v,
+                        ],
+                        dtype=np.float64,
+                    )
+                    roi = padded_bgr[by1:by2, bx1:bx2]
+                    if roi.size > 0:
+                        edges = np.concatenate([roi[0, :, :], roi[-1, :, :]], axis=0)
+                        med = np.median(edges, axis=0)
+                        bg_bgr = (int(med[0]), int(med[1]), int(med[2]))
+                    else:
+                        bg_bgr = (255, 255, 255)
+                    dst_w = max(8, int(round(len_u + 2.0 * pad_u)))
+                    dst_h = max(8, int(round(len_v + 2.0 * pad_v)))
+                    cand_crop = _warp_quad_bgr(padded_bgr, corners, dst_w, dst_h, bg_bgr=bg_bgr)
+                    if cand_crop.size > 0 and cand_crop.shape[0] >= 6 and cand_crop.shape[1] >= 6:
+                        warped_crop = cand_crop
+                        rot_angle = angle_deg
+                        is_rotated = True
+
+            if is_rotated and warped_crop is not None:
+                boxes.append(
+                    _DetectedBox((bx1, by1, bx2, by2), crop=warped_crop, angle_deg=rot_angle, is_rotated=True)
+                )
+            else:
                 boxes.append((bx1, by1, bx2, by2))
             if len(boxes) >= 300:
                 break
@@ -1169,10 +1354,33 @@ class OcrEngine:
             h_p, w_p = padded_bgr.shape[:2]
             raw_boxes = [(max(0, pad - 4), max(0, pad - 4), min(w_p, w_p - pad + 4), min(h_p, h_p - pad + 4))]
 
-        crops = [padded_bgr[y1:y2, x1:x2] for x1, y1, x2, y2 in raw_boxes]
+        crops = [
+            b.crop if getattr(b, "crop", None) is not None else padded_bgr[b[1] : b[3], b[0] : b[2]]
+            for b in raw_boxes
+        ]
         mode = str(lang_mode or "auto").strip().lower()
         has_latin = (self._models_dir / "latin_rec.onnx").is_file()
         has_cjk = is_ocr_cjk_installed(self._models_dir)
+
+        def _try_flipped_rotated(
+            pack: str, details: List[Tuple[str, float, List[Tuple[int, int]], float]]
+        ) -> None:
+            flip_indices = [
+                idx
+                for idx, (box, (txt, conf, _s, _l)) in enumerate(zip(raw_boxes, details))
+                if getattr(box, "is_rotated", False)
+                and (abs(float(getattr(box, "angle_deg", 0.0))) >= 55.0 or conf < 0.85)
+            ]
+            if not flip_indices:
+                return
+            flipped_crops = [np.ascontiguousarray(crops[idx][::-1, ::-1]) for idx in flip_indices]
+            flipped_details = self._recognize_crops_detailed(flipped_crops, pack)
+            for idx, flip_crop, flip_det in zip(flip_indices, flipped_crops, flipped_details):
+                orig_txt, orig_conf, _os, _ol = details[idx]
+                ftxt, fconf, _fs, _fl = flip_det
+                if ftxt and (fconf > orig_conf + 0.03 or (not orig_txt and ftxt)):
+                    crops[idx] = flip_crop
+                    details[idx] = flip_det
 
         if mode in ("eslav", "latin", "cjk"):
             chosen_pack = mode
@@ -1180,7 +1388,8 @@ class OcrEngine:
                 chosen_pack = "eslav"
             elif chosen_pack == "latin" and not has_latin:
                 chosen_pack = "eslav"
-            det_recs = self._recognize_crops_detailed(crops, chosen_pack)
+            det_recs = list(self._recognize_crops_detailed(crops, chosen_pack))
+            _try_flipped_rotated(chosen_pack, det_recs)
             line_boxes = []
             for b, crop, (txt, conf, spans, seq_len) in zip(raw_boxes, crops, det_recs):
                 p_reps = _find_merged_paren_replacements(crop, txt, spans, seq_len)
@@ -1192,7 +1401,8 @@ class OcrEngine:
                     OcrLineBox(x1=b[0], y1=b[1], x2=b[2], y2=b[3], text=txt, conf=conf, pack=chosen_pack)
                 )
         else:
-            eslav_details = self._recognize_crops_detailed(crops, "eslav")
+            eslav_details = list(self._recognize_crops_detailed(crops, "eslav"))
+            _try_flipped_rotated("eslav", eslav_details)
             best_details = list(eslav_details)
             best_texts = [t for t, _c, _s, _l in eslav_details]
             best_confs = [c for _t, c, _s, _l in eslav_details]
