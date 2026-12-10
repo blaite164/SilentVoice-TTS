@@ -692,7 +692,7 @@ def prepare_reference_wav(
 def _resolve_default_sample_for_lang(lang: str) -> Optional[Path]:
     lang_low = str(lang or "en").strip().lower()
     candidates = {
-        "en": ("piper/en_amy.ogg", "silero/en_0.ogg"),
+        "en": ("piper/en_amy.ogg",),
         "ru": ("silero/ru_xenia.ogg", "piper/ru_irina.ogg"),
         "de": ("piper/de_eva.ogg", "silero/de_eva.ogg"),
         "fr": ("piper/fr_siwis.ogg",),

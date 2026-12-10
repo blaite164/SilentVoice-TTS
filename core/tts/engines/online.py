@@ -192,6 +192,8 @@ class OnlineTTSEnginesMixin:
         if not voice_name:
             voice_name = ONLINE_PROVIDERS["edge"]["voices"][0]["id"]
         voice_name = str(voice_name).split("::", 1)[0].strip()
+        if voice_name == "ru-RU-DariyaNeural":
+            voice_name = "ru-RU-SvetlanaNeural"
 
         pct = int(round((speed - 1.0) * 100))
         rate_str = f"{pct:+d}%"
@@ -203,8 +205,8 @@ class OnlineTTSEnginesMixin:
             for opt_key, opt_val in (
                 ("connect_timeout", 8),
                 ("receive_timeout", 15),
-                ("max_retries", 1),
-                ("retry_delay", 0.35),
+                ("max_retries", 2),
+                ("retry_delay", 0.75),
             ):
                 if accepts_kwargs or opt_key in sig_params:
                     comm_kwargs[opt_key] = opt_val
@@ -214,14 +216,28 @@ class OnlineTTSEnginesMixin:
         async def _fetch() -> bytes:
             import aiohttp
 
+            def _is_retryable_edge_exc(exc: BaseException) -> bool:
+                if isinstance(exc, (aiohttp.ClientError, OSError, TimeoutError)):
+                    return True
+                cls_name = type(exc).__name__
+                if cls_name in ("ConnectionClosedBeforeAudio", "NoAudioReceived", "IncompleteAudio", "WebSocketError"):
+                    return True
+                low_msg = str(exc).lower()
+                return any(
+                    m in low_msg
+                    for m in ("closed the connection before sending any audio", "close code 1006", "no audio was received")
+                )
+
             last_exc: Optional[BaseException] = None
             for attempt in range(2):
                 if getattr(self, "_cancel_batch", False):
                     raise SynthesisCancelledError("Edge-TTS cancelled")
                 buf = bytearray()
                 connector, http_proxy = get_edge_tts_proxy_config()
-                owned_connector = None
-                if attempt > 0 and connector is None and http_proxy is None:
+                owned_connector = connector
+                # Без проксі примусово використовуємо IPv4 (AF_INET) і чистий сокет без keep-alive:
+                # на dual-stack Windows IPv6/залишені сокети Edge-TTS часто підвисають на 10-15 с і дають 1006.
+                if connector is None and http_proxy is None:
                     owned_connector = aiohttp.TCPConnector(family=socket.AF_INET, force_close=True)
                     connector = owned_connector
                 try:
@@ -238,15 +254,19 @@ class OnlineTTSEnginesMixin:
                         if chunk["type"] == "audio":
                             buf.extend(chunk["data"])
                     return bytes(buf)
-                except (aiohttp.ClientError, OSError, TimeoutError) as exc:
+                except Exception as exc:
+                    if isinstance(exc, SynthesisCancelledError) or not _is_retryable_edge_exc(exc):
+                        raise
                     last_exc = exc
                     if getattr(self, "_cancel_batch", False) or buf or attempt >= 1:
                         raise
-                    await asyncio.sleep(0.3)
+                    await asyncio.sleep(0.6)
                 finally:
-                    if owned_connector is not None:
+                    if owned_connector is not None and hasattr(owned_connector, "close"):
                         try:
-                            await owned_connector.close()
+                            res = owned_connector.close()
+                            if inspect.isawaitable(res):
+                                await res
                         except Exception:
                             pass
             if last_exc is not None:

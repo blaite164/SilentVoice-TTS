@@ -165,10 +165,6 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
             {"id": "silero_ua_lada", "name": "Lada (v5)", "gender": "female", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_lada"},
             {"id": "silero_ua_mykyta", "name": "Mykyta (v5)", "gender": "male", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_mykyta"},
             {"id": "silero_ua_oleksa", "name": "Oleksa (v5)", "gender": "male", "lang": "uk", "model": "v5_cis_ext.pt", "speaker": "ukr_oleksa"},
-            # English (en)
-            {"id": "silero_en_0", "name": "Clara (v3)", "gender": "female", "lang": "en", "model": "v3_en.pt", "speaker": "en_0"},
-            {"id": "silero_en_1", "name": "Roger (v3)", "gender": "male", "lang": "en", "model": "v3_en.pt", "speaker": "en_1"},
-            {"id": "silero_en_2", "name": "Oliver (v3)", "gender": "male", "lang": "en", "model": "v3_en.pt", "speaker": "en_2"},
             # Deutsch (de)
             {"id": "silero_de_eva", "name": "Eva (v3)", "gender": "female", "lang": "de", "model": "v3_de.pt", "speaker": "eva_k"},
             {"id": "silero_de_bernd", "name": "Bernd (v3)", "gender": "male", "lang": "de", "model": "v3_de.pt", "speaker": "bernd_ungerer"},
@@ -185,7 +181,6 @@ ENGINE_SPECS: Dict[str, Dict[str, Any]] = {
         ],
         "files": [
             ("v5_cis_ext.pt", "https://models.silero.ai/models/tts/ru/v5_cis_ext.pt", "uk"),
-            ("v3_en.pt", "https://models.silero.ai/models/tts/en/v3_en.pt", "en"),
             ("v3_de.pt", "https://models.silero.ai/models/tts/de/v3_de.pt", "de"),
             ("v3_fr.pt", "https://models.silero.ai/models/tts/fr/v3_fr.pt", "fr"),
             ("v3_es.pt", "https://models.silero.ai/models/tts/es/v3_es.pt", "es"),
@@ -358,7 +353,6 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": "es-ES-AlvaroNeural", "name": "Alvaro (Neural)", "gender": "male", "lang": "es"},
             # ru
             {"id": "ru-RU-SvetlanaNeural", "name": "Svetlana (Neural)", "gender": "female", "lang": "ru"},
-            {"id": "ru-RU-DariyaNeural", "name": "Dariya (Neural)", "gender": "female", "lang": "ru"},
             {"id": "ru-RU-DmitryNeural", "name": "Dmitry (Neural)", "gender": "male", "lang": "ru"},
         ],
     },

@@ -101,13 +101,15 @@ def _make_gate_default_dsp() -> Dict[str, Any]:
 
 
 def is_default_noise_gate_voice(engine_id: str, voice_id: str = "") -> bool:
-    """Повертає True для голосів, де нойз-гейт потрібен за замовчуванням (Silero RU/Lada та всі RU Piper)."""
+    """Повертає True для голосів, де нойз-гейт потрібен за замовчуванням (усі Piper; Silero крім чистих RU/UK)."""
     eid = str(engine_id or "").strip()
     vid = str(voice_id or "").strip()
-    if eid == "silero":
-        return vid in _SILERO_NOISE_GATE_VOICES
     if eid == "piper":
-        return vid.startswith("piper_ru_")
+        return True
+    if eid == "silero":
+        if vid in _SILERO_NOISE_GATE_VOICES:
+            return True
+        return bool(vid) and not vid.startswith(("silero_ru_", "silero_ua_", "silero_uk_"))
     return False
 
 
@@ -134,19 +136,21 @@ def ensure_forced_noise_gate_dsp(
 
 
 def _resolve_dsp_key_and_defaults(engine_id: str, voice_id: str = "") -> Tuple[str, Dict[str, Any]]:
-    """Визначає ключ збереження DSP та дефолтний пресет (для Chirp, шумних Silero/Piper та кастомного Edge-голосу)."""
+    """Визначає ключ збереження DSP та дефолтний пресет (для Chirp, шумних Silero, усіх Piper та кастомного Edge-голосу)."""
     v_str = str(voice_id or "").strip()
     if v_str.endswith("::custom"):
         defaults = dict(CUSTOM_EDGE_UK_DSP)
         return f"{engine_id}::voice::{v_str}", defaults
     if "chirp" in v_str.lower():
         return f"{engine_id}::chirp", _make_gate_default_dsp()
+    if engine_id == "piper":
+        return engine_id, _make_gate_default_dsp()
     if engine_id == "silero" and v_str in _SILERO_NOISY_RU_VOICES:
         return f"{engine_id}::ru_noisy", _make_gate_default_dsp()
     if engine_id == "silero" and v_str == "silero_ua_lada":
         return f"{engine_id}::ua_lada", _make_gate_default_dsp()
-    if engine_id == "piper" and v_str.startswith("piper_ru_"):
-        return f"{engine_id}::ru", _make_gate_default_dsp()
+    if engine_id == "silero" and v_str and not v_str.startswith(("silero_ru_", "silero_ua_", "silero_uk_")):
+        return f"{engine_id}::other_langs", _make_gate_default_dsp()
     return engine_id, dict(DEFAULT_DSP_SETTINGS)
 
 

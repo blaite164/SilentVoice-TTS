@@ -1187,6 +1187,13 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
 
     def test_silero_noisy_ru_voices_enable_noise_gate_by_default(self) -> None:
         from core.tts.dsp import get_engine_dsp_settings
+        from core.tts.specs import ENGINE_SPECS
+
+        # Silero English (v3_en.pt) має бути прибрано зі специфікацій
+        silero_voice_ids = {v["id"] for v in ENGINE_SPECS["silero"]["voices"]}
+        self.assertFalse(any(vid.startswith("silero_en_") for vid in silero_voice_ids))
+        silero_files = {f[0] for f in ENGINE_SPECS["silero"]["files"]}
+        self.assertNotIn("v3_en.pt", silero_files)
 
         fake_cfg: dict = {}
         with patch.object(config, "get", side_effect=lambda k, d=None: fake_cfg.get(k, d)):
@@ -1195,9 +1202,19 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ("silero", "silero_ru_aidar"),
                 ("silero", "silero_ru_baya"),
                 ("silero", "silero_ua_lada"),
+                ("silero", "silero_de_eva"),
+                ("silero", "silero_de_bernd"),
+                ("silero", "silero_fr_gilles"),
+                ("silero", "silero_es_tux"),
                 ("piper", "piper_ru_irina"),
                 ("piper", "piper_ru_dmitri"),
                 ("piper", "piper_ru_ruslan"),
+                ("piper", "piper_ua_tetiana"),
+                ("piper", "piper_en_amy"),
+                ("piper", "piper_pl_gosia"),
+                ("piper", "piper_de_eva"),
+                ("piper", "piper_fr_siwis"),
+                ("piper", "piper_es_davefx"),
             ):
                 dsp = get_engine_dsp_settings(eng_id, vid)
                 self.assertTrue(dsp["gate_enabled"], f"{eng_id}:{vid}")
@@ -1207,8 +1224,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ("silero", "silero_ru_xenia"),
                 ("silero", "silero_ru_eugene"),
                 ("silero", "silero_ua_tetiana"),
-                ("piper", "piper_ua_tetiana"),
-                ("piper", "piper_en_amy"),
+                ("silero", "silero_ua_kateryna"),
+                ("silero", "silero_ua_mykyta"),
+                ("silero", "silero_ua_oleksa"),
             ):
                 dsp = get_engine_dsp_settings(eng_id, vid)
                 self.assertFalse(dsp["gate_enabled"], f"{eng_id}:{vid}")
@@ -1235,7 +1253,13 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                     "gate_enabled": False,
                     "gate_db": -45.0,
                 },
-                "piper::ru": {
+                "silero::other_langs": {
+                    "volume": 100,
+                    "enabled": False,
+                    "gate_enabled": False,
+                    "gate_db": -45.0,
+                },
+                "piper": {
                     "volume": 100,
                     "enabled": False,
                     "gate_enabled": False,
@@ -1248,11 +1272,13 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             main_snap = mgr._capture_queue_snapshot()
             self.assertFalse(main_snap["dsp"]["gate_enabled"])
 
-            # 2. Читання виділеного тексту / OCR — нойз-гейт для Kseniya/Aidar/Baya/Lada/RU Piper завжди ON
+            # 2. Читання виділеного тексту / OCR — нойз-гейт для Kseniya/Aidar/Baya/Lada/DE Silero/усіх Piper завжди ON
             for eng_id, vid in (
                 ("silero", "silero_ru_kseniya"),
                 ("silero", "silero_ua_lada"),
+                ("silero", "silero_de_eva"),
                 ("piper", "piper_ru_irina"),
+                ("piper", "piper_en_amy"),
             ):
                 sel_snap = mgr._capture_queue_snapshot(
                     engine_override=eng_id,
@@ -1262,10 +1288,11 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 self.assertTrue(sel_snap["dsp"]["gate_enabled"], f"sel {eng_id}:{vid}")
                 self.assertTrue(sel_snap["dsp"]["enabled"], f"sel {eng_id}:{vid}")
 
-            # 3. Twitch-чат / правила команд — нойз-гейт для Aidar/Baya/Dmitri також завжди ON
+            # 3. Twitch-чат / правила команд — нойз-гейт для Aidar/Baya/усіх Piper також завжди ON
             for eng_id, vid in (
                 ("silero", "silero_ru_aidar"),
                 ("piper", "piper_ru_dmitri"),
+                ("piper", "piper_ua_tetiana"),
             ):
                 tw_snap = mgr._capture_queue_snapshot(
                     engine_override=eng_id,
@@ -3335,10 +3362,38 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
                 "rate": "+0%",
                 "connect_timeout": 8,
                 "receive_timeout": 15,
-                "max_retries": 1,
-                "retry_delay": 0.35,
+                "max_retries": 2,
+                "retry_delay": 0.75,
             },
         )
+
+        # Retired DariyaNeural maps to SvetlanaNeural and retries cleanly on ConnectionClosedBeforeAudio
+        from edge_tts.exceptions import ConnectionClosedBeforeAudio
+        from core.tts.specs import ONLINE_PROVIDERS
+
+        self.assertFalse(
+            any(v["id"] == "ru-RU-DariyaNeural" for v in ONLINE_PROVIDERS["edge"]["voices"])
+        )
+        retry_voices: list[str] = []
+
+        class _CommunicateRetryOnClose:
+            def __init__(self, text: str, voice: str = "", **_kw) -> None:
+                retry_voices.append(voice)
+                self._attempt = len(retry_voices)
+
+            async def stream(self):
+                if self._attempt == 1:
+                    raise ConnectionClosedBeforeAudio("closed", close_code=1006, received=("turn.start", "response"))
+                yield {"type": "audio", "data": wav_bytes}
+
+        with (
+            patch("core.proxy_helper.get_edge_tts_proxy_config", return_value=(None, None)),
+            patch("edge_tts.Communicate", _CommunicateRetryOnClose),
+        ):
+            samples_retry, sr_retry = mgr._synth_edge_tts("Привіт", "ru-RU-DariyaNeural", 1.0)
+            self.assertEqual(sr_retry, 24000)
+            self.assertEqual(len(samples_retry), 800)
+        self.assertEqual(retry_voices, ["ru-RU-SvetlanaNeural", "ru-RU-SvetlanaNeural"])
 
         # Older edge-tts (without max_retries/timeouts in signature) receives only supported kwargs
         captured_kwargs.clear()
