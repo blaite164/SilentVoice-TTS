@@ -14,8 +14,8 @@ Language: **English** | [Українська](README.uk.md) | [Русский](
 Docs: [FAQ & Troubleshooting](docs/FAQ.md) · [Privacy & Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 <p align="center">
-  <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
-    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2EA44F&logo=windows&logoColor=white">
+  <a href="https://gitlab.com/blaite164/silentvoice-tts/releases/latest">
+    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/silentvoice-tts/total?style=for-the-badge&label=Download&color=2EA44F&logo=windows&logoColor=white">
   </a>
 </p>
 
