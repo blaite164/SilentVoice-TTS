@@ -314,8 +314,11 @@ _INPUT_KEYBOARD = 1
 _KEYEVENTF_KEYUP = 0x0002
 _LLKHF_INJECTED = 0x00000010
 # Непризначений Win32 VK (як #MenuMaskKey в AutoHotkey): скасовує системне перемикання розкладки
-# (Ctrl+Shift / Alt+Shift) і активацію Alt-меню / Win-Start, коли хук перехоплює клавішу в комбінації.
+# (Ctrl+Shift / Win), коли хук перехоплює клавішу в комбінації.
 _VK_MODIFIER_MASK = 0xE8
+# Реальний системний VK (VK_F24) із валідним скан-кодом для надійного скасування Alt-меню в Chromium/Chrome
+# (де 0xE8 мапиться на VKEY_UNKNOWN і може пропускати SC_KEYMENU / фокус на кнопку «три крапки»).
+_VK_ALT_MENU_MASK = 0x87
 _MODIFIER_MASK_EXTRA_INFO = 0x53564D4B  # 'SVMK'
 _SELECTION_COPY_EXTRA_INFO = 0x53564350  # 'SVCP'
 
@@ -369,20 +372,16 @@ user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int
 user32.SendInput.restype = wintypes.UINT
 
 
-def _send_modifier_mask_key() -> None:
-    """
-    Надсилає безпечну непризначену клавішу (0xE8 down+up), щоб Windows не сприйняла
-    відпускання Ctrl+Shift / Alt+Shift / Alt / Win як самостійне перемикання мови чи меню
-    після того, як наш хук поглинув основну клавішу комбінації (напр. Ctrl+Shift+Space).
-    """
+def _send_vk_mask_key(vk: int, scan: int = 0) -> None:
+    """Надсилає службову пару down+up із міткою SVMK, щоб збити активацію Alt-меню або зміну розкладки."""
     try:
         arr = (_INPUT * 2)()
         arr[0].type = _INPUT_KEYBOARD
-        arr[0].ki = _KEYBDINPUT(wVk=_VK_MODIFIER_MASK, wScan=0, dwFlags=0, time=0, dwExtraInfo=_MODIFIER_MASK_EXTRA_INFO)
+        arr[0].ki = _KEYBDINPUT(wVk=int(vk), wScan=int(scan), dwFlags=0, time=0, dwExtraInfo=_MODIFIER_MASK_EXTRA_INFO)
         arr[1].type = _INPUT_KEYBOARD
         arr[1].ki = _KEYBDINPUT(
-            wVk=_VK_MODIFIER_MASK,
-            wScan=0,
+            wVk=int(vk),
+            wScan=int(scan),
             dwFlags=_KEYEVENTF_KEYUP,
             time=0,
             dwExtraInfo=_MODIFIER_MASK_EXTRA_INFO,
@@ -390,6 +389,27 @@ def _send_modifier_mask_key() -> None:
         user32.SendInput(2, arr, ctypes.sizeof(_INPUT))
     except Exception:
         pass
+
+
+def _send_modifier_mask_key() -> None:
+    """
+    Надсилає безпечну непризначену клавішу (0xE8 down+up), щоб Windows не сприйняла
+    відпускання Ctrl+Shift / Win як перемикання мови або виклик «Пуск»
+    після того, як наш хук поглинув основну клавішу комбінації (напр. Ctrl+Shift+Space).
+    """
+    _send_vk_mask_key(_VK_MODIFIER_MASK, 0)
+
+
+def _send_alt_menu_mask_key() -> None:
+    """
+    Надсилає короткий VK_F24 down+up під час активної Alt-комбінації, щоб Win32 DefWindowProc
+    та Chromium/Chrome не сприймали подальше відпускання Alt як поодинокий Alt (фокус на меню / «⋮»).
+    """
+    try:
+        scan = int(user32.MapVirtualKeyW(_VK_ALT_MENU_MASK, 0) or 0x76)
+    except Exception:
+        scan = 0x76
+    _send_vk_mask_key(_VK_ALT_MENU_MASK, scan)
 shell32.ShellExecuteW.argtypes = [
     wintypes.HWND,
     wintypes.LPCWSTR,
@@ -1229,6 +1249,8 @@ class KeyboardHookManager(QObject):
         # Стан натиснутих клавіш і подвійного натискання
         self._pressed_vks: Set[int] = set()
         self._swallowed_vks: Set[int] = set()
+        self._swallowed_hotkey_vks: Set[int] = set()
+        self._pending_mod_mask_mods: Set[str] = set()
         self._last_tap_vk: Optional[int] = None
         self._last_tap_ts: float = 0.0
         self._mod_combo_fired = False
@@ -1808,6 +1830,13 @@ class KeyboardHookManager(QObject):
             return is_modifier_vk and not is_repeat and mods == spec.mods
         return (not is_modifier_vk) and (not is_repeat) and mods == spec.mods and vk == spec.vk
 
+    @staticmethod
+    def _send_mask_for_mods(mods_set: Set[str]) -> None:
+        if "alt" in mods_set:
+            _send_alt_menu_mask_key()
+        elif ("shift" in mods_set and "ctrl" in mods_set) or "win" in mods_set:
+            _send_modifier_mask_key()
+
     def _low_level_keyboard_proc(self, nCode: int, wParam: int, lParam: int) -> int:
         if nCode >= 0 and wParam in (WM_KEYDOWN, WM_SYSKEYDOWN):
             try:
@@ -1816,8 +1845,11 @@ class KeyboardHookManager(QObject):
                 scan = int(kb.scanCode)
 
                 if (
-                    (vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED))
-                    or (int(kb.flags) & _LLKHF_INJECTED and int(kb.dwExtraInfo) == _SELECTION_COPY_EXTRA_INFO)
+                    int(kb.flags) & _LLKHF_INJECTED
+                    and (
+                        vk == _VK_MODIFIER_MASK
+                        or int(kb.dwExtraInfo) in (_MODIFIER_MASK_EXTRA_INFO, _SELECTION_COPY_EXTRA_INFO)
+                    )
                 ):
                     return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
 
@@ -1827,23 +1859,27 @@ class KeyboardHookManager(QObject):
                 mod_name = _vk_to_mod_name(vk)
                 is_modifier_vk = mod_name is not None
 
+                if is_repeat and not is_modifier_vk and vk in self._swallowed_hotkey_vks:
+                    return 1
+
                 mods = self._get_pressed_modifiers()
                 if mod_name:
                     mods.add(mod_name)
 
-                def _swallow_key() -> int:
+                def _swallow_key(*, is_hotkey: bool = False) -> int:
                     self._swallowed_vks.add(vk)
-                    if (
-                        not is_modifier_vk
-                        and not is_repeat
-                        and (
-                            ("shift" in mods and ("ctrl" in mods or "alt" in mods))
-                            or "alt" in mods
-                            or "win" in mods
-                        )
-                    ):
-                        _send_modifier_mask_key()
+                    if is_hotkey:
+                        self._swallowed_hotkey_vks.add(vk)
+                    if not is_modifier_vk and not is_repeat:
+                        self._send_mask_for_mods(mods)
                     return 1
+
+                def _finish_hotkey_match() -> int:
+                    if is_modifier_vk:
+                        if not is_repeat and mods:
+                            self._pending_mod_mask_mods |= mods
+                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
+                    return _swallow_key(is_hotkey=True)
 
                 # 1. Якщо активний діалог запису нового хоткею в налаштуваннях
                 if self._recording_hotkey:
@@ -1853,6 +1889,8 @@ class KeyboardHookManager(QObject):
                             hk_str = format_hotkey(set(), cap_vk, is_double=True)
                             self.stop_recording_hotkey()
                             self.hotkey_recorded.emit(hk_str)
+                            if is_modifier_vk and mods:
+                                self._pending_mod_mask_mods |= mods
                         return _swallow_key() if not is_modifier_vk else user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
 
                     if is_modifier_vk:
@@ -1883,29 +1921,29 @@ class KeyboardHookManager(QObject):
                 # 2. Глобальні хоткеї (зупинка озвучки, повтор останньої фрази)
                 if self._matches_hotkey(self._hk_stop, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                     self.stop_tts_triggered.emit()
-                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                    return _finish_hotkey_match()
 
                 if self._matches_hotkey(self._hk_repeat, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                     self.repeat_last_triggered.emit()
-                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                    return _finish_hotkey_match()
 
                 if self._matches_hotkey(self._hk_toggle_game_mode, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                     self.toggle_game_mode_triggered.emit()
-                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                    return _finish_hotkey_match()
 
                 if self._chat_tts_enabled:
                     if self._matches_hotkey(self._hk_stop_chat, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.stop_chat_tts_triggered.emit()
-                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                        return _finish_hotkey_match()
 
                     if self._matches_hotkey(self._hk_toggle_chat, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.toggle_chat_tts_triggered.emit()
-                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                        return _finish_hotkey_match()
 
                 if self._selection_reader_enabled and not self._is_typing:
                     if self._matches_hotkey(self._hk_read_selection, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.read_selection_triggered.emit()
-                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                        return _finish_hotkey_match()
 
                 if self._ocr_enabled and (
                     not self._is_typing
@@ -1913,17 +1951,17 @@ class KeyboardHookManager(QObject):
                 ):
                     if self._matches_hotkey(self._hk_ocr_screen, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.ocr_screen_triggered.emit()
-                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                        return _finish_hotkey_match()
 
                 # 3a. Режим постійного спілкування (діалогу)
                 if self._matches_hotkey(self._hk_conversation, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                     self.set_typing_mode(not self._is_typing, continuous=True)
-                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                    return _finish_hotkey_match()
 
                 # 3b. Старт / перемикання режиму набору
                 if self._matches_hotkey(self._hk_toggle, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                     self.set_typing_mode(not self._is_typing, continuous=self._config_continuous)
-                    return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                    return _finish_hotkey_match()
 
                 # 3c. Бінди звукових команд і реакцій під час набору тексту (швидка вставка в текст)
                 if self._is_typing and self._reaction_hotkeys:
@@ -1932,7 +1970,7 @@ class KeyboardHookManager(QObject):
                             continue
                         if self._matches_hotkey(r_spec, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                             self.trigger_reaction_hotkey(r_tag)
-                            return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                            return _finish_hotkey_match()
 
                 # 4. Швидкі фрази та пресети голосу за хоткеями
                 if not self._is_typing or mods or double_hit_vk is not None:
@@ -1963,7 +2001,7 @@ class KeyboardHookManager(QObject):
                                 self._defer_quick_single(tap_vk, q_text, kind="quick")
                             else:
                                 self.quick_phrase_triggered.emit(q_text)
-                            return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                            return _finish_hotkey_match()
 
                     for vp_spec, vp_id in self._voice_preset_hotkeys:
                         if double_hit_vk is not None and not vp_spec.is_double:
@@ -1985,14 +2023,14 @@ class KeyboardHookManager(QObject):
                                 self._defer_quick_single(tap_vk, vp_id, kind="preset")
                             else:
                                 self.voice_preset_triggered.emit(vp_id)
-                            return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                            return _finish_hotkey_match()
 
                 # 5. Обробка клавіш у режимі сліпого набору без втрати фокусу (hook mode)
                 if self._is_typing and not self.uses_popup_window:
                     # Відправка на озвучку (за замовчуванням Enter); якщо відкрите меню `\` із навігацією/голим тригером — вставляємо обрану команду
                     if self._matches_hotkey(self._hk_send, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         if self._try_complete_slash_on_enter():
-                            return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                            return _finish_hotkey_match()
                         final_text = self._buffer.strip()
                         self._buffer = ""
                         self._slash_selected_idx = 0
@@ -2012,12 +2050,12 @@ class KeyboardHookManager(QObject):
                             self.typing_mode_changed.emit(False, lang)
                             if final_text:
                                 self.send_triggered.emit(final_text)
-                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                        return _finish_hotkey_match()
 
                     # Скасування набору (за замовчуванням Esc)
                     if self._matches_hotkey(self._hk_cancel, mods, vk, is_modifier_vk, is_repeat, double_hit_vk):
                         self.set_typing_mode(False)
-                        return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam) if is_modifier_vk else _swallow_key()
+                        return _finish_hotkey_match()
 
                 if not is_modifier_vk:
                     # 6. Подальша обробка символів і редагування у режимі сліпого набору
@@ -2170,26 +2208,40 @@ class KeyboardHookManager(QObject):
                 kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 vk = int(kb.vkCode)
                 if (
-                    (vk == _VK_MODIFIER_MASK and (int(kb.flags) & _LLKHF_INJECTED))
-                    or (int(kb.flags) & _LLKHF_INJECTED and int(kb.dwExtraInfo) == _SELECTION_COPY_EXTRA_INFO)
+                    int(kb.flags) & _LLKHF_INJECTED
+                    and (
+                        vk == _VK_MODIFIER_MASK
+                        or int(kb.dwExtraInfo) in (_MODIFIER_MASK_EXTRA_INFO, _SELECTION_COPY_EXTRA_INFO)
+                    )
                 ):
                     return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
                 self._pressed_vks.discard(vk)
+                self._swallowed_hotkey_vks.discard(vk)
                 was_swallowed = vk in self._swallowed_vks
                 if was_swallowed:
                     self._swallowed_vks.discard(vk)
 
+                mod_up_name = _vk_to_mod_name(vk)
+                if mod_up_name is not None and self._pending_mod_mask_mods:
+                    pending_mask = set(self._pending_mod_mask_mods)
+                    self._pending_mod_mask_mods.clear()
+                    self._send_mask_for_mods(pending_mask)
+
                 # Завершення запису однієї або кількох клавіш-модифікаторів при відпусканні.
                 if self._recording_hotkey and not self._recording_double and not self._rec_saw_non_mod:
-                    mod_name = _vk_to_mod_name(vk)
-                    if mod_name is not None:
+                    if mod_up_name is not None:
                         remaining = self._get_pressed_modifiers()
-                        remaining.discard(mod_name)
+                        remaining.discard(mod_up_name)
+                        if self._rec_mod_peak and len(self._rec_mod_peak) >= 2 and remaining:
+                            # Маскуємо комбо-модифікатори (Ctrl+Shift / Alt+Shift) до відпускання першої клавіші
+                            self._send_mask_for_mods(self._rec_mod_peak)
                         if not remaining:
                             if self._rec_mod_peak:
-                                hk_str = format_hotkey(self._rec_mod_peak, None)
+                                peak_mods = set(self._rec_mod_peak)
+                                hk_str = format_hotkey(peak_mods, None)
                                 self.stop_recording_hotkey()
                                 self.hotkey_recorded.emit(hk_str)
+                                self._send_mask_for_mods(peak_mods)
                                 return user32.CallNextHookEx(self._hook_handle, nCode, wParam, lParam)
                             self._rec_mod_peak.clear()
 

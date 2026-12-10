@@ -2927,6 +2927,121 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         self.assertNotIn(_VK_MODIFIER_MASK, mgr._pressed_vks)
         self.assertNotIn(_VK_MODIFIER_MASK, mgr._swallowed_vks)
 
+    def test_alt_hotkey_sends_f24_mask_and_swallows_key_repeat(self) -> None:
+        import ctypes
+        from core.win_api import (
+            KBDLLHOOKSTRUCT,
+            KeyboardHookManager,
+            WM_SYSKEYDOWN,
+            WM_SYSKEYUP,
+            _LLKHF_INJECTED,
+            _MODIFIER_MASK_EXTRA_INFO,
+            _VK_ALT_MENU_MASK,
+        )
+
+        mgr = KeyboardHookManager()
+        mgr.update_from_config(
+            {
+                "selection_reader_enabled": True,
+                "hotkey_read_selection": "Alt+Shift+X",
+            }
+        )
+
+        triggered: list[bool] = []
+        alt_masks: list[bool] = []
+        next_hook_calls: list[int] = []
+        mgr.read_selection_triggered.connect(lambda: triggered.append(True))
+
+        def _fire(vk_code: int, wparam: int, mods_set: set[str], flags: int = 0, extra: int = 0) -> int:
+            kb = KBDLLHOOKSTRUCT()
+            kb.vkCode = vk_code
+            kb.scanCode = 0
+            kb.flags = flags
+            kb.dwExtraInfo = extra
+            with (
+                patch.object(mgr, "_get_pressed_modifiers", return_value=set(mods_set)),
+                patch("core.win_api.user32.CallNextHookEx", side_effect=lambda *_a: (next_hook_calls.append(wparam) or 0)),
+                patch("core.win_api._send_alt_menu_mask_key", side_effect=lambda: alt_masks.append(True)),
+            ):
+                return mgr._low_level_keyboard_proc(0, wparam, ctypes.addressof(kb))
+
+        # 1. Alt+Shift+X -> спрацьовує, глушить X, надсилає VK_F24-маску
+        self.assertEqual(_fire(ord("X"), WM_SYSKEYDOWN, {"alt", "shift"}), 1)
+        self.assertEqual(len(triggered), 1)
+        self.assertEqual(len(alt_masks), 1)
+
+        # 2. Автоповтор утримуваної X -> також глушиться, не протікає у вікно і не дублює дію
+        self.assertEqual(_fire(ord("X"), WM_SYSKEYDOWN, {"alt", "shift"}), 1)
+        self.assertEqual(len(triggered), 1)
+        self.assertEqual(next_hook_calls, [])
+
+        # 3. Відпускання X теж глушиться
+        self.assertEqual(_fire(ord("X"), WM_SYSKEYUP, {"alt", "shift"}), 1)
+
+        # 4. Інжектований _VK_ALT_MENU_MASK (F24) із SVMK проходить наскрізь без побічних ефектів
+        self.assertEqual(_fire(_VK_ALT_MENU_MASK, WM_SYSKEYDOWN, {"alt", "shift"}, _LLKHF_INJECTED, _MODIFIER_MASK_EXTRA_INFO), 0)
+        self.assertEqual(_fire(_VK_ALT_MENU_MASK, WM_SYSKEYUP, {"alt", "shift"}, _LLKHF_INJECTED, _MODIFIER_MASK_EXTRA_INFO), 0)
+        self.assertEqual(next_hook_calls, [WM_SYSKEYDOWN, WM_SYSKEYUP])
+        self.assertNotIn(_VK_ALT_MENU_MASK, mgr._pressed_vks)
+
+    def test_modifier_only_and_double_alt_win_ctrl_shift_hotkeys_mask_on_keyup(self) -> None:
+        import ctypes
+        from core.win_api import (
+            KBDLLHOOKSTRUCT,
+            KeyboardHookManager,
+            VK_LMENU,
+            VK_LSHIFT,
+            VK_LWIN,
+            WM_KEYDOWN,
+            WM_KEYUP,
+            WM_SYSKEYDOWN,
+            WM_SYSKEYUP,
+        )
+
+        mgr = KeyboardHookManager()
+        mgr.update_from_config(
+            {
+                "hotkey_toggle_input": "Ctrl+Shift",
+                "hotkey_stop_tts": "2x Alt",
+                "hotkey_repeat_last": "Win",
+            }
+        )
+
+        alt_masks: list[str] = []
+        mod_masks: list[str] = []
+
+        def _fire(vk_code: int, wparam: int, mods_set: set[str]) -> int:
+            kb = KBDLLHOOKSTRUCT()
+            kb.vkCode = vk_code
+            kb.scanCode = 0
+            kb.flags = 0
+            with (
+                patch.object(mgr, "_get_pressed_modifiers", return_value=set(mods_set)),
+                patch("core.win_api.user32.CallNextHookEx", return_value=0),
+                patch("core.win_api._send_alt_menu_mask_key", side_effect=lambda: alt_masks.append("alt")),
+                patch("core.win_api._send_modifier_mask_key", side_effect=lambda: mod_masks.append("mod")),
+            ):
+                return mgr._low_level_keyboard_proc(0, wparam, ctypes.addressof(kb))
+
+        # 1. Ctrl+Shift (модифікаторна комбінація): при KEYDOWN планується, перед KEYUP надсилається 0xE8
+        _fire(VK_LSHIFT, WM_KEYDOWN, {"ctrl", "shift"})
+        self.assertEqual(mod_masks, [])
+        _fire(VK_LSHIFT, WM_KEYUP, {"ctrl"})
+        self.assertEqual(mod_masks, ["mod"])
+
+        # 2. Win: перед відпусканням надсилається 0xE8, щоб не відкрити меню Пуск
+        _fire(VK_LWIN, WM_KEYDOWN, {"win"})
+        _fire(VK_LWIN, WM_KEYUP, set())
+        self.assertEqual(mod_masks, ["mod", "mod"])
+
+        # 3. 2x Alt: на другому Alt DOWN не слати до DOWN, на другому Alt UP надсилається VK_F24
+        _fire(VK_LMENU, WM_SYSKEYDOWN, {"alt"})
+        _fire(VK_LMENU, WM_SYSKEYUP, set())
+        self.assertEqual(alt_masks, [])
+        _fire(VK_LMENU, WM_SYSKEYDOWN, {"alt"})
+        _fire(VK_LMENU, WM_SYSKEYUP, set())
+        self.assertEqual(alt_masks, ["alt"])
+
     def test_auto_close_input_inactivity_timer_cancels_typing_like_esc(self) -> None:
         import copy
         from PySide6.QtWidgets import QApplication

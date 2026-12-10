@@ -449,6 +449,20 @@ class TTSEngineManager(
         return self._resolve_local_target_for(engine_id, voice_id)
 
 
+    @staticmethod
+    def _is_selection_reader_warmup_active() -> bool:
+        """Чи активне озвучення виділеного тексту або OCR (що використовує той самий обраний рушій/голос)."""
+        if bool(config.get("selection_reader_enabled", False)):
+            return True
+        if bool(config.get("ocr_enabled", False)):
+            try:
+                from core.ocr_engine import is_ocr_installed
+
+                return bool(is_ocr_installed())
+            except Exception:
+                return False
+        return False
+
     def _resolve_local_warmup_targets(self) -> List[Tuple[str, str, str, str]]:
         """
         Повертає пріоритезований список локальних TTS для фонового прогріву:
@@ -477,7 +491,7 @@ class TTSEngineManager(
                 targets.append((tw[0], tw[1], tw[2], "twitch"))
                 seen.add((tw[0], tw[2]))
 
-        if bool(config.get("selection_reader_enabled", False)):
+        if self._is_selection_reader_warmup_active():
             sr_eng = str(config.get("selection_reader_tts_engine", "") or "").strip()
             sr_voice = str(config.get("selection_reader_tts_voice", "") or "").strip()
             if sr_eng:
@@ -581,7 +595,7 @@ class TTSEngineManager(
                 targets.append((tw[0], tw[1], tw[2], "twitch"))
                 seen.add((tw[0], tw[1]))
 
-        if bool(config.get("selection_reader_enabled", False)):
+        if self._is_selection_reader_warmup_active():
             sr_eng = str(config.get("selection_reader_tts_engine", "") or "").strip()
             sr_voice = str(config.get("selection_reader_tts_voice", "") or "").strip()
             if sr_eng:
@@ -3057,7 +3071,7 @@ class TTSEngineManager(
         }
         if bool(config.get("twitch_read_viewers", False)):
             keep_ids.add(str(config.get("twitch_chat_tts_engine", "") or "").strip())
-        if bool(config.get("selection_reader_enabled", False)):
+        if self._is_selection_reader_warmup_active():
             keep_ids.add(str(config.get("selection_reader_tts_engine", "") or "").strip())
         unloaded = 0
         for eid in ("piper", "silero", "holos", "teratts"):

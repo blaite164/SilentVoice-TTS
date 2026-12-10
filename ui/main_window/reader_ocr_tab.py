@@ -450,7 +450,8 @@ class ReaderOcrTabMixin:
         self._refresh_selection_hotkey_availability()
         if hasattr(self, "keyboard_hook"):
             self.keyboard_hook.update_from_config(config.data)
-        if enabled and (not prev_enabled or sel_eng):
+        reading_active = enabled or bool(config.get("ocr_enabled", False))
+        if reading_active and (not prev_enabled or sel_eng or bool(config.get("ocr_enabled", False))):
             tts_manager.schedule_smart_warmup(0.6, "selection_reader_changed")
 
     def _append_selection_reader_feed(self, source: str, text: str) -> None:
@@ -673,6 +674,7 @@ class ReaderOcrTabMixin:
     def _save_ocr_settings(self, *_args: Any) -> None:
         if not hasattr(self, "ocr_enable_chk"):
             return
+        prev_enabled = bool(config.get("ocr_enabled", False))
         enabled = self.ocr_enable_chk.isChecked() if self.ocr_enable_chk.isEnabled() else False
         updates: dict[str, Any] = {"ocr_enabled": enabled}
         if hasattr(self, "ocr_auto_speak_chk"):
@@ -684,6 +686,8 @@ class ReaderOcrTabMixin:
         self._refresh_ocr_hotkey_availability()
         if hasattr(self, "keyboard_hook"):
             self.keyboard_hook.update_from_config(config.data)
+        if enabled and not prev_enabled:
+            tts_manager.schedule_smart_warmup(0.6, "ocr_enabled_changed")
 
     def _on_ocr_install_or_delete_clicked(self) -> None:
         from core.ocr_engine import delete_ocr_models, is_ocr_installed, ocr_engine

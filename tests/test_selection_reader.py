@@ -784,6 +784,54 @@ class SelectionReaderUITests(unittest.TestCase):
         self.assertFalse(tw._drag_active)
         self.assertEqual(btn1.cursor().shape(), Qt.CursorShape.PointingHandCursor)
 
+    def test_smart_warmup_includes_selection_reader_and_ocr_model(self) -> None:
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        cfg_data = {
+            "active_engine": "piper",
+            "active_voice": "piper_uk_lada",
+            "fallback_engine": "",
+            "fallback_voice": "",
+            "twitch_read_viewers": False,
+            "selection_reader_enabled": False,
+            "ocr_enabled": True,
+            "selection_reader_tts_engine": "silero",
+            "selection_reader_tts_voice": "silero_ru_kseniya",
+        }
+
+        def _fake_resolve(eng: str, voice: str):
+            return (eng, voice or "v", f"{eng}:{voice}") if eng else None
+
+        def _fake_online_resolve(eng: str, voice: str):
+            return (eng, voice or "v", "edge") if eng.startswith("online:") else None
+
+        with (
+            patch("core.tts_manager.config.get", side_effect=lambda k, d=None: cfg_data.get(k, d)),
+            patch("core.ocr_engine.is_ocr_installed", return_value=True),
+            patch.object(mgr, "_resolve_local_target_for", side_effect=_fake_resolve),
+            patch.object(mgr, "_resolve_online_target_for", side_effect=_fake_online_resolve),
+        ):
+            local_tgts = mgr._resolve_local_warmup_targets()
+            self.assertEqual(
+                local_tgts,
+                [
+                    ("piper", "piper_uk_lada", "piper:piper_uk_lada", "primary"),
+                    ("silero", "silero_ru_kseniya", "silero:silero_ru_kseniya", "selection_reader"),
+                ],
+            )
+
+            # Перевіряємо також варіант, коли читання використовує окремий онлайн-рушій, відмінний від основного й запасного
+            cfg_data["selection_reader_enabled"] = True
+            cfg_data["ocr_enabled"] = False
+            cfg_data["selection_reader_tts_engine"] = "online:edge"
+            cfg_data["selection_reader_tts_voice"] = "ru-RU-SvetlanaNeural"
+            online_tgts = mgr._resolve_online_warmup_targets()
+            self.assertEqual(
+                online_tgts,
+                [("online:edge", "ru-RU-SvetlanaNeural", "edge", "selection_reader")],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
