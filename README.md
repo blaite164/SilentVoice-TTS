@@ -15,7 +15,7 @@ Docs: [FAQ & Troubleshooting](docs/FAQ.md) · [Privacy & Security](SECURITY.md) 
 
 <p align="center">
   <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
-    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2EA44F&logo=windows&logoColor=white">
+    <img alt="Download" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=Download&color=2ea44f&logo=github"">
   </a>
 </p>
 
