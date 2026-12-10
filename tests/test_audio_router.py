@@ -25,7 +25,7 @@ from core.tts_manager import _fx_speed_and_pitch_array, compute_speech_char_dela
 
 
 class _FakeOutputStream:
-    def __init__(self, *, samplerate, channels, dtype, device, callback) -> None:
+    def __init__(self, *, samplerate, channels, dtype, device, callback, **_kwargs) -> None:
         self.samplerate = samplerate
         self.channels = channels
         self.dtype = dtype
@@ -1171,6 +1171,111 @@ class LiveVolumeTests(unittest.TestCase):
             self.assertEqual([d["name"] for d in outs], ["Speakers (Realtek(R) Audio)"])
             self.assertEqual([d["name"] for d in ins], ["Microphone (USB Audio)"])
             self.assertEqual(audio_router_mod._get_sound_mapper_output_index(), 1)
+
+    def test_mme_player_prefers_matching_wasapi_samplerate_and_tracks_underflows(self) -> None:
+        from core.audio_router import _resolve_open_candidate_srs
+
+        fake_hostapis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
+        fake_devices = [
+            {
+                "name": "Headphones (Realtek(R) Audio)",
+                "hostapi": 0,
+                "max_input_channels": 0,
+                "max_output_channels": 2,
+                "default_samplerate": 44100.0,
+            },
+            {
+                "name": "Headphones (Realtek(R) Audio)",
+                "hostapi": 1,
+                "max_input_channels": 0,
+                "max_output_channels": 2,
+                "default_samplerate": 48000.0,
+            },
+        ]
+        with (
+            patch.object(audio_router_mod.sd, "query_hostapis", return_value=fake_hostapis),
+            patch.object(audio_router_mod.sd, "query_devices", return_value=fake_devices),
+        ):
+            srs, is_mme = _resolve_open_candidate_srs(fake_devices[0], 48000)
+            self.assertTrue(is_mme)
+            self.assertEqual(srs[0], 48000)
+
+        # Коли WASAPI також працює у 44100, MME бере 44100 першим
+        fake_devices_44k = [
+            dict(fake_devices[0]),
+            {**fake_devices[1], "default_samplerate": 44100.0},
+        ]
+        with (
+            patch.object(audio_router_mod.sd, "query_hostapis", return_value=fake_hostapis),
+            patch.object(audio_router_mod.sd, "query_devices", return_value=fake_devices_44k),
+        ):
+            srs_44k, is_mme_44k = _resolve_open_candidate_srs(fake_devices_44k[0], 24000)
+            self.assertTrue(is_mme_44k)
+            self.assertEqual(srs_44k[0], 44100)
+
+        # Перевірка відкриття MME з буфером blocksize=2048 та лічильника underflow у _callback
+        opened_kwargs: list[dict] = []
+
+        def _fake_mme_stream(**kw):
+            opened_kwargs.append(dict(kw))
+            return _FakeOutputStream(**kw)
+
+        def _fake_query_devices(dev=None, kind=None):
+            _ = kind
+            if dev is None:
+                return fake_devices
+            return fake_devices[int(dev)]
+
+        with (
+            patch.object(audio_router_mod.sd, "query_hostapis", return_value=fake_hostapis),
+            patch.object(audio_router_mod.sd, "query_devices", side_effect=_fake_query_devices),
+            patch.object(audio_router_mod.sd, "OutputStream", side_effect=_fake_mme_stream),
+        ):
+            player = _PersistentDevicePlayer(device_idx=0, preferred_sr=48000)
+            try:
+                self.assertEqual(player.samplerate, 48000)
+                self.assertEqual(opened_kwargs[0]["blocksize"], 2048)
+                self.assertEqual(opened_kwargs[0]["latency"], 0.35)
+
+                class _UnderflowStatus:
+                    output_underflow = True
+
+                out_idle = np.ones((256, 2), dtype=np.float32)
+                player._callback(out_idle, 256, None, _UnderflowStatus())
+                self.assertEqual(player.underflow_count, 1)
+                self.assertTrue(np.allclose(out_idle, 0.0))
+            finally:
+                player.close()
+
+    def test_numpy_downsample_prefilter_reduces_nyquist_aliasing(self) -> None:
+        import sys
+        from core.audio_router import _resample_audio_fast
+
+        saved_scipy = sys.modules.pop("scipy.signal", None)
+        try:
+            # Високочастотний синус near-Nyquist (22 кГц @ 48 кГц) при даунсемплінгу 48k -> 44.1k послаблюється ФНЧ
+            t = np.arange(4800, dtype=np.float32) / 48000.0
+            hf = np.sin(2.0 * np.pi * 22000.0 * t).astype(np.float32)[:, None]
+            out = _resample_audio_fast(hf, 48000, 44100)
+            self.assertEqual(out.shape[1], 1)
+            self.assertLess(float(np.sqrt(np.mean(out**2))), 0.25)
+        finally:
+            if saved_scipy is not None:
+                sys.modules["scipy.signal"] = saved_scipy
+
+    def test_core_audio_queries_reuse_cached_ctypes_without_gc_growth(self) -> None:
+        import gc
+        from core.audio_router import _get_core_audio_default_output_names
+
+        # Прогріваємо одноразовий кеш COM-структур і прототипів
+        _get_core_audio_default_output_names()
+        gc.collect()
+        before = gc.get_count()
+        for _ in range(10):
+            _get_core_audio_default_output_names()
+        after = gc.get_count()
+        # Жодних динамічно створюваних ctypes-класів або циклічних cast-посилань на виклик
+        self.assertLessEqual(after[0] - before[0], 25)
 
 
 if __name__ == "__main__":

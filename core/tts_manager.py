@@ -2759,6 +2759,22 @@ class TTSEngineManager(
                         next_future = None
                         t_pref = time.perf_counter()
 
+                        def _run_prefetched_synth(
+                            c_txt: str,
+                            e_arg: Any,
+                            v_arg: Any,
+                            snap_arg: Any,
+                        ) -> Any:
+                            from core.win_api import set_current_thread_low_priority
+
+                            set_current_thread_low_priority(True)
+                            try:
+                                if snap_arg is not None:
+                                    return self._synthesize_with_fallback(c_txt, e_arg, v_arg, snapshot=snap_arg)
+                                return self._synthesize_with_fallback(c_txt, e_arg, v_arg)
+                            finally:
+                                set_current_thread_low_priority(False)
+
                         def _submit_chunk(
                             c_txt: str,
                             _pool=prefetch_pool,
@@ -2769,10 +2785,8 @@ class TTSEngineManager(
                             _v_ovr=voice_ovr,
                         ):
                             if _snap is not None:
-                                return _pool.submit(
-                                    self._synthesize_with_fallback, c_txt, _eff_eng, _eff_v, snapshot=_snap
-                                )
-                            return _pool.submit(self._synthesize_with_fallback, c_txt, _eng_ovr, _v_ovr)
+                                return _pool.submit(_run_prefetched_synth, c_txt, _eff_eng, _eff_v, _snap)
+                            return _pool.submit(_run_prefetched_synth, c_txt, _eng_ovr, _v_ovr, None)
 
                         first_stream_plan = (
                             None

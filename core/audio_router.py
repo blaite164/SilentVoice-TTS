@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 from core.config import DATA_DIR, config
 from core.i18n import tr
@@ -392,15 +392,19 @@ def _is_virtual_enhancer_name(name: str) -> bool:
     return any(tok in low for tok in _VIRTUAL_ENHANCER_TOKENS)
 
 
-def _get_core_audio_default_output_names() -> Dict[str, str]:
-    """Query live Windows Core Audio defaults (eConsole, eMultimedia, eCommunications)."""
-    result: Dict[str, str] = {}
-    if not hasattr(ctypes, "windll"):
-        return result
-    try:
-        import uuid
+_CORE_AUDIO_COM_LOCK = threading.Lock()
+_CORE_AUDIO_COM: Optional[Dict[str, Any]] = None
 
-        ole32 = ctypes.windll.ole32
+
+def _get_core_audio_com() -> Dict[str, Any]:
+    """Ліниво кешує ctypes-структури та WINFUNCTYPE-прототипи COM/WinMM, щоб уникати GC-навантаження у циклі відтворення."""
+    global _CORE_AUDIO_COM
+    if _CORE_AUDIO_COM is not None:
+        return _CORE_AUDIO_COM
+    with _CORE_AUDIO_COM_LOCK:
+        if _CORE_AUDIO_COM is not None:
+            return _CORE_AUDIO_COM
+        import uuid
 
         class _GUID(ctypes.Structure):
             _fields_ = [
@@ -410,7 +414,10 @@ def _get_core_audio_default_output_names() -> Dict[str, str]:
                 ("Data4", ctypes.c_ubyte * 8),
             ]
 
-            def __init__(self, text: str) -> None:
+            def __init__(self, text: str = "") -> None:
+                if not text:
+                    super().__init__()
+                    return
                 u = uuid.UUID(text)
                 super().__init__(
                     u.time_low,
@@ -432,84 +439,6 @@ def _get_core_audio_default_output_names() -> Dict[str, str]:
                 ("pad", ctypes.c_void_p),
             ]
 
-        def _vtbl(ptr: ctypes.c_void_p, idx: int, restype, *argtypes):
-            table = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-            return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[idx])
-
-        def _release(ptr: Optional[ctypes.c_void_p]) -> None:
-            if ptr and ptr.value:
-                _vtbl(ptr, 2, ctypes.c_ulong)(ptr)
-
-        hr_init = ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED
-        should_uninit = hr_init in (0, 1)
-        enum_ptr = ctypes.c_void_p()
-        try:
-            clsid_enum = _GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
-            iid_enum = _GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
-            hr = ole32.CoCreateInstance(
-                ctypes.byref(clsid_enum),
-                None,
-                1,
-                ctypes.byref(iid_enum),
-                ctypes.byref(enum_ptr),
-            )
-            if hr != 0 or not enum_ptr.value:
-                return result
-
-            get_default = _vtbl(
-                enum_ptr,
-                4,
-                ctypes.c_long,
-                ctypes.c_int,
-                ctypes.c_int,
-                ctypes.POINTER(ctypes.c_void_p),
-            )
-            pk = _PROPERTYKEY(_GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}"), 14)
-            for key, role in (("console", 0), ("multimedia", 1), ("communications", 2)):
-                dev_ptr = ctypes.c_void_p()
-                store_ptr = ctypes.c_void_p()
-                pv = _PROPVARIANT()
-                try:
-                    if get_default(enum_ptr, 0, role, ctypes.byref(dev_ptr)) != 0 or not dev_ptr.value:
-                        continue
-                    open_store = _vtbl(dev_ptr, 4, ctypes.c_long, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))
-                    if open_store(dev_ptr, 0, ctypes.byref(store_ptr)) != 0 or not store_ptr.value:
-                        continue
-                    get_val = _vtbl(store_ptr, 5, ctypes.c_long, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT))
-                    if get_val(store_ptr, ctypes.byref(pk), ctypes.byref(pv)) == 0 and pv.vt == 31 and pv.val:
-                        name = str(ctypes.wstring_at(pv.val) or "").strip()
-                        if name:
-                            result[key] = name
-                finally:
-                    try:
-                        ole32.PropVariantClear(ctypes.byref(pv))
-                    except Exception:
-                        pass
-                    _release(store_ptr)
-                    _release(dev_ptr)
-        finally:
-            _release(enum_ptr)
-            if should_uninit:
-                ole32.CoUninitialize()
-    except Exception:
-        pass
-    return result
-
-
-def _get_windows_preferred_output_name() -> str:
-    """Повертає актуальну назву пристрою виводу Windows за замовчуванням через WinMM."""
-    try:
-        winmm = ctypes.windll.winmm
-        dev_id = wintypes.UINT(0)
-        flags = wintypes.UINT(0)
-        # DRVM_MAPPER_PREFERRED_GET = 0x2015
-        res = winmm.waveOutMessage(wintypes.HANDLE(-1), 0x2015, ctypes.byref(dev_id), ctypes.byref(flags))
-        if res != 0:
-            return ""
-        num_devs = winmm.waveOutGetNumDevs()
-        if dev_id.value >= num_devs:
-            return ""
-
         class _WAVEOUTCAPSW(ctypes.Structure):
             _fields_ = [
                 ("wMid", wintypes.WORD),
@@ -522,7 +451,129 @@ def _get_windows_preferred_output_name() -> str:
                 ("dwSupport", wintypes.DWORD),
             ]
 
-        caps = _WAVEOUTCAPSW()
+        _CORE_AUDIO_COM = {
+            "GUID": _GUID,
+            "PROPERTYKEY": _PROPERTYKEY,
+            "PROPVARIANT": _PROPVARIANT,
+            "WAVEOUTCAPSW": _WAVEOUTCAPSW,
+            "clsid_enum": _GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"),
+            "iid_enum": _GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}"),
+            "pk_friendly_name": _PROPERTYKEY(_GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}"), 14),
+            "release_fn": ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p),
+            "get_default_fn": ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)
+            ),
+            "enum_endpoints_fn": ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)
+            ),
+            "get_count_fn": ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)),
+            "get_item_fn": ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)
+            ),
+            "open_store_fn": ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)
+            ),
+            "get_val_fn": ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT)
+            ),
+        }
+        return _CORE_AUDIO_COM
+
+
+_PTR_SIZE = ctypes.sizeof(ctypes.c_void_p)
+
+
+def _com_vtbl(ptr: ctypes.c_void_p, idx: int, fn_type: Any) -> Any:
+    addr = int(ptr.value or 0)
+    vptr = ctypes.c_size_t.from_address(addr).value
+    fn_addr = ctypes.c_size_t.from_address(vptr + idx * _PTR_SIZE).value
+    return fn_type(fn_addr)
+
+
+def _com_release(ptr: Optional[ctypes.c_void_p], com: Dict[str, Any]) -> None:
+    if ptr and ptr.value:
+        _com_vtbl(ptr, 2, com["release_fn"])(ptr)
+
+
+def _read_mmdevice_friendly_name(dev_ptr: ctypes.c_void_p, ole32: Any, com: Dict[str, Any]) -> str:
+    store_ptr = ctypes.c_void_p()
+    pv = com["PROPVARIANT"]()
+    try:
+        open_store = _com_vtbl(dev_ptr, 4, com["open_store_fn"])
+        if open_store(dev_ptr, 0, ctypes.byref(store_ptr)) != 0 or not store_ptr.value:
+            return ""
+        get_val = _com_vtbl(store_ptr, 5, com["get_val_fn"])
+        if get_val(store_ptr, ctypes.byref(com["pk_friendly_name"]), ctypes.byref(pv)) == 0 and pv.vt == 31 and pv.val:
+            return str(ctypes.wstring_at(pv.val) or "").strip()
+    finally:
+        try:
+            ole32.PropVariantClear(ctypes.byref(pv))
+        except Exception:
+            pass
+        _com_release(store_ptr, com)
+    return ""
+
+
+def _get_core_audio_default_output_names() -> Dict[str, str]:
+    """Query live Windows Core Audio defaults (eConsole, eMultimedia, eCommunications)."""
+    result: Dict[str, str] = {}
+    if not hasattr(ctypes, "windll"):
+        return result
+    try:
+        com = _get_core_audio_com()
+        ole32 = ctypes.windll.ole32
+        hr_init = ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED
+        should_uninit = hr_init in (0, 1)
+        enum_ptr = ctypes.c_void_p()
+        try:
+            hr = ole32.CoCreateInstance(
+                ctypes.byref(com["clsid_enum"]),
+                None,
+                1,
+                ctypes.byref(com["iid_enum"]),
+                ctypes.byref(enum_ptr),
+            )
+            if hr != 0 or not enum_ptr.value:
+                return result
+
+            get_default = _com_vtbl(enum_ptr, 4, com["get_default_fn"])
+            for key, role in (("console", 0), ("multimedia", 1), ("communications", 2)):
+                dev_ptr = ctypes.c_void_p()
+                try:
+                    if get_default(enum_ptr, 0, role, ctypes.byref(dev_ptr)) != 0 or not dev_ptr.value:
+                        continue
+                    name = _read_mmdevice_friendly_name(dev_ptr, ole32, com)
+                    if name:
+                        result[key] = name
+                finally:
+                    _com_release(dev_ptr, com)
+        finally:
+            _com_release(enum_ptr, com)
+            if should_uninit:
+                ole32.CoUninitialize()
+    except Exception:
+        pass
+    return result
+
+
+def _get_windows_preferred_output_name() -> str:
+    """Повертає актуальну назву пристрою виводу Windows за замовчуванням через WinMM."""
+    if not hasattr(ctypes, "windll"):
+        return ""
+    try:
+        com = _get_core_audio_com()
+        winmm = ctypes.windll.winmm
+        dev_id = wintypes.UINT(0)
+        flags = wintypes.UINT(0)
+        # DRVM_MAPPER_PREFERRED_GET = 0x2015
+        res = winmm.waveOutMessage(wintypes.HANDLE(-1), 0x2015, ctypes.byref(dev_id), ctypes.byref(flags))
+        if res != 0:
+            return ""
+        num_devs = winmm.waveOutGetNumDevs()
+        if dev_id.value >= num_devs:
+            return ""
+
+        caps = com["WAVEOUTCAPSW"]()
         if winmm.waveOutGetDevCapsW(dev_id.value, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
             return str(caps.szPname or "").strip()
     except Exception:
@@ -578,101 +629,44 @@ def get_core_audio_active_device_names(data_flow: int = 0) -> Tuple[str, ...]:
         return ()
     names: List[str] = []
     try:
-        import uuid
-
+        com = _get_core_audio_com()
         ole32 = ctypes.windll.ole32
-
-        class _GUID(ctypes.Structure):
-            _fields_ = [
-                ("Data1", ctypes.c_uint32),
-                ("Data2", ctypes.c_uint16),
-                ("Data3", ctypes.c_uint16),
-                ("Data4", ctypes.c_ubyte * 8),
-            ]
-
-            def __init__(self, text: str) -> None:
-                u = uuid.UUID(text)
-                super().__init__(
-                    u.time_low,
-                    u.time_mid,
-                    u.time_hi_version,
-                    (ctypes.c_ubyte * 8)(*u.bytes[8:]),
-                )
-
-        class _PROPERTYKEY(ctypes.Structure):
-            _fields_ = [("fmtid", _GUID), ("pid", ctypes.c_uint32)]
-
-        class _PROPVARIANT(ctypes.Structure):
-            _fields_ = [
-                ("vt", ctypes.c_ushort),
-                ("r1", ctypes.c_ushort),
-                ("r2", ctypes.c_ushort),
-                ("r3", ctypes.c_ushort),
-                ("val", ctypes.c_void_p),
-                ("pad", ctypes.c_void_p),
-            ]
-
-        def _vtbl(ptr: ctypes.c_void_p, idx: int, restype, *argtypes):
-            table = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-            return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[idx])
-
-        def _release(ptr: Optional[ctypes.c_void_p]) -> None:
-            if ptr and ptr.value:
-                _vtbl(ptr, 2, ctypes.c_ulong)(ptr)
-
         hr_init = ole32.CoInitializeEx(None, 2)
         should_uninit = hr_init in (0, 1)
         enum_ptr = ctypes.c_void_p()
         col_ptr = ctypes.c_void_p()
         try:
-            clsid_enum = _GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}")
-            iid_enum = _GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
             hr = ole32.CoCreateInstance(
-                ctypes.byref(clsid_enum),
+                ctypes.byref(com["clsid_enum"]),
                 None,
                 1,
-                ctypes.byref(iid_enum),
+                ctypes.byref(com["iid_enum"]),
                 ctypes.byref(enum_ptr),
             )
             if hr != 0 or not enum_ptr.value:
                 return ()
-            enum_endpoints = _vtbl(
-                enum_ptr, 3, ctypes.c_long, ctypes.c_int, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)
-            )
+            enum_endpoints = _com_vtbl(enum_ptr, 3, com["enum_endpoints_fn"])
             # DEVICE_STATE_ACTIVE = 1
             if enum_endpoints(enum_ptr, int(data_flow), 1, ctypes.byref(col_ptr)) != 0 or not col_ptr.value:
                 return ()
             count = ctypes.c_uint32(0)
-            get_count = _vtbl(col_ptr, 3, ctypes.c_long, ctypes.POINTER(ctypes.c_uint32))
+            get_count = _com_vtbl(col_ptr, 3, com["get_count_fn"])
             if get_count(col_ptr, ctypes.byref(count)) != 0:
                 return ()
-            get_item = _vtbl(col_ptr, 4, ctypes.c_long, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))
-            pk = _PROPERTYKEY(_GUID("{a45c254e-df1c-4efd-8020-67d146a850e0}"), 14)
+            get_item = _com_vtbl(col_ptr, 4, com["get_item_fn"])
             for i in range(int(count.value)):
                 dev_ptr = ctypes.c_void_p()
-                store_ptr = ctypes.c_void_p()
-                pv = _PROPVARIANT()
                 try:
                     if get_item(col_ptr, i, ctypes.byref(dev_ptr)) != 0 or not dev_ptr.value:
                         continue
-                    open_store = _vtbl(dev_ptr, 4, ctypes.c_long, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))
-                    if open_store(dev_ptr, 0, ctypes.byref(store_ptr)) != 0 or not store_ptr.value:
-                        continue
-                    get_val = _vtbl(store_ptr, 5, ctypes.c_long, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT))
-                    if get_val(store_ptr, ctypes.byref(pk), ctypes.byref(pv)) == 0 and pv.vt == 31 and pv.val:
-                        name = str(ctypes.wstring_at(pv.val) or "").strip()
-                        if name:
-                            names.append(name)
+                    name = _read_mmdevice_friendly_name(dev_ptr, ole32, com)
+                    if name:
+                        names.append(name)
                 finally:
-                    try:
-                        ole32.PropVariantClear(ctypes.byref(pv))
-                    except Exception:
-                        pass
-                    _release(store_ptr)
-                    _release(dev_ptr)
+                    _com_release(dev_ptr, com)
         finally:
-            _release(col_ptr)
-            _release(enum_ptr)
+            _com_release(col_ptr, com)
+            _com_release(enum_ptr, com)
             if should_uninit:
                 ole32.CoUninitialize()
     except Exception:
@@ -1055,19 +1049,31 @@ def _apply_live_gain_block(
     chunk: np.ndarray,
     prev_gain: float,
     target_gain: float,
+    out: Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Застосовує плавну зміну гучності на аудіоблок (без клацань) + м'який tanh-лімітер."""
     if len(chunk) == 0:
         return chunk
     if prev_gain <= 0.0 and target_gain <= 0.0:
+        if out is not None:
+            out.fill(0.0)
+            return out
         return np.zeros_like(chunk)
     if abs(prev_gain - target_gain) < 1e-4:
         if abs(target_gain - 1.0) < 1e-4:
-            return np.clip(chunk, -1.0, 1.0)
-        scaled = chunk * np.float32(target_gain)
+            return np.clip(chunk, -1.0, 1.0, out=out)
+        if out is not None:
+            np.multiply(chunk, np.float32(target_gain), out=out)
+            scaled = out
+        else:
+            scaled = chunk * np.float32(target_gain)
     else:
         ramp = np.linspace(prev_gain, target_gain, len(chunk), dtype=np.float32)
-        scaled = chunk * (ramp[:, None] if chunk.ndim == 2 else ramp)
+        if out is not None:
+            np.multiply(chunk, ramp[:, None] if chunk.ndim == 2 else ramp, out=out)
+            scaled = out
+        else:
+            scaled = chunk * (ramp[:, None] if chunk.ndim == 2 else ramp)
     peak = float(np.max(np.abs(scaled)))
     if peak > 0.82:
         threshold = 0.82
@@ -1076,7 +1082,7 @@ def _apply_live_gain_block(
             excess = np.abs(scaled[mask]) - threshold
             compressed = threshold + 0.17 * np.tanh(excess / 0.30)
             scaled[mask] = np.sign(scaled[mask]) * compressed
-    return np.clip(scaled, -1.0, 1.0).astype(np.float32, copy=False)
+    return np.clip(scaled, -1.0, 1.0, out=out if out is scaled else None).astype(np.float32, copy=False)
 
 
 def _read_track_target_gain(trk: Union["_DeviceTrack", "_StreamingDeviceTrack"]) -> float:
@@ -1245,19 +1251,30 @@ def _resample_audio_fast(arr: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarra
             frac = frac[:, None]
         return ((1.0 - frac) * arr[idx0] + frac * arr[idx1]).astype(np.float32, copy=False)
 
+    src = arr
+    # За відсутності scipy.signal при даунсемплінгу додаємо легкий 3-точковий ФНЧ (0.25/0.5/0.25) проти аліасингу.
+    if n_in >= 4 and src_sr > int(round(dst_sr * 1.05)):
+        filtered = np.empty_like(arr, dtype=np.float32)
+        filtered[0] = arr[0]
+        filtered[-1] = arr[-1]
+        filtered[1:-1] = (
+            np.float32(0.25) * arr[:-2] + np.float32(0.5) * arr[1:-1] + np.float32(0.25) * arr[2:]
+        )
+        src = filtered
+
     pos = np.arange(n_out, dtype=np.float64) * (float(src_sr) / float(dst_sr))
     pos = np.minimum(pos, float(n_in - 1))
     i1 = np.floor(pos).astype(np.int64)
     t = (pos - i1).astype(np.float32)
-    if arr.ndim > 1:
+    if src.ndim > 1:
         t = t[:, None]
     i0 = np.maximum(i1 - 1, 0)
     i2 = np.minimum(i1 + 1, n_in - 1)
     i3 = np.minimum(i1 + 2, n_in - 1)
-    p0 = arr[i0]
-    p1 = arr[i1]
-    p2 = arr[i2]
-    p3 = arr[i3]
+    p0 = src[i0]
+    p1 = src[i1]
+    p2 = src[i2]
+    p3 = src[i3]
     t2 = t * t
     t3 = t2 * t
     out = 0.5 * (
@@ -1293,6 +1310,61 @@ def _trim_leading_silence(
     return arr[start_idx:] if start_idx > 0 else arr
 
 
+def _resolve_open_candidate_srs(dev_info: Dict[str, Any], preferred_sr: int) -> Tuple[List[int], bool]:
+    """
+    Визначає пріоритет частот дискретизації для відкриття аудіопотоку.
+    Для Windows MME звіряється з парним WASAPI-пристроєм, щоб не відкривати 48 кГц навушники у 44.1 кГц.
+    """
+    native_sr = int(dev_info.get("default_samplerate", 48000) or 48000)
+    dev_name = str(dev_info.get("name", "") or "").strip()
+    hostapi_idx = dev_info.get("hostapi")
+    is_mme = False
+    wasapi_sr = 0
+
+    if isinstance(hostapi_idx, int):
+        try:
+            hostapis = sd.query_hostapis()
+            if 0 <= hostapi_idx < len(hostapis) and "mme" in str(hostapis[hostapi_idx].get("name", "")).lower():
+                is_mme = True
+                wasapi_api_idx = next(
+                    (
+                        i
+                        for i, h in enumerate(hostapis)
+                        if str(h.get("name", "")).strip() == "Windows WASAPI"
+                    ),
+                    -1,
+                )
+                if wasapi_api_idx >= 0 and dev_name:
+                    low_name = dev_name.lower()
+                    for cand in sd.query_devices():
+                        if int(cand.get("max_output_channels", 0) or 0) <= 0:
+                            continue
+                        if int(cand.get("hostapi", -1)) != wasapi_api_idx:
+                            continue
+                        w_name = str(cand.get("name", "") or "").strip().lower()
+                        if w_name == low_name or (len(low_name) >= 26 and w_name.startswith(low_name[:26])):
+                            wasapi_sr = int(cand.get("default_samplerate", 0) or 0)
+                            break
+        except Exception:
+            pass
+
+    raw_srs: List[int] = []
+    if is_mme:
+        if wasapi_sr > 0:
+            raw_srs.append(wasapi_sr)
+        if preferred_sr in (44100, 48000, 96000):
+            raw_srs.append(int(preferred_sr))
+        raw_srs.extend((48000, native_sr, 44100, int(preferred_sr)))
+    else:
+        raw_srs.extend((native_sr, 48000, 44100, int(preferred_sr)))
+
+    candidate_srs: List[int] = []
+    for cand_sr in raw_srs:
+        if cand_sr > 0 and cand_sr not in candidate_srs:
+            candidate_srs.append(cand_sr)
+    return candidate_srs, is_mme
+
+
 class _PersistentDevicePlayer:
     """
     Постійний callback-потік для одного аудіопристрою:
@@ -1312,27 +1384,26 @@ class _PersistentDevicePlayer:
         self._broken = False
         self._closed = False
         self._stream: Optional[sd.OutputStream] = None
+        self._mix_buf: Optional[np.ndarray] = None
+        self._trk_buf: Optional[np.ndarray] = None
+        self._is_mme: bool = False
+        self.underflow_count: int = 0
         self.samplerate = 48000
         self.channels = 2
         self.dtype = "float32"
         self._open(preferred_sr)
 
     def _open(self, preferred_sr: int) -> None:
-        candidate_srs: List[int] = []
+        dev_info: Dict[str, Any] = {}
         max_out_ch = 2
         dev_name = ""
         try:
-            dev_info = sd.query_devices(self.device_idx, "output")
+            dev_info = dict(sd.query_devices(self.device_idx, "output") or {})
             dev_name = str(dev_info.get("name", "") or "").strip()
-            native_sr = int(dev_info.get("default_samplerate", 48000) or 48000)
-            if native_sr > 0:
-                candidate_srs.append(native_sr)
             max_out_ch = max(1, int(dev_info.get("max_output_channels", 2) or 2))
         except Exception:
             pass
-        for cand_sr in (48000, 44100, int(preferred_sr)):
-            if cand_sr > 0 and cand_sr not in candidate_srs:
-                candidate_srs.append(cand_sr)
+        candidate_srs, self._is_mme = _resolve_open_candidate_srs(dev_info, int(preferred_sr))
 
         channel_candidates = (2, 1) if max_out_ch >= 2 else (1,)
         dtype_candidates = ("int32", "float32") if self.requested_format == "int32" else ("float32", "int32")
@@ -1344,13 +1415,17 @@ class _PersistentDevicePlayer:
                         self.samplerate = target_sr
                         self.channels = ch
                         self.dtype = dt
-                        stream = sd.OutputStream(
-                            samplerate=target_sr,
-                            channels=ch,
-                            dtype=dt,
-                            device=self.device_idx,
-                            callback=self._callback,
-                        )
+                        stream_kwargs: Dict[str, Any] = {
+                            "samplerate": target_sr,
+                            "channels": ch,
+                            "dtype": dt,
+                            "device": self.device_idx,
+                            "callback": self._callback,
+                        }
+                        if self._is_mme:
+                            stream_kwargs["blocksize"] = 2048
+                            stream_kwargs["latency"] = 0.35
+                        stream = sd.OutputStream(**stream_kwargs)
                         stream.start()
                         self._stream = stream
                         now = time.monotonic()
@@ -1368,13 +1443,35 @@ class _PersistentDevicePlayer:
         )
         raise RuntimeError(f"Cannot open audio device {self.device_idx}: {last_exc}")
 
+    def _ensure_mix_buf(self, frames: int) -> np.ndarray:
+        buf = getattr(self, "_mix_buf", None)
+        if buf is None or buf.shape[0] < frames or buf.shape[1] != self.channels:
+            buf = np.zeros((max(frames, 2048), self.channels), dtype=np.float32)
+            self._mix_buf = buf
+        view = buf[:frames]
+        view.fill(0.0)
+        return view
+
+    def _ensure_trk_buf(self, frames: int) -> np.ndarray:
+        buf = getattr(self, "_trk_buf", None)
+        if buf is None or buf.shape[0] < frames or buf.shape[1] != self.channels:
+            buf = np.zeros((max(frames, 2048), self.channels), dtype=np.float32)
+            self._trk_buf = buf
+        view = buf[:frames]
+        view.fill(0.0)
+        return view
+
     def _callback(self, outdata: np.ndarray, frames: int, time_info, status) -> None:
         self._last_callback_at = time.monotonic()
-        mix = np.zeros((frames, self.channels), dtype=np.float32)
+        if status and getattr(status, "output_underflow", False):
+            self.underflow_count = int(getattr(self, "underflow_count", 0)) + 1
         completed: List[threading.Event] = []
         with self._lock:
-            if self._tracks:
-                self._last_active_at = time.monotonic()
+            if not self._tracks:
+                outdata.fill(0)
+                return
+            self._last_active_at = self._last_callback_at
+            mix = self._ensure_mix_buf(frames)
             remaining_tracks: List[Union[_DeviceTrack, _StreamingDeviceTrack]] = []
             for trk in self._tracks:
                 target_gain = _read_track_target_gain(trk)
@@ -1386,15 +1483,14 @@ class _PersistentDevicePlayer:
                             fade_n = min(frames, max(0, rem), 64)
                             if fade_n > 0:
                                 chunk = head[trk.cursor : trk.cursor + fade_n]
-                                mix[:fade_n] += _apply_live_gain_block(chunk, trk.current_gain, 0.0)
+                                scratch = self._ensure_trk_buf(fade_n)
+                                mix[:fade_n] += _apply_live_gain_block(chunk, trk.current_gain, 0.0, out=scratch)
                         trk.current_gain = 0.0
                         trk.chunks.clear()
                         completed.append(trk.done_event)
                         continue
                     written = 0
-                    trk_buf: Optional[np.ndarray] = None
-                    if trk.volume_getter is not None:
-                        trk_buf = np.zeros((frames, self.channels), dtype=np.float32)
+                    trk_buf = self._ensure_trk_buf(frames) if trk.volume_getter is not None else None
                     while written < frames and trk.chunks:
                         head = trk.chunks[0]
                         rem = len(head) - trk.cursor
@@ -1415,7 +1511,9 @@ class _PersistentDevicePlayer:
                             trk.chunks.popleft()
                             trk.cursor = 0
                     if trk_buf is not None and written > 0:
-                        mix[:written] += _apply_live_gain_block(trk_buf[:written], trk.current_gain, target_gain)
+                        mix[:written] += _apply_live_gain_block(
+                            trk_buf[:written], trk.current_gain, target_gain, out=trk_buf[:written]
+                        )
                         trk.current_gain = target_gain
                     elif trk.volume_getter is not None:
                         trk.current_gain = target_gain
@@ -1433,14 +1531,16 @@ class _PersistentDevicePlayer:
                     fade_n = min(frames, rem, 64)
                     if fade_n > 0:
                         chunk = trk.audio[trk.cursor : trk.cursor + fade_n]
-                        mix[:fade_n] += _apply_live_gain_block(chunk, trk.current_gain, 0.0)
+                        scratch = self._ensure_trk_buf(fade_n)
+                        mix[:fade_n] += _apply_live_gain_block(chunk, trk.current_gain, 0.0, out=scratch)
                     trk.current_gain = 0.0
                     completed.append(trk.done_event)
                     continue
                 take = min(frames, rem)
                 seg = trk.audio[trk.cursor : trk.cursor + take]
                 if trk.volume_getter is not None:
-                    mix[:take] += _apply_live_gain_block(seg, trk.current_gain, target_gain)
+                    scratch = self._ensure_trk_buf(take)
+                    mix[:take] += _apply_live_gain_block(seg, trk.current_gain, target_gain, out=scratch)
                     trk.current_gain = target_gain
                 else:
                     mix[:take] += seg
@@ -1450,13 +1550,13 @@ class _PersistentDevicePlayer:
                 else:
                     remaining_tracks.append(trk)
             self._tracks = remaining_tracks
+            np.clip(mix, -1.0, 1.0, out=mix)
+            if self.dtype == "int32":
+                outdata[:] = np.rint(mix * 2147483647.0).astype(np.int32)
+            else:
+                outdata[:] = mix
         for evt in completed:
             evt.set()
-        np.clip(mix, -1.0, 1.0, out=mix)
-        if self.dtype == "int32":
-            outdata[:] = np.rint(mix * 2147483647.0).astype(np.int32)
-        else:
-            outdata[:] = mix
 
     def is_alive(self) -> bool:
         with self._lock:
@@ -1964,53 +2064,67 @@ class DualAudioRouter:
         stopped_sent = False
         last_dev_poll = time.monotonic()
         last_snap = _core_audio_snapshot() if hot_swap is not None else None
+        underflows_start = {id(h._player): int(getattr(h._player, "underflow_count", 0)) for h in local_handles}
+        seen_players = {id(h._player): h._player for h in local_handles}
 
-        while any(not h.is_done() for h in local_handles) or (
-            vban_handle is not None and not vban_handle.done_event.is_set()
-        ):
-            if self._should_stop():
-                if not stopped_sent:
-                    stopped_sent = True
-                    for h in local_handles:
-                        h.stop()
-                    if vban_handle is not None:
-                        vban_handle.stop()
-                if vban_handle is not None:
-                    vban_handle.wait(timeout=0.2)
+        try:
+            while any(not h.is_done() for h in local_handles) or (
+                vban_handle is not None and not vban_handle.done_event.is_set()
+            ):
                 for h in local_handles:
-                    h.wait(timeout=0.1)
-                break
+                    seen_players.setdefault(id(h._player), h._player)
+                    underflows_start.setdefault(id(h._player), int(getattr(h._player, "underflow_count", 0)))
+                if self._should_stop():
+                    if not stopped_sent:
+                        stopped_sent = True
+                        for h in local_handles:
+                            h.stop()
+                        if vban_handle is not None:
+                            vban_handle.stop()
+                    if vban_handle is not None:
+                        vban_handle.wait(timeout=0.2)
+                    for h in local_handles:
+                        h.wait(timeout=0.1)
+                    break
 
-            now = time.monotonic()
-            stalled_handles = [h for h in local_handles if not h.is_done() and h._player.is_stalled(0.45)]
-            if hot_swap is None:
-                if stalled_handles:
-                    for h in stalled_handles:
-                        h.mark_done()
-                        self._close_player_for_device(h._player.device_idx, abort=True)
+                now = time.monotonic()
+                stalled_handles = [h for h in local_handles if not h.is_done() and h._player.is_stalled(0.45)]
+                if hot_swap is None:
+                    if stalled_handles:
+                        for h in stalled_handles:
+                            h.mark_done()
+                            self._close_player_for_device(h._player.device_idx, abort=True)
+                    self._stop_event.wait(timeout=0.015)
+                    continue
+
+                if stalled_handles or (now - last_dev_poll >= 0.40):
+                    last_dev_poll = now
+                    core_defaults = _get_core_audio_default_output_names()
+                    snap = _core_audio_snapshot(core_defaults)
+                    snap_changed = last_snap is not None and snap != last_snap
+                    last_snap = snap
+
+                    sec_stalled = any(h in stalled_handles for h in hot_swap.sec_handles)
+                    prim_stalled = hot_swap.prim_handle is not None and hot_swap.prim_handle in stalled_handles
+                    if snap_changed or sec_stalled or prim_stalled:
+                        self._handle_live_output_change(
+                            hot_swap,
+                            local_handles,
+                            core_defaults,
+                            snap_changed=snap_changed,
+                            sec_stalled=sec_stalled,
+                            prim_stalled=prim_stalled,
+                        )
+
                 self._stop_event.wait(timeout=0.015)
-                continue
-
-            if stalled_handles or (now - last_dev_poll >= 0.10):
-                last_dev_poll = now
-                core_defaults = _get_core_audio_default_output_names()
-                snap = _core_audio_snapshot(core_defaults)
-                snap_changed = last_snap is not None and snap != last_snap
-                last_snap = snap
-
-                sec_stalled = any(h in stalled_handles for h in hot_swap.sec_handles)
-                prim_stalled = hot_swap.prim_handle is not None and hot_swap.prim_handle in stalled_handles
-                if snap_changed or sec_stalled or prim_stalled:
-                    self._handle_live_output_change(
-                        hot_swap,
-                        local_handles,
-                        core_defaults,
-                        snap_changed=snap_changed,
-                        sec_stalled=sec_stalled,
-                        prim_stalled=prim_stalled,
+        finally:
+            for pid_key, player in seen_players.items():
+                delta = int(getattr(player, "underflow_count", 0)) - underflows_start.get(pid_key, 0)
+                if delta > 0:
+                    _log_audio(
+                        f"[AudioRouter] Попередження: виявлено {delta} пропусків аудіобуфера (underflow) "
+                        f"на пристрої idx={getattr(player, 'device_idx', None)} (sr={getattr(player, 'samplerate', 0)})."
                     )
-
-            self._stop_event.wait(timeout=0.015)
 
     def _notify_playback_queued(
         self,
