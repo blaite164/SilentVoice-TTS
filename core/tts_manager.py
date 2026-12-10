@@ -826,6 +826,26 @@ class TTSEngineManager(
                     print(f"[TTSWarmup] Попередній прогрів {provider} пропущено: {exc}", file=sys.stderr, flush=True)
                 time.sleep(0.04)
 
+            if pending_targets and any(
+                item[0] in ("silero", "holos", "teratts", "omnivoice", "qwen3_tts", "zonos3_mini")
+                for item in pending_targets
+            ):
+                # Перед завантаженням важких C-розширень (torch/CUDA) підтягуємо легкі чисті Python-модулі UI/логіки,
+                # щоб перемикання вкладок (напр. AI Орфографія) не чекало глобальний import-lock PyTorch.
+                for _mod_name in (
+                    "core.ai_corrector",
+                    "core.local_llm",
+                    "core.voice_presets",
+                    "core.selection_reader",
+                    "core.ocr_engine",
+                    "core.telegram_silero",
+                ):
+                    try:
+                        if _mod_name not in sys.modules:
+                            importlib.import_module(_mod_name)
+                    except Exception:
+                        pass
+
             for engine_id, voice_id, cache_key, role in pending_targets:
                 if self._is_ui_recently_active(2.0):
                     if retry < 20:

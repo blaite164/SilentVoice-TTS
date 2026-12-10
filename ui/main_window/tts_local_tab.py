@@ -167,6 +167,7 @@ class TtsLocalTabMixin:
         return page
 
     def _on_tts_tab_changed(self, idx: int) -> None:
+        tts_manager.notify_ui_interaction()
         self._ensure_tts_tab_built(idx, sync_selectors=True)
 
     def _ensure_tts_tab_built(self, idx: int, *, sync_selectors: bool = True) -> bool:

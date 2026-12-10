@@ -1248,6 +1248,53 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             )
             self.assertFalse(xenia_snap["dsp"]["gate_enabled"])
 
+    def test_heavy_warmup_preloads_lightweight_ui_modules_before_torch(self) -> None:
+        import sys
+        import queue
+        from unittest.mock import MagicMock
+        from core.tts_manager import TTSEngineManager
+
+        mgr = TTSEngineManager.__new__(TTSEngineManager)
+        mgr._running = True
+        mgr._is_synthesizing = False
+        mgr._active_downloads = 0
+        mgr._queue = queue.Queue()
+        mgr._warmed_models = set()
+        mgr._last_ui_interaction_ts = 0.0
+        mgr.status_changed = MagicMock()
+
+        call_order: list[str] = []
+
+        def _fake_import(name: str):
+            call_order.append(f"import:{name}")
+            return sys.modules.get(name)
+
+        def _fake_dispatch(eid: str, vid: str, txt: str, spd: float):
+            call_order.append(f"synth:{eid}")
+            return np.zeros(16, dtype=np.float32), 48000
+
+        with (
+            patch.object(mgr, "_resolve_local_warmup_targets", return_value=[("silero", "silero_ru_eugene", "k.pt", "primary")]),
+            patch.object(mgr, "_resolve_online_warmup_targets", return_value=[]),
+            patch.object(mgr, "_get_system_resources_for_warmup", return_value=(8192, False, 5.0)),
+            patch.object(mgr, "_is_ui_recently_active", return_value=False),
+            patch.object(mgr, "_prewarm_dsp_libs"),
+            patch.object(mgr, "_synthesize_dispatch", side_effect=_fake_dispatch),
+            patch("core.tts_manager.audio_router") as mock_router,
+            patch("core.tts_manager.importlib.import_module", side_effect=_fake_import),
+            patch.dict(sys.modules),
+        ):
+            mock_router.is_playing = False
+            sys.modules.pop("core.ai_corrector", None)
+            sys.modules.pop("core.local_llm", None)
+            mgr._run_smart_warmup_locked("startup", 0)
+
+        self.assertIn("import:core.ai_corrector", call_order)
+        self.assertIn("import:core.local_llm", call_order)
+        self.assertIn("synth:silero", call_order)
+        self.assertLess(call_order.index("import:core.ai_corrector"), call_order.index("synth:silero"))
+        self.assertLess(call_order.index("import:core.local_llm"), call_order.index("synth:silero"))
+
     def test_holos_fast_stress_trie_lookup_avoids_stanza_import(self) -> None:
         import sys
         from core.tts_manager import TTSEngineManager

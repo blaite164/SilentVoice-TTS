@@ -344,7 +344,7 @@ class MainWindow(
                 QTimer.singleShot(150, lambda: obs_server.start(int(config.get("obs_port", 8765))))
             self._ollama_install_check_timer.start()
 
-        QTimer.singleShot(250, lambda: tts_manager.schedule_smart_warmup(0.5, "startup"))
+        QTimer.singleShot(250, lambda: tts_manager.schedule_smart_warmup(3.5, "startup"))
         QTimer.singleShot(350, self._check_post_update_notice)
         QTimer.singleShot(550, self._auto_connect_silero_bot)
         QTimer.singleShot(750, self._auto_sync_all_online_providers)

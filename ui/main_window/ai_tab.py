@@ -804,11 +804,24 @@ class AiTabMixin:
         if not buttons:
             return
         install_btn, remove_btn = buttons
-        defer_path_scan = bool(getattr(self, "_building_initial_ui", False)) and QApplication.platformName() != "offscreen"
-        installed = self._ollama_executable(allow_path_scan=not defer_path_scan) is not None
-        if defer_path_scan and not installed and not getattr(self, "_ollama_bg_probe_scheduled", False):
+        is_offscreen = QApplication.platformName() == "offscreen"
+        try:
+            exe_path = self._ollama_executable(allow_path_scan=is_offscreen)
+        except TypeError:
+            exe_path = self._ollama_executable()
+        installed = exe_path is not None
+        if not is_offscreen and not installed and not getattr(self, "_ollama_bg_probe_scheduled", False):
             self._ollama_bg_probe_scheduled = True
-            QTimer.singleShot(550, lambda: threading.Thread(target=self._ollama_executable, daemon=True, name="OllamaExeProbe").start())
+
+            def _probe_path() -> None:
+                found = self._ollama_executable(allow_path_scan=True)
+                if found is not None:
+                    try:
+                        QTimer.singleShot(0, self, self._refresh_all_ollama_install_buttons)
+                    except Exception:
+                        pass
+
+            threading.Thread(target=_probe_path, daemon=True, name="OllamaExeProbe").start()
         install_btn.setVisible(not installed)
         remove_btn.setVisible(installed)
 
