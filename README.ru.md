@@ -14,7 +14,7 @@
 Справка: [FAQ и решение проблем](docs/FAQ.ru.md) · [Безопасность и приватность](SECURITY.md) · [История изменений](CHANGELOG.md)
 
 <p align="center">
-  <a href="https://github.com/blaite164/SilentVoice-TTS/releases/latest">
+  <a href="https://gitlab.com/blaite164/silentvoice-tts/-/releases/permalink/latest">
     <img alt="Скачать" src="https://img.shields.io/github/downloads/blaite164/SilentVoice-TTS/total?style=for-the-badge&label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=2EA44F&logo=windows&logoColor=white">
   </a>
 </p>
