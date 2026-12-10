@@ -91,7 +91,6 @@ jobs:
           generate_release_notes: true
           files: |
             dist/installer/SilentVoice_Setup_*.exe
-            dist/installer/SHA256SUMS.txt
 
       - name: Mirror Release to GitLab (optional, requires GITLAB_TOKEN secret)
         if: startsWith(github.ref, 'refs/tags/v')

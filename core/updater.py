@@ -274,8 +274,10 @@ def _check_github_release(slug: str, proxies: Optional[dict], timeout: float) ->
         installer_size = int(exe_asset.get("size", 0) or 0)
         digest_field = str(exe_asset.get("digest", "") or "").strip()
 
-    checksums_text = _fetch_text_quiet(sums_url, proxies) if sums_url else ""
-    sha256 = _extract_sha256_for_asset(installer_name, digest_field, notes, checksums_text)
+    sha256 = _extract_sha256_for_asset(installer_name, digest_field, notes)
+    if not sha256 and sums_url and is_newer_version(version, APP_VERSION):
+        checksums_text = _fetch_text_quiet(sums_url, proxies)
+        sha256 = _extract_sha256_for_asset(installer_name, digest_field, notes, checksums_text)
 
     return UpdateReleaseInfo(
         version=version,
@@ -343,8 +345,10 @@ def _check_gitlab_release(host: str, slug: str, proxies: Optional[dict], timeout
         elif "sha256" in low_check or "checksum" in low_check:
             sums_url = url
 
-    checksums_text = _fetch_text_quiet(sums_url, proxies) if sums_url else ""
-    sha256 = _extract_sha256_for_asset(installer_name, "", notes, checksums_text)
+    sha256 = _extract_sha256_for_asset(installer_name, "", notes)
+    if not sha256 and sums_url and is_newer_version(version, APP_VERSION):
+        checksums_text = _fetch_text_quiet(sums_url, proxies)
+        sha256 = _extract_sha256_for_asset(installer_name, "", notes, checksums_text)
 
     return UpdateReleaseInfo(
         version=version,

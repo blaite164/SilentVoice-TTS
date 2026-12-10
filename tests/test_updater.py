@@ -216,6 +216,100 @@ class UpdaterUxTests(unittest.TestCase):
         self.assertIn("/LANG=ja", updater.build_installer_args(silent=True, ui_lang="ja"))
         self.assertIn("/LANG=pt_br", updater.build_installer_args(silent=True, ui_lang="pt-BR"))
 
+    def test_check_github_release_skips_sha256sums_download_when_digest_or_same_version(self) -> None:
+        digest = "b" * 64
+        sums_url = "https://example.invalid/SHA256SUMS.txt"
+
+        class _FakeApiResp:
+            def __init__(self, payload: dict) -> None:
+                self.status_code = 200
+                self._payload = payload
+
+            def json(self) -> dict:
+                return self._payload
+
+        # 1) Новіша версія з asset.digest -> SHA256SUMS.txt не завантажується
+        payload_with_digest = {
+            "tag_name": "v99.0.0",
+            "name": "v99.0.0",
+            "body": "",
+            "html_url": "https://example.invalid/releases/v99.0.0",
+            "assets": [
+                {
+                    "name": "SilentVoice_Setup_99.0.0.exe",
+                    "browser_download_url": "https://example.invalid/SilentVoice_Setup_99.0.0.exe",
+                    "size": 12345,
+                    "digest": f"sha256:{digest}",
+                },
+                {"name": "SHA256SUMS.txt", "browser_download_url": sums_url},
+            ],
+        }
+        with (
+            mock.patch.object(updater.requests, "get", return_value=_FakeApiResp(payload_with_digest)),
+            mock.patch.object(updater, "_fetch_text_quiet", side_effect=AssertionError("Should not download SHA256SUMS.txt")) as m_fetch,
+        ):
+            info = updater._check_github_release("owner/repo", proxies=None, timeout=5.0)
+        self.assertEqual(info.sha256, digest)
+        m_fetch.assert_not_called()
+
+        # 2) Та сама версія без digest -> SHA256SUMS.txt не завантажується
+        payload_same_ver = {
+            "tag_name": f"v{updater.APP_VERSION}",
+            "name": f"v{updater.APP_VERSION}",
+            "body": "",
+            "html_url": "https://example.invalid/releases/same",
+            "assets": [
+                {
+                    "name": f"SilentVoice_Setup_{updater.APP_VERSION}.exe",
+                    "browser_download_url": "https://example.invalid/same.exe",
+                    "size": 12345,
+                },
+                {"name": "SHA256SUMS.txt", "browser_download_url": sums_url},
+            ],
+        }
+        with (
+            mock.patch.object(updater.requests, "get", return_value=_FakeApiResp(payload_same_ver)),
+            mock.patch.object(updater, "_fetch_text_quiet", side_effect=AssertionError("Should not download SHA256SUMS.txt")) as m_fetch,
+        ):
+            info_same = updater._check_github_release("owner/repo", proxies=None, timeout=5.0)
+        self.assertEqual(info_same.sha256, "")
+        m_fetch.assert_not_called()
+
+        # 3) Новіша версія без digest і без хешу в описі -> запасне завантаження SHA256SUMS.txt 1 раз
+        fallback_digest = "c" * 64
+        payload_fallback = {
+            "tag_name": "v99.0.1",
+            "name": "v99.0.1",
+            "body": "",
+            "html_url": "https://example.invalid/releases/v99.0.1",
+            "assets": [
+                {
+                    "name": "SilentVoice_Setup_99.0.1.exe",
+                    "browser_download_url": "https://example.invalid/SilentVoice_Setup_99.0.1.exe",
+                    "size": 12345,
+                },
+                {"name": "SHA256SUMS.txt", "browser_download_url": sums_url},
+            ],
+        }
+        with (
+            mock.patch.object(updater.requests, "get", return_value=_FakeApiResp(payload_fallback)),
+            mock.patch.object(
+                updater,
+                "_fetch_text_quiet",
+                return_value=f"{fallback_digest}  SilentVoice_Setup_99.0.1.exe\n",
+            ) as m_fetch,
+        ):
+            info_fb = updater._check_github_release("owner/repo", proxies=None, timeout=5.0)
+        self.assertEqual(info_fb.sha256, fallback_digest)
+        m_fetch.assert_called_once_with(sums_url, None)
+
+    def test_release_workflow_does_not_attach_sha256sums_to_github_release(self) -> None:
+        wf_path = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "release.yml"
+        wf_text = wf_path.read_text(encoding="utf-8")
+        pub_block = wf_text.split("- name: Publish GitHub Release", 1)[1].split("- name: Mirror Release to GitLab", 1)[0]
+        self.assertIn("dist/installer/SilentVoice_Setup_*.exe", pub_block)
+        self.assertNotIn("SHA256SUMS.txt", pub_block)
+
 
 if __name__ == "__main__":
     unittest.main()
