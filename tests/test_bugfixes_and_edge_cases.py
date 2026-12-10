@@ -1190,15 +1190,29 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
 
         fake_cfg: dict = {}
         with patch.object(config, "get", side_effect=lambda k, d=None: fake_cfg.get(k, d)):
-            for noisy_v in ("silero_ru_kseniya", "silero_ru_aidar", "silero_ru_baya"):
-                dsp = get_engine_dsp_settings("silero", noisy_v)
-                self.assertTrue(dsp["gate_enabled"], noisy_v)
-                self.assertTrue(dsp["enabled"], noisy_v)
+            for eng_id, vid in (
+                ("silero", "silero_ru_kseniya"),
+                ("silero", "silero_ru_aidar"),
+                ("silero", "silero_ru_baya"),
+                ("silero", "silero_ua_lada"),
+                ("piper", "piper_ru_irina"),
+                ("piper", "piper_ru_dmitri"),
+                ("piper", "piper_ru_ruslan"),
+            ):
+                dsp = get_engine_dsp_settings(eng_id, vid)
+                self.assertTrue(dsp["gate_enabled"], f"{eng_id}:{vid}")
+                self.assertTrue(dsp["enabled"], f"{eng_id}:{vid}")
                 self.assertEqual(dsp["gate_db"], -45.0)
-            for clean_v in ("silero_ru_xenia", "silero_ru_eugene", "silero_ua_tetiana"):
-                dsp = get_engine_dsp_settings("silero", clean_v)
-                self.assertFalse(dsp["gate_enabled"], clean_v)
-                self.assertFalse(dsp["enabled"], clean_v)
+            for eng_id, vid in (
+                ("silero", "silero_ru_xenia"),
+                ("silero", "silero_ru_eugene"),
+                ("silero", "silero_ua_tetiana"),
+                ("piper", "piper_ua_tetiana"),
+                ("piper", "piper_en_amy"),
+            ):
+                dsp = get_engine_dsp_settings(eng_id, vid)
+                self.assertFalse(dsp["gate_enabled"], f"{eng_id}:{vid}")
+                self.assertFalse(dsp["enabled"], f"{eng_id}:{vid}")
 
     def test_forced_noise_gate_applies_in_selection_and_twitch_even_if_disabled_in_dsp_tab(self) -> None:
         from core.tts_manager import TTSEngineManager
@@ -1214,7 +1228,19 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                     "enabled": False,
                     "gate_enabled": False,
                     "gate_db": -45.0,
-                }
+                },
+                "silero::ua_lada": {
+                    "volume": 100,
+                    "enabled": False,
+                    "gate_enabled": False,
+                    "gate_db": -45.0,
+                },
+                "piper::ru": {
+                    "volume": 100,
+                    "enabled": False,
+                    "gate_enabled": False,
+                    "gate_db": -45.0,
+                },
             },
         }
         with patch("core.tts_manager.config.get", side_effect=lambda k, d=None: fake_cfg.get(k, d)):
@@ -1222,23 +1248,32 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             main_snap = mgr._capture_queue_snapshot()
             self.assertFalse(main_snap["dsp"]["gate_enabled"])
 
-            # 2. Читання виділеного тексту / OCR — нойз-гейт для Kseniya/Aidar/Baya завжди ON
-            sel_snap = mgr._capture_queue_snapshot(
-                engine_override="silero",
-                voice_override="silero_ru_kseniya",
-                is_selection_reader=True,
-            )
-            self.assertTrue(sel_snap["dsp"]["gate_enabled"])
-            self.assertTrue(sel_snap["dsp"]["enabled"])
+            # 2. Читання виділеного тексту / OCR — нойз-гейт для Kseniya/Aidar/Baya/Lada/RU Piper завжди ON
+            for eng_id, vid in (
+                ("silero", "silero_ru_kseniya"),
+                ("silero", "silero_ua_lada"),
+                ("piper", "piper_ru_irina"),
+            ):
+                sel_snap = mgr._capture_queue_snapshot(
+                    engine_override=eng_id,
+                    voice_override=vid,
+                    is_selection_reader=True,
+                )
+                self.assertTrue(sel_snap["dsp"]["gate_enabled"], f"sel {eng_id}:{vid}")
+                self.assertTrue(sel_snap["dsp"]["enabled"], f"sel {eng_id}:{vid}")
 
-            # 3. Twitch-чат / правила команд — нойз-гейт для Aidar/Baya також завжди ON
-            tw_snap = mgr._capture_queue_snapshot(
-                engine_override="silero",
-                voice_override="silero_ru_aidar",
-                is_viewer_chat=True,
-            )
-            self.assertTrue(tw_snap["dsp"]["gate_enabled"])
-            self.assertTrue(tw_snap["dsp"]["enabled"])
+            # 3. Twitch-чат / правила команд — нойз-гейт для Aidar/Baya/Dmitri також завжди ON
+            for eng_id, vid in (
+                ("silero", "silero_ru_aidar"),
+                ("piper", "piper_ru_dmitri"),
+            ):
+                tw_snap = mgr._capture_queue_snapshot(
+                    engine_override=eng_id,
+                    voice_override=vid,
+                    is_viewer_chat=True,
+                )
+                self.assertTrue(tw_snap["dsp"]["gate_enabled"], f"tw {eng_id}:{vid}")
+                self.assertTrue(tw_snap["dsp"]["enabled"], f"tw {eng_id}:{vid}")
 
             # 4. Чистий голос (Xenia) лишається без примусового нойз-гейту
             xenia_snap = mgr._capture_queue_snapshot(

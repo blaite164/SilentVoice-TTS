@@ -87,6 +87,10 @@ _SILERO_NOISY_RU_VOICES = frozenset({
     "silero_ru_baya",
 })
 
+_SILERO_NOISE_GATE_VOICES = _SILERO_NOISY_RU_VOICES | frozenset({
+    "silero_ua_lada",
+})
+
 
 def _make_gate_default_dsp() -> Dict[str, Any]:
     defaults = dict(DEFAULT_DSP_SETTINGS)
@@ -96,9 +100,18 @@ def _make_gate_default_dsp() -> Dict[str, Any]:
     return defaults
 
 
-def is_silero_noisy_ru_voice(engine_id: str, voice_id: str = "") -> bool:
-    """Повертає True для шумних російських голосів Silero, де нойз-гейт потрібен за замовчуванням."""
-    return str(engine_id or "").strip() == "silero" and str(voice_id or "").strip() in _SILERO_NOISY_RU_VOICES
+def is_default_noise_gate_voice(engine_id: str, voice_id: str = "") -> bool:
+    """Повертає True для голосів, де нойз-гейт потрібен за замовчуванням (Silero RU/Lada та всі RU Piper)."""
+    eid = str(engine_id or "").strip()
+    vid = str(voice_id or "").strip()
+    if eid == "silero":
+        return vid in _SILERO_NOISE_GATE_VOICES
+    if eid == "piper":
+        return vid.startswith("piper_ru_")
+    return False
+
+
+is_silero_noisy_ru_voice = is_default_noise_gate_voice
 
 
 def ensure_forced_noise_gate_dsp(
@@ -108,9 +121,9 @@ def ensure_forced_noise_gate_dsp(
 ) -> Optional[Dict[str, Any]]:
     """
     Примусово увімкнутий нойз-гейт для режимів без власної панелі DSP (читання виділеного тексту,
-    OCR, чат Twitch тощо) на шумних голосах Silero RU — без впливу на вкладку налаштувань DSP.
+    OCR, чат Twitch тощо) на голосах із фоновим шумом — без впливу на вкладку налаштувань DSP.
     """
-    if not is_silero_noisy_ru_voice(engine_id, voice_id):
+    if not is_default_noise_gate_voice(engine_id, voice_id):
         return dsp
     out = dict(dsp) if isinstance(dsp, dict) else _make_gate_default_dsp()
     out["enabled"] = True
@@ -121,7 +134,7 @@ def ensure_forced_noise_gate_dsp(
 
 
 def _resolve_dsp_key_and_defaults(engine_id: str, voice_id: str = "") -> Tuple[str, Dict[str, Any]]:
-    """Визначає ключ збереження DSP та дефолтний пресет (для Chirp, шумних Silero RU та кастомного Edge-голосу)."""
+    """Визначає ключ збереження DSP та дефолтний пресет (для Chirp, шумних Silero/Piper та кастомного Edge-голосу)."""
     v_str = str(voice_id or "").strip()
     if v_str.endswith("::custom"):
         defaults = dict(CUSTOM_EDGE_UK_DSP)
@@ -130,6 +143,10 @@ def _resolve_dsp_key_and_defaults(engine_id: str, voice_id: str = "") -> Tuple[s
         return f"{engine_id}::chirp", _make_gate_default_dsp()
     if engine_id == "silero" and v_str in _SILERO_NOISY_RU_VOICES:
         return f"{engine_id}::ru_noisy", _make_gate_default_dsp()
+    if engine_id == "silero" and v_str == "silero_ua_lada":
+        return f"{engine_id}::ua_lada", _make_gate_default_dsp()
+    if engine_id == "piper" and v_str.startswith("piper_ru_"):
+        return f"{engine_id}::ru", _make_gate_default_dsp()
     return engine_id, dict(DEFAULT_DSP_SETTINGS)
 
 
