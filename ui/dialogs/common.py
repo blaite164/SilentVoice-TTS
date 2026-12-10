@@ -1909,8 +1909,8 @@ class HelpButton(QPushButton):
             "{hk_conversation}": str(config.get("hotkey_conversation_mode", "Ctrl+Shift+Space")),
             "{hk_send}": str(config.get("hotkey_send", "Enter")),
             "{hk_cancel}": str(config.get("hotkey_cancel", "Esc")),
-            "{hk_stop}": str(config.get("hotkey_stop_tts", "Ctrl+Shift+S")),
-            "{hk_repeat}": str(config.get("hotkey_repeat_last", "Ctrl+Shift+R")),
+            "{hk_stop}": str(config.get("hotkey_stop_tts", "Alt+Shift+S")),
+            "{hk_repeat}": str(config.get("hotkey_repeat_last", "Alt+Shift+R")),
         }
         for k, v in replacements.items():
             if k in txt:

@@ -1763,5 +1763,12 @@
   "ocr.appearance_btn": "🎨 Apparence de la fenêtre",
   "ocr.appearance.title": "🎨 Apparence de la fenêtre OCR",
   "ocr.appearance.bg_opacity": "Opacité de l'arrière-plan :",
-  "ocr.window.preview_sample": "Bonjour ! Voici à quoi ressemblera la fenêtre du texte reconnu (OCR).\nVous pouvez modifier la police, les couleurs, l'opacité ou la déplacer à la souris."
+  "ocr.window.preview_sample": "Bonjour ! Voici à quoi ressemblera la fenêtre du texte reconnu (OCR).\nVous pouvez modifier la police, les couleurs, l'opacité ou la déplacer à la souris.",
+  "hk.conflict.title": "Conflit de raccourci",
+  "hk.conflict.msg": "Le raccourci « {hk} » est déjà attribué à :\n{targets}\n\nL'attribuer quand même ?",
+  "hk.conflict.assign_anyway": "Attribuer quand même",
+  "hk.conflict.choose_other": "Choisir un autre",
+  "hk.conflict.quick_phrase": "Phrase rapide",
+  "hk.conflict.voice_preset": "Préréglage vocal",
+  "hk.conflict.reaction": "Commande sonore"
 }

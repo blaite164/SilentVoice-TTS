@@ -1704,7 +1704,7 @@ class MainWindow(
         hk_toggle = str(config.get("hotkey_toggle_input", "Ctrl+Space"))
         hk_send = str(config.get("hotkey_send", "Enter"))
         hk_cancel = str(config.get("hotkey_cancel", "Esc"))
-        hk_stop = str(config.get("hotkey_stop_tts", "Ctrl+Shift+S"))
+        hk_stop = str(config.get("hotkey_stop_tts", "Alt+Shift+S"))
 
         self.sidebar_hk_label.setText(
             tr("ui_f_022", "Натисніть <b>{hk_toggle}</b>, введіть текст і натисніть <b>{hk_send}</b> (<b>{hk_cancel}</b> — відміна).", hk_toggle=hk_toggle, hk_send=hk_send, hk_cancel=hk_cancel)

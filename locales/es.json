@@ -1763,5 +1763,12 @@
   "ocr.appearance_btn": "🎨 Apariencia de ventana",
   "ocr.appearance.title": "🎨 Apariencia de la ventana OCR",
   "ocr.appearance.bg_opacity": "Opacidad del fondo:",
-  "ocr.window.preview_sample": "¡Hola! Así se verá la ventana de texto reconocido (OCR).\nPuedes cambiar la fuente, los colores, la opacidad o arrastrarla con el ratón."
+  "ocr.window.preview_sample": "¡Hola! Así se verá la ventana de texto reconocido (OCR).\nPuedes cambiar la fuente, los colores, la opacidad o arrastrarla con el ratón.",
+  "hk.conflict.title": "Conflicto de atajo",
+  "hk.conflict.msg": "La combinación «{hk}» ya está asignada a:\n{targets}\n\n¿Asignarla de todos modos?",
+  "hk.conflict.assign_anyway": "Asignar de todos modos",
+  "hk.conflict.choose_other": "Elegir otra",
+  "hk.conflict.quick_phrase": "Frase rápida",
+  "hk.conflict.voice_preset": "Preajuste de voz",
+  "hk.conflict.reaction": "Comando de sonido"
 }

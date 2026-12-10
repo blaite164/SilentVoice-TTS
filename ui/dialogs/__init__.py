@@ -107,6 +107,7 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "AISettingsDialog": ("ui.dialogs.ai_and_guides", "AISettingsDialog"),
     # .input_and_network
     "HotkeyCaptureDialog": ("ui.dialogs.input_and_network", "HotkeyCaptureDialog"),
+    "find_hotkey_conflicts": ("ui.dialogs.input_and_network", "find_hotkey_conflicts"),
     "QuickPhraseDialog": ("ui.dialogs.input_and_network", "QuickPhraseDialog"),
     "ProxySettingsDialog": ("ui.dialogs.input_and_network", "ProxySettingsDialog"),
     "Socks5SettingsDialog": ("ui.dialogs.input_and_network", "Socks5SettingsDialog"),
@@ -177,7 +178,7 @@ def _pyinstaller_dialog_hints() -> None:
         from .voice_samples import VoiceSamplesDialog, OnlineVoiceSamplesDialog, VoiceCloneGuideDialog, OmniVoiceSettingsDialog
         from .local_models import LocalModelsDialog
         from .ai_and_guides import AICorrectorTestDialog, ApiGuideDialog, AISettingsDialog
-        from .input_and_network import HotkeyCaptureDialog, QuickPhraseDialog, ProxySettingsDialog, Socks5SettingsDialog, OcrAppearanceDialog
+        from .input_and_network import HotkeyCaptureDialog, find_hotkey_conflicts, QuickPhraseDialog, ProxySettingsDialog, Socks5SettingsDialog, OcrAppearanceDialog
         from .language_and_errors import ErrorPopupDialog, LanguageConfirmDialog, _SpinnerWidget, _LocaleTranslateThread, FirstRunLanguageDialog
         from .telegram import TelegramAuthDialog, AddSileroVoiceDialog
         from .obs_and_transfer import ObsAnimationSettingsDialog, SettingsTransferDialog
@@ -187,7 +188,7 @@ def _pyinstaller_dialog_hints() -> None:
         _ = (
             VoiceSamplesDialog, OnlineVoiceSamplesDialog, VoiceCloneGuideDialog, OmniVoiceSettingsDialog,
             LocalModelsDialog, AICorrectorTestDialog, ApiGuideDialog, AISettingsDialog,
-            HotkeyCaptureDialog, QuickPhraseDialog, ProxySettingsDialog, Socks5SettingsDialog, OcrAppearanceDialog,
+            HotkeyCaptureDialog, find_hotkey_conflicts, QuickPhraseDialog, ProxySettingsDialog, Socks5SettingsDialog, OcrAppearanceDialog,
             ErrorPopupDialog, LanguageConfirmDialog, _SpinnerWidget, _LocaleTranslateThread, FirstRunLanguageDialog,
             TelegramAuthDialog, AddSileroVoiceDialog, ObsAnimationSettingsDialog, SettingsTransferDialog,
             AzureSettingsDialog, VoicePresetEditDialog, WordReplacementsDialog,
@@ -215,6 +216,7 @@ if False:  # pragma: no cover — статичні анотації для те�
     ApiGuideDialog: Any
     AISettingsDialog: Any
     HotkeyCaptureDialog: Any
+    find_hotkey_conflicts: Any
     QuickPhraseDialog: Any
     ProxySettingsDialog: Any
     Socks5SettingsDialog: Any
@@ -323,6 +325,7 @@ __all__ = [
     "AICorrectorTestDialog",
     "ApiGuideDialog",
     "HotkeyCaptureDialog",
+    "find_hotkey_conflicts",
     "QuickPhraseDialog",
     "ProxySettingsDialog",
     "_SecretField",

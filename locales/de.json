@@ -1763,5 +1763,12 @@
   "ocr.appearance_btn": "🎨 Fenster-Aussehen",
   "ocr.appearance.title": "🎨 OCR-Fenster-Aussehen",
   "ocr.appearance.bg_opacity": "Hintergrunddeckkraft:",
-  "ocr.window.preview_sample": "Hallo! So sieht das Fenster für erkannten Text (OCR) aus.\nSie können Schriftart, Farben und Transparenz ändern oder es mit der Maus verschieben."
+  "ocr.window.preview_sample": "Hallo! So sieht das Fenster für erkannten Text (OCR) aus.\nSie können Schriftart, Farben und Transparenz ändern oder es mit der Maus verschieben.",
+  "hk.conflict.title": "Tastenkürzel-Konflikt",
+  "hk.conflict.msg": "Die Kombination «{hk}» ist bereits zugewiesen für:\n{targets}\n\nTrotzdem zuweisen?",
+  "hk.conflict.assign_anyway": "Trotzdem zuweisen",
+  "hk.conflict.choose_other": "Andere wählen",
+  "hk.conflict.quick_phrase": "Schnellsatz",
+  "hk.conflict.voice_preset": "Stimm-Preset",
+  "hk.conflict.reaction": "Sound-Befehl"
 }

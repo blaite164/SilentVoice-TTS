@@ -124,31 +124,31 @@ class HotkeysOverlayPageMixin:
             (
                 "hotkey_stop_tts",
                 tr("ui_283", "Миттєво зупинити голос:"),
-                "Ctrl+Shift+S",
+                "Alt+Shift+S",
                 tr("ui_284", "<b>Зупинка поточної озвучки.</b><br>1 натискання перериває те, що озвучується зараз (черга зберігається).<br>3 швидких натискання підряд очищають всю чергу."),
             ),
             (
                 "hotkey_repeat_last",
                 tr("ui_285", "Повторити останню сказану фразу:"),
-                "Ctrl+Shift+R",
+                "Alt+Shift+R",
                 tr("ui_286", "<b>Швидкий повтор.</b><br>Ще раз озвучує вашу останню сказану фразу без повторного набору."),
             ),
             (
                 "hotkey_toggle_game_mode",
                 tr("hk.toggle_game_mode", "Увімкнути / вимкнути ігровий режим:"),
-                "Ctrl+Shift+G",
+                "Alt+Shift+G",
                 tr("hk.toggle_game_mode_help", "<b>Швидке перемикання ігрового режиму.</b><br>Миттєво вмикає або вимикає ігровий автозахист прямо під час гри."),
             ),
             (
                 "hotkey_read_selection",
                 tr("hk.read_selection", "Озвучити виділений текст або буфер обміну:"),
-                "Ctrl+Shift+X",
+                "Alt+Shift+X",
                 tr("hk.read_selection_help", "<b>Читання тексту в будь-якій програмі.</b><br>Озвучує виділений мишкою текст без втрати буфера обміну, або читає останній скопійований текст із буфера, якщо нічого не виділено. Доступно, коли увімкнено «Читання тексту»."),
             ),
             (
                 "hotkey_ocr_screen",
                 tr("hk.ocr_screen", "Розпізнати текст із ділянки екрана (OCR):"),
-                "Ctrl+Shift+O",
+                "Alt+Shift+Q",
                 tr("hk.ocr_screen_help", "<b>Розпізнавання тексту з екрана (OCR).</b><br>Заморожує екран, дає обвести будь-який текст рамкою та відкриває вікно для копіювання чи озвучення. Доступно, коли увімкнено OCR."),
             ),
             (
@@ -193,7 +193,7 @@ class HotkeysOverlayPageMixin:
             edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
             if is_chat_hk or cfg_key in ("hotkey_toggle_game_mode", "hotkey_read_selection", "hotkey_ocr_screen"):
                 edit.setPlaceholderText(tr("hk.not_set", "Не призначено"))
-            edit.setStyleSheet("font-weight: 700; color: #C7D2FE;")
+            edit.setProperty("hotkeyField", True)
             self._hk_edits[cfg_key] = edit
             hk_grid.addWidget(edit, row_i, 2)
 
@@ -460,7 +460,13 @@ class HotkeysOverlayPageMixin:
         cur = str(config.get(cfg_key, ""))
         from ui.dialogs import HotkeyCaptureDialog
 
-        dlg = HotkeyCaptureDialog(self.keyboard_hook, cur, label_text, self)
+        dlg = HotkeyCaptureDialog(
+            self.keyboard_hook,
+            cur,
+            label_text,
+            self,
+            exclude_key=f"config:{cfg_key}",
+        )
         if dlg.exec() == HotkeyCaptureDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             config.set(cfg_key, dlg.recorded_hotkey)
             if cfg_key in self._hk_edits:

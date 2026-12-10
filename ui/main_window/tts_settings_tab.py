@@ -804,6 +804,7 @@ class TtsSettingsTabMixin:
             cur_hk,
             tr("vp.hotkey.dlg_title", "Бінд для пресету «{name}»", name=pname),
             self,
+            exclude_key=f"voice_preset:{clean_pid}",
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             set_voice_preset_hotkey(clean_pid, dlg.recorded_hotkey.strip())

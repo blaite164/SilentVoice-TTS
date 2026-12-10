@@ -477,6 +477,7 @@ class ReactionCommandDialog(QDialog):
             self.hk_edit.text(),
             tr("rc.dlg.hotkey_title", "Бінд для звукової команди"),
             self,
+            exclude_key=f"reaction:{self._data.get('id', '')}",
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             self.hk_edit.setText(dlg.recorded_hotkey)
@@ -838,6 +839,7 @@ class ReactionCommandsCard(QFrame):
             cur_hk,
             tr("rc.dlg.hotkey_title_cmd", "Бінд для \\{cmd}", cmd=cmd_name),
             self.window(),
+            exclude_key=f"reaction:{cid}",
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             items[idx]["hotkey"] = dlg.recorded_hotkey.strip()

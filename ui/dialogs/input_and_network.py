@@ -121,7 +121,7 @@ from core.tts_manager import (
     translate_error_message,
     tts_manager,
 )
-from core.win_api import KeyboardHookManager
+from core.win_api import KeyboardHookManager, parse_hotkey_string
 from .common import (
     DIALOG_STYLESHEET,
     get_check_svg_qss_url,
@@ -160,6 +160,81 @@ from .common import (
 )
 
 
+def find_hotkey_conflicts(
+    hotkey_str: str,
+    cfg_data: Dict[str, Any],
+    *,
+    exclude_key: str = "",
+) -> List[str]:
+    """Повертає список назв дій/елементів, для яких вже призначена комбінація `hotkey_str`."""
+    clean_hk = str(hotkey_str or "").strip()
+    if not clean_hk:
+        return []
+    target_spec = parse_hotkey_string(clean_hk)
+    if target_spec is None:
+        return []
+    target_sig = (target_spec.mods, target_spec.vk, target_spec.is_double)
+
+    def _matches(raw_hk: Any) -> bool:
+        s = str(raw_hk or "").strip()
+        if not s:
+            return False
+        other = parse_hotkey_string(s)
+        return other is not None and (other.mods, other.vk, other.is_double) == target_sig
+
+    conflicts: List[str] = []
+    main_labels = (
+        ("hotkey_toggle_input", tr("ui_275", "Почати або завершити набір тексту на екрані:").rstrip(":")),
+        ("hotkey_conversation_mode", tr("ui_277", "Режим постійного спілкування (Діалог):").rstrip(":")),
+        ("hotkey_send", tr("ui_279", "Озвучити набраний текст:").rstrip(":")),
+        ("hotkey_cancel", tr("ui_281", "Скасувати набір (стерти і закрити):").rstrip(":")),
+        ("hotkey_stop_tts", tr("ui_283", "Миттєво зупинити голос:").rstrip(":")),
+        ("hotkey_repeat_last", tr("ui_285", "Повторити останню сказану фразу:").rstrip(":")),
+        ("hotkey_toggle_game_mode", tr("hk.toggle_game_mode", "Увімкнути / вимкнути ігровий режим:").rstrip(":")),
+        ("hotkey_read_selection", tr("hk.read_selection", "Озвучити виділений текст або буфер обміну:").rstrip(":")),
+        ("hotkey_ocr_screen", tr("hk.ocr_screen", "Розпізнати текст із ділянки екрана (OCR):").rstrip(":")),
+        ("hotkey_stop_chat_tts", tr("hk.stop_chat_tts", "Зупинити озвучку чату:").rstrip(":")),
+        ("hotkey_toggle_chat_tts", tr("hk.toggle_chat_tts", "Призупинити / увімкнути озвучку чату:").rstrip(":")),
+    )
+    for key, label in main_labels:
+        if exclude_key == f"config:{key}":
+            continue
+        if _matches(cfg_data.get(key, "")):
+            conflicts.append(label)
+
+    for item in cfg_data.get("quick_phrases") or []:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id", "") or "").strip()
+        if item_id and exclude_key == f"quick_phrase:{item_id}":
+            continue
+        if _matches(item.get("hotkey", "")):
+            title = str(item.get("title") or item.get("text") or item_id or "...")
+            conflicts.append(f"{tr('hk.conflict.quick_phrase', 'Швидка фраза')}: {title}")
+
+    for item in cfg_data.get("voice_presets") or []:
+        if not isinstance(item, dict):
+            continue
+        pid = str(item.get("id", "") or "").strip()
+        if pid and exclude_key == f"voice_preset:{pid}":
+            continue
+        if _matches(item.get("hotkey", "")):
+            name = str(item.get("name") or pid or "...")
+            conflicts.append(f"{tr('hk.conflict.voice_preset', 'Пресет голосу')}: {name}")
+
+    for item in cfg_data.get("reaction_commands") or []:
+        if not isinstance(item, dict):
+            continue
+        cid = str(item.get("id", "") or "").strip()
+        if cid and exclude_key == f"reaction:{cid}":
+            continue
+        if _matches(item.get("hotkey", "")):
+            cmd_name = str(item.get("command") or item.get("title") or cid or "...")
+            conflicts.append(f"{tr('hk.conflict.reaction', 'Звукова команда')}: {cmd_name}")
+
+    return conflicts
+
+
 class HotkeyCaptureDialog(QDialog):
     """Діалог запису будь-якої клавіші або комбінації."""
 
@@ -169,9 +244,13 @@ class HotkeyCaptureDialog(QDialog):
         current_hotkey: str = "",
         title_label: str = tr("dlg_022", "Призначення клавіші"),
         parent: Optional[QWidget] = None,
+        *,
+        exclude_key: str = "",
     ) -> None:
         super().__init__(parent)
         self._hook = hook_manager
+        self._current_hotkey = str(current_hotkey or "")
+        self._exclude_key = str(exclude_key or "")
         self.recorded_hotkey: Optional[str] = None
 
         self.setWindowTitle(title_label)
@@ -242,6 +321,34 @@ class HotkeyCaptureDialog(QDialog):
                 pass
 
     def _on_hotkey_captured(self, hk: str) -> None:
+        conflicts = find_hotkey_conflicts(hk, config.data, exclude_key=self._exclude_key)
+        if conflicts:
+            targets = "\n".join(f"• {c}" for c in conflicts)
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle(tr("hk.conflict.title", "Конфлікт гарячої клавіші"))
+            box.setText(
+                tr(
+                    "hk.conflict.msg",
+                    "Комбінація «{hk}» вже призначена для:\n{targets}\n\nПризначити її все одно?",
+                    hk=hk,
+                    targets=targets,
+                )
+            )
+            btn_other = box.addButton(
+                tr("hk.conflict.choose_other", "Обрати іншу"),
+                QMessageBox.ButtonRole.RejectRole,
+            )
+            btn_assign = box.addButton(
+                tr("hk.conflict.assign_anyway", "Призначити все одно"),
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+            box.setDefaultButton(btn_other)
+            box.exec()
+            if box.clickedButton() is not btn_assign:
+                self.preview_lbl.setText(self._current_hotkey or tr("dlg_024", "Очікую натискання клавіші..."))
+                self._hook.start_recording_hotkey(double_mode=self.double_tap_chk.isChecked())
+                return
         self.recorded_hotkey = hk
         self.preview_lbl.setText(hk)
         self.accept()
@@ -514,7 +621,13 @@ class QuickPhraseDialog(QDialog):
             tts_manager.play_sample_preview(af, monitor_only=True)
 
     def _record_hk(self) -> None:
-        dlg = HotkeyCaptureDialog(self._hook, self.hk_edit.text(), tr("dlg_048", "Клавіша для швидкої фрази"), self)
+        dlg = HotkeyCaptureDialog(
+            self._hook,
+            self.hk_edit.text(),
+            tr("dlg_048", "Клавіша для швидкої фрази"),
+            self,
+            exclude_key=f"quick_phrase:{self._data.get('id', '')}",
+        )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             self.hk_edit.setText(dlg.recorded_hotkey)
 

@@ -1763,5 +1763,12 @@
   "ocr.appearance_btn": "🎨 Window appearance",
   "ocr.appearance.title": "🎨 OCR Window Appearance",
   "ocr.appearance.bg_opacity": "Background opacity:",
-  "ocr.window.preview_sample": "Hello! This is how the recognized text (OCR) window will look.\nYou can change the font, colors, opacity, or drag it with your mouse."
+  "ocr.window.preview_sample": "Hello! This is how the recognized text (OCR) window will look.\nYou can change the font, colors, opacity, or drag it with your mouse.",
+  "hk.conflict.title": "Hotkey conflict",
+  "hk.conflict.msg": "Shortcut \"{hk}\" is already assigned to:\n{targets}\n\nAssign it anyway?",
+  "hk.conflict.assign_anyway": "Assign anyway",
+  "hk.conflict.choose_other": "Choose another",
+  "hk.conflict.quick_phrase": "Quick phrase",
+  "hk.conflict.voice_preset": "Voice preset",
+  "hk.conflict.reaction": "Sound command"
 }

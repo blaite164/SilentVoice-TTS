@@ -1763,5 +1763,12 @@
   "ocr.appearance_btn": "🎨 Wygląd okna",
   "ocr.appearance.title": "🎨 Wygląd okna OCR",
   "ocr.appearance.bg_opacity": "Nieprzezroczystość tła:",
-  "ocr.window.preview_sample": "Cześć! Tak będzie wyglądać okno rozpoznanego tekstu (OCR).\nMożesz zmienić czcionkę, kolory, przezroczystość lub przeciągnąć je myszką."
+  "ocr.window.preview_sample": "Cześć! Tak będzie wyglądać okno rozpoznanego tekstu (OCR).\nMożesz zmienić czcionkę, kolory, przezroczystość lub przeciągnąć je myszką.",
+  "hk.conflict.title": "Konflikt skrótu klawiszowego",
+  "hk.conflict.msg": "Kombinacja «{hk}» jest już przypisana do:\n{targets}\n\nPrzypisać ją mimo to?",
+  "hk.conflict.assign_anyway": "Przypisz mimo to",
+  "hk.conflict.choose_other": "Wybierz inny",
+  "hk.conflict.quick_phrase": "Szybka fraza",
+  "hk.conflict.voice_preset": "Preset głosu",
+  "hk.conflict.reaction": "Komenda dźwiękowa"
 }

@@ -84,6 +84,9 @@ QLabel {
     selection-background-color: #635BFF;
     selection-color: #FFFFFF;
 }
+QLabel:disabled {
+    color: #6E7790;
+}
 QLabel.sectionTitle {
     color: #FFFFFF;
     font-size: 19px;
@@ -113,6 +116,20 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border: 1px solid #7C5CFF;
+}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
+    background-color: #202536;
+    color: #6E7790;
+    border: 1px solid #32394E;
+}
+QLineEdit[hotkeyField="true"] {
+    font-weight: 700;
+    color: #C7D2FE;
+}
+QLineEdit[hotkeyField="true"]:disabled {
+    background-color: #202536;
+    color: #6E7790;
+    border: 1px solid #32394E;
 }
 QComboBox {
     combobox-popup: 0;

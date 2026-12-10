@@ -96,15 +96,15 @@ class ReaderOcrTabMixin:
         sr_rst_btn.setFixedSize(32, 32)
         sr_rst_btn.setStyleSheet("padding: 0px; font-size: 15px; font-weight: 700;")
         sr_rst_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        sr_rst_btn.clicked.connect(lambda: self._reset_single_hotkey("hotkey_read_selection", "Ctrl+Shift+X"))
+        sr_rst_btn.clicked.connect(lambda: self._reset_single_hotkey("hotkey_read_selection", "Alt+Shift+X"))
         hk_row.addWidget(sr_rst_btn)
 
-        self.selection_reader_hk_edit = QLineEdit(str(config.get("hotkey_read_selection", "Ctrl+Shift+X")))
+        self.selection_reader_hk_edit = QLineEdit(str(config.get("hotkey_read_selection", "Alt+Shift+X")))
         self.selection_reader_hk_edit.setReadOnly(True)
         self.selection_reader_hk_edit.setFixedWidth(150)
         self.selection_reader_hk_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.selection_reader_hk_edit.setPlaceholderText(tr("hk.not_set", "Не призначено"))
-        self.selection_reader_hk_edit.setStyleSheet("font-weight: 700; color: #C7D2FE;")
+        self.selection_reader_hk_edit.setProperty("hotkeyField", True)
         hk_row.addWidget(self.selection_reader_hk_edit)
 
         sr_rec_btn = QPushButton(tr("ui_287", "Змінити клавішу"))
@@ -133,7 +133,7 @@ class ReaderOcrTabMixin:
         self.selection_reader_strip_urls_chk.setChecked(bool(config.get("selection_reader_strip_urls", True)))
         en_lay.addWidget(self.selection_reader_strip_urls_chk)
 
-        hk_stop_cur = str(config.get("hotkey_stop_tts", "Ctrl+Shift+S") or "Ctrl+Shift+S")
+        hk_stop_cur = str(config.get("hotkey_stop_tts", "Alt+Shift+S") or "Alt+Shift+S")
         self.selection_reader_audio_note = QLabel(
             tr(
                 "reader.audio_note",
@@ -194,15 +194,15 @@ class ReaderOcrTabMixin:
         ocr_rst_btn.setFixedSize(32, 32)
         ocr_rst_btn.setStyleSheet("padding: 0px; font-size: 15px; font-weight: 700;")
         ocr_rst_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        ocr_rst_btn.clicked.connect(lambda: self._reset_single_hotkey("hotkey_ocr_screen", "Ctrl+Shift+O"))
+        ocr_rst_btn.clicked.connect(lambda: self._reset_single_hotkey("hotkey_ocr_screen", "Alt+Shift+Q"))
         ocr_hk_row.addWidget(ocr_rst_btn)
 
-        self.ocr_hk_edit = QLineEdit(str(config.get("hotkey_ocr_screen", "Ctrl+Shift+O")))
+        self.ocr_hk_edit = QLineEdit(str(config.get("hotkey_ocr_screen", "Alt+Shift+Q")))
         self.ocr_hk_edit.setReadOnly(True)
         self.ocr_hk_edit.setFixedWidth(150)
         self.ocr_hk_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.ocr_hk_edit.setPlaceholderText(tr("hk.not_set", "Не призначено"))
-        self.ocr_hk_edit.setStyleSheet("font-weight: 700; color: #C7D2FE;")
+        self.ocr_hk_edit.setProperty("hotkeyField", True)
         ocr_hk_row.addWidget(self.ocr_hk_edit)
 
         self.ocr_rec_btn = QPushButton(tr("ui_287", "Змінити клавішу"))

@@ -1084,6 +1084,7 @@ class VoicePresetEditDialog(QDialog):
             self._hotkey,
             tr("vp.hotkey.dlg_title", "Бінд для пресету «{name}»", name=pname),
             self,
+            exclude_key=f"voice_preset:{self._preset.get('id', '')}",
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             self._hotkey = dlg.recorded_hotkey.strip()

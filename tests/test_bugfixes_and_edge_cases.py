@@ -1599,7 +1599,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         self.assertTrue(DEFAULT_CONFIG["game_mode_enabled"])
         self.assertEqual(DEFAULT_CONFIG["game_mouse_sensitivity"], "low")
         self.assertEqual(DEFAULT_CONFIG["game_draft_ttl_sec"], 20)
-        self.assertEqual(DEFAULT_CONFIG["hotkey_toggle_game_mode"], "Ctrl+Shift+G")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_toggle_game_mode"], "Alt+Shift+G")
 
         _app = QApplication.instance() or QApplication([])
         win = MainWindow.__new__(MainWindow)
@@ -1622,7 +1622,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             self.assertFalse(win.game_mode_subpanel.isHidden())
             self.assertEqual(win.game_mouse_sens_combo.currentData(), "low")
             self.assertEqual(win.game_draft_ttl_spin.value(), 20)
-            self.assertEqual(win._hk_edits["hotkey_toggle_game_mode"].text(), "Ctrl+Shift+G")
+            self.assertEqual(win._hk_edits["hotkey_toggle_game_mode"].text(), "Alt+Shift+G")
             win.chk_game_mode.setChecked(False)
             self.assertTrue(win.game_mode_subpanel.isHidden())
             self.assertFalse(cfg_state["game_mode_enabled"])
@@ -3174,6 +3174,132 @@ class ComboPopupScreenBoundsTests(unittest.TestCase):
         finally:
             dlg_dl.close()
             dlg_dl.deleteLater()
+
+
+class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
+    def test_ergonomic_default_hotkeys_and_disabled_hotkey_field_styles(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from core.config import DEFAULT_CONFIG
+        from ui.main_window import MainWindow
+        from ui.main_window.styles import MAIN_STYLESHEET
+
+        self.assertEqual(DEFAULT_CONFIG["hotkey_toggle_input"], "Ctrl+Space")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_conversation_mode"], "Ctrl+Shift+Space")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_send"], "Enter")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_cancel"], "Esc")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_stop_tts"], "Alt+Shift+S")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_repeat_last"], "Alt+Shift+R")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_toggle_game_mode"], "Alt+Shift+G")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_read_selection"], "Alt+Shift+X")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_ocr_screen"], "Alt+Shift+Q")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_stop_chat_tts"], "")
+        self.assertEqual(DEFAULT_CONFIG["hotkey_toggle_chat_tts"], "")
+
+        self.assertIn("QLabel:disabled", MAIN_STYLESHEET)
+        self.assertIn('QLineEdit[hotkeyField="true"]:disabled', MAIN_STYLESHEET)
+
+        _app = QApplication.instance() or QApplication([])
+        win = MainWindow.__new__(MainWindow)
+        win.keyboard_hook = MagicMock()
+        win.fallback_window = MagicMock()
+        win._reconnect_signal = MagicMock()
+        cfg_state: dict[str, object] = {}
+        with (
+            patch("ui.main_window.config.get", side_effect=lambda k, d=None: cfg_state.get(k, d)),
+            patch("ui.main_window.config.set", side_effect=lambda k, v: cfg_state.__setitem__(k, v)),
+            patch("ui.main_window.config.update", side_effect=lambda d, **_kw: cfg_state.update(d)),
+            patch("ui.main_window.config.schedule_save"),
+            patch("core.config.ConfigManager.data", new_callable=unittest.mock.PropertyMock, return_value=cfg_state),
+        ):
+            page = win._build_page_hotkeys()
+            try:
+                for edit in win._hk_edits.values():
+                    self.assertTrue(bool(edit.property("hotkeyField")))
+            finally:
+                page.close()
+                page.deleteLater()
+
+    def test_find_hotkey_conflicts_across_all_sources_and_exclude_key(self) -> None:
+        from ui.dialogs import find_hotkey_conflicts
+
+        cfg = {
+            "hotkey_stop_tts": "Alt+Shift+S",
+            "hotkey_repeat_last": "Alt+Shift+R",
+            "quick_phrases": [
+                {"id": "qp_1", "title": "Привіт", "hotkey": "Alt+1"},
+            ],
+            "voice_presets": [
+                {"id": "vp_1", "name": "Стрім", "hotkey": "Ctrl+1"},
+            ],
+            "reaction_commands": [
+                {"id": "rc_1", "command": "хаха", "hotkey": "F8"},
+            ],
+        }
+
+        # Modifier order normalization: Shift+Alt+S matches Alt+Shift+S
+        self.assertEqual(len(find_hotkey_conflicts("Shift+Alt+S", cfg)), 1)
+        self.assertEqual(find_hotkey_conflicts("Shift+Alt+S", cfg, exclude_key="config:hotkey_stop_tts"), [])
+
+        # Quick phrase, voice preset, and reaction command conflicts
+        qp_conf = find_hotkey_conflicts("Alt+1", cfg)
+        self.assertTrue(any("Привіт" in c for c in qp_conf))
+        self.assertEqual(find_hotkey_conflicts("Alt+1", cfg, exclude_key="quick_phrase:qp_1"), [])
+
+        vp_conf = find_hotkey_conflicts("Ctrl+1", cfg)
+        self.assertTrue(any("Стрім" in c for c in vp_conf))
+        self.assertEqual(find_hotkey_conflicts("Ctrl+1", cfg, exclude_key="voice_preset:vp_1"), [])
+
+        rc_conf = find_hotkey_conflicts("F8", cfg)
+        self.assertTrue(any("хаха" in c for c in rc_conf))
+        self.assertEqual(find_hotkey_conflicts("F8", cfg, exclude_key="reaction:rc_1"), [])
+
+        # Non-conflicting & empty
+        self.assertEqual(find_hotkey_conflicts("Alt+Shift+Z", cfg), [])
+        self.assertEqual(find_hotkey_conflicts("", cfg), [])
+
+    def test_hotkey_capture_dialog_warns_on_conflict_and_allows_retry_or_override(self) -> None:
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from core.config import config
+        from ui.dialogs import HotkeyCaptureDialog
+
+        _app = QApplication.instance() or QApplication([])
+        orig = dict(config._data)
+        try:
+            config._data["hotkey_stop_tts"] = "Alt+Shift+S"
+            config._data["hotkey_repeat_last"] = "Alt+Shift+R"
+            hook = MagicMock()
+
+            # 1) Choose another -> rejects conflict, resumes recording, does not accept
+            dlg = HotkeyCaptureDialog(hook, "Alt+Shift+R", "Test", exclude_key="config:hotkey_repeat_last")
+            try:
+                hook.start_recording_hotkey.reset_mock()
+                with patch.object(QMessageBox, "exec", return_value=0) as mock_exec:
+                    with patch.object(QMessageBox, "clickedButton", return_value=None):
+                        dlg._on_hotkey_captured("Alt+Shift+S")
+                mock_exec.assert_called_once()
+                self.assertIsNone(dlg.recorded_hotkey)
+                hook.start_recording_hotkey.assert_called_once_with(double_mode=False)
+
+                # 2) Assign anyway -> accepts conflict
+                fake_assign_btn = object()
+
+                def _fake_add_btn(_self, _text, role):
+                    return fake_assign_btn if role == QMessageBox.ButtonRole.AcceptRole else object()
+
+                with (
+                    patch.object(QMessageBox, "addButton", _fake_add_btn),
+                    patch.object(QMessageBox, "setDefaultButton"),
+                    patch.object(QMessageBox, "exec", return_value=0),
+                    patch.object(QMessageBox, "clickedButton", return_value=fake_assign_btn),
+                ):
+                    dlg._on_hotkey_captured("Alt+Shift+S")
+                self.assertEqual(dlg.recorded_hotkey, "Alt+Shift+S")
+            finally:
+                dlg.close()
+                dlg.deleteLater()
+                QApplication.processEvents()
+        finally:
+            config._data = orig
 
 
 if __name__ == "__main__":
