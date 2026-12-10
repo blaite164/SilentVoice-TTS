@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -76,6 +77,16 @@ _CJK_MODEL_FILES: Tuple[Tuple[str, str, int, str], ...] = (
 )
 
 _ALL_MODEL_FILES: Tuple[Tuple[str, str, int, str], ...] = _BASE_MODEL_FILES + _CJK_MODEL_FILES
+
+_OCR_FILE_SHA256: Dict[str, str] = {
+    "ppocrv5_mobile_det.onnx": "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d",
+    "eslav_rec.onnx": "dc6bf0e855247decce214ba6dae5bc135fa0ad725a5918a7fcfb59fad6c9cdee",
+    "eslav_dict.txt": "3e95f1581557162870cacdba5af91a4c6be2890710d395b0c3c7578e7ee5e6eb",
+    "latin_rec.onnx": "614ffc2d6d3902d360fad7f1b0dd455ee45e877069d14c4e51a99dc4ef144409",
+    "latin_dict.txt": "3c0a8a79b612653c25f765271714f71281e4e955962c153e272b7b8c1d2b13ff",
+    "cjk_rec.onnx": "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092",
+    "cjk_inference.yml": "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e",
+}
 
 # Візуально тотожні символи між кирилицею та латиницею для постобробки змішаних слів
 _LAT_TO_CYR: Dict[str, str] = {
@@ -153,6 +164,48 @@ def is_ocr_installed(models_dir: Optional[Path] = None) -> bool:
     return is_ocr_base_installed(models_dir) and is_ocr_cjk_installed(models_dir)
 
 
+def compute_file_sha256(path: Path) -> str:
+    """Обчислює SHA-256 файлу потоково без завантаження всього файлу в пам'ять."""
+    hasher = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest().lower()
+
+
+def verify_ocr_file_sha256(path: Path, expected_sha256: Optional[str] = None) -> bool:
+    """Перевіряє, чи існує непорожній файл OCR і чи збігається його SHA-256."""
+    if not path.is_file():
+        return False
+    try:
+        if path.stat().st_size <= 0:
+            return False
+    except OSError:
+        return False
+    expected = (
+        expected_sha256 if expected_sha256 is not None else _OCR_FILE_SHA256.get(path.name, "")
+    ).strip().lower()
+    if not expected:
+        return True
+    try:
+        return compute_file_sha256(path) == expected
+    except OSError:
+        return False
+
+
+def verify_ocr_models_integrity(models_dir: Optional[Path] = None) -> Tuple[bool, List[str]]:
+    """Перевіряє SHA-256 усіх файлів моделей OCR і повертає `(ok, invalid_filenames)`."""
+    root = models_dir or OCR_MODELS_DIR
+    bad: List[str] = []
+    for fname, _, _, _ in _ALL_MODEL_FILES:
+        if not verify_ocr_file_sha256(root / fname, _OCR_FILE_SHA256.get(fname, "")):
+            bad.append(fname)
+    return len(bad) == 0, bad
+
+
 def _extract_yaml_character_dict(yml_text: str) -> List[str]:
     """Витягує список символів із `character_dict:` у YAML без зовнішньої залежності PyYAML."""
     chars: List[str] = []
@@ -209,8 +262,9 @@ def _download_ocr_file_direct(
     label: str,
     on_progress: Optional[Callable[[int, str], None]] = None,
     cancel_event: Optional[threading.Event] = None,
+    expected_sha256: Optional[str] = None,
 ) -> bool:
-    """Швидке пряме завантаження невеликих OCR-файлів (ONNX/словники) без жорсткого ліміту 300 KB/s."""
+    """Швидке пряме завантаження невеликих OCR-файлів (ONNX/словники) з перевіркою SHA-256."""
     import requests
     from core.tts_manager import get_active_api_proxies
 
@@ -218,6 +272,9 @@ def _download_ocr_file_direct(
     if url.startswith("https://huggingface.co/"):
         candidates.append("https://hf-mirror.com/" + url[len("https://huggingface.co/") :])
 
+    expected = (
+        expected_sha256 if expected_sha256 is not None else _OCR_FILE_SHA256.get(dest.name, "")
+    ).strip().lower()
     proxies = get_active_api_proxies()
     part_path = dest.with_name(dest.name + ".part")
     meta_path = dest.with_name(dest.name + ".part.meta")
@@ -247,6 +304,7 @@ def _download_ocr_file_direct(
                     total = int(resp.headers.get("Content-Length") or 0) or max(1, approx_size)
                     written = 0
                     last_emit = 0.0
+                    hasher = hashlib.sha256()
                     with open(part_path, "wb") as f:
                         for chunk in resp.iter_content(chunk_size=65536):
                             if cancel_event is not None and cancel_event.is_set():
@@ -254,6 +312,7 @@ def _download_ocr_file_direct(
                             if not chunk:
                                 continue
                             f.write(chunk)
+                            hasher.update(chunk)
                             written += len(chunk)
                             now = time.monotonic()
                             if on_progress is not None and (now - last_emit >= 0.12 or written >= total):
@@ -262,6 +321,13 @@ def _download_ocr_file_direct(
                                 pct = min(99, base_pct + int(round(span_pct * frac)))
                                 on_progress(pct, label)
                     if written <= 0:
+                        continue
+                    if expected and hasher.hexdigest().lower() != expected:
+                        try:
+                            if part_path.exists():
+                                part_path.unlink()
+                        except OSError:
+                            pass
                         continue
                     part_path.replace(dest)
                     return True
@@ -302,7 +368,8 @@ def install_ocr_models(
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("OCR download cancelled")
         dest = root / fname
-        if dest.is_file() and dest.stat().st_size > 0:
+        expected_sha = _OCR_FILE_SHA256.get(fname, "")
+        if dest.is_file() and dest.stat().st_size > 0 and verify_ocr_file_sha256(dest, expected_sha):
             done_bytes += approx_size
             if on_progress is not None:
                 on_progress(min(99, int(done_bytes * 100 / total_bytes)), label)
@@ -320,6 +387,7 @@ def install_ocr_models(
             label=label,
             on_progress=on_progress,
             cancel_event=cancel_event,
+            expected_sha256=expected_sha,
         )
         if not ok_direct:
             tts_manager._download_url_with_progress(
@@ -331,6 +399,13 @@ def install_ocr_models(
                 label=label,
                 cancel_event=cancel_event,
             )
+            if not verify_ocr_file_sha256(dest, expected_sha):
+                try:
+                    if dest.exists():
+                        dest.unlink()
+                except OSError:
+                    pass
+                raise RuntimeError(f"OCR file checksum mismatch: {fname}")
         done_bytes += approx_size
         if on_progress is not None:
             on_progress(min(99 if idx + 1 < len(specs) else 100, int(done_bytes * 100 / total_bytes)), label)

@@ -17,17 +17,23 @@ except ImportError:
 from core.ocr_engine import (
     OcrEngine,
     OcrLineBox,
+    _OCR_FILE_SHA256,
+    _download_ocr_file_direct,
     _extract_refined_latin_word,
     _extract_yaml_character_dict,
     _find_merged_paren_replacements,
     _find_zero_to_o_replacements,
     _is_paren_glyph_mask,
+    compute_file_sha256,
     ctc_greedy_decode,
+    install_ocr_models,
     is_ocr_installed,
     join_ocr_lines,
     qimage_to_bgr_array,
     repair_mixed_script_homoglyphs,
     sort_boxes_reading_order,
+    verify_ocr_file_sha256,
+    verify_ocr_models_integrity,
 )
 
 
@@ -267,6 +273,95 @@ class OcrPureLogicTests(unittest.TestCase):
             sp = _make_spans(num_txt)
             sp[ts_idx] = (29, 32)
             self.assertEqual(_find_zero_to_o_replacements(crop_o, num_txt, sp, 40.0), [])
+
+    def test_ocr_sha256_verification_and_download_rejection(self) -> None:
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mdir = Path(tmp)
+            sample_bytes = b"valid-onnx-payload"
+            good_sha = hashlib.sha256(sample_bytes).hexdigest()
+
+            target = mdir / "sample.onnx"
+            target.write_bytes(sample_bytes)
+            self.assertEqual(compute_file_sha256(target), good_sha)
+            self.assertTrue(verify_ocr_file_sha256(target, good_sha))
+            self.assertFalse(verify_ocr_file_sha256(target, "0" * 64))
+            self.assertFalse(verify_ocr_file_sha256(mdir / "missing.onnx", good_sha))
+
+            ok_all, bad = verify_ocr_models_integrity(mdir)
+            self.assertFalse(ok_all)
+            self.assertEqual(len(bad), len(_OCR_FILE_SHA256))
+
+            class _FakeResp:
+                def __init__(self, payload: bytes) -> None:
+                    self._payload = payload
+                    self.status_code = 200
+                    self.headers = {"Content-Length": str(len(payload))}
+
+                def iter_content(self, chunk_size: int = 65536):
+                    _ = chunk_size
+                    yield self._payload
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_args):
+                    return False
+
+            # 1) Direct download rejects HTML error / mismatched SHA-256 and cleans .part
+            bad_dest = mdir / "bad.onnx"
+            with (
+                patch("core.tts_manager.get_active_api_proxies", return_value=None),
+                patch("core.ocr_engine.time.sleep"),
+                patch("requests.get", return_value=_FakeResp(b"<html>error</html>")),
+            ):
+                ok_dl = _download_ocr_file_direct(
+                    "https://huggingface.co/test/model.onnx",
+                    bad_dest,
+                    100,
+                    0,
+                    50,
+                    "Test",
+                    expected_sha256=good_sha,
+                )
+            self.assertFalse(ok_dl)
+            self.assertFalse(bad_dest.exists())
+            self.assertFalse((mdir / "bad.onnx.part").exists())
+
+            # 2) Direct download accepts matching SHA-256
+            good_dest = mdir / "good.onnx"
+            with (
+                patch("core.tts_manager.get_active_api_proxies", return_value=None),
+                patch("requests.get", return_value=_FakeResp(sample_bytes)),
+            ):
+                ok_good = _download_ocr_file_direct(
+                    "https://example.com/model.onnx",
+                    good_dest,
+                    len(sample_bytes),
+                    0,
+                    50,
+                    "Test",
+                    expected_sha256=good_sha,
+                )
+            self.assertTrue(ok_good)
+            self.assertTrue(good_dest.is_file())
+            self.assertEqual(good_dest.read_bytes(), sample_bytes)
+
+            # 3) install_ocr_models deletes mismatched fallback download and raises
+            inst_dir = mdir / "install_test"
+
+            def _fake_fallback_dl(*, dest: Path, **_kw):
+                dest.write_bytes(b"corrupted-fallback-bytes")
+
+            with (
+                patch("core.ocr_engine._download_ocr_file_direct", return_value=False),
+                patch("core.tts_manager.tts_manager._download_url_with_progress", side_effect=_fake_fallback_dl),
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    install_ocr_models(pack="base", models_dir=inst_dir)
+            self.assertIn("checksum mismatch", str(ctx.exception))
+            self.assertFalse((inst_dir / "ppocrv5_mobile_det.onnx").exists())
 
     def test_qimage_to_bgr_handles_odd_width_stride(self) -> None:
         from PySide6.QtGui import QColor, QImage
