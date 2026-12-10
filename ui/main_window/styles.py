@@ -117,19 +117,22 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border: 1px solid #7C5CFF;
 }
+QLabel:disabled {
+    color: #64748B;
+}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
-    background-color: #202536;
-    color: #6E7790;
-    border: 1px solid #32394E;
+    background-color: #161925;
+    color: #64748B;
+    border: 1px solid #2B324A;
 }
 QLineEdit[hotkeyField="true"] {
     font-weight: 700;
     color: #C7D2FE;
 }
 QLineEdit[hotkeyField="true"]:disabled {
-    background-color: #202536;
-    color: #6E7790;
-    border: 1px solid #32394E;
+    background-color: #161925;
+    color: #64748B;
+    border: 1px solid #2B324A;
 }
 QComboBox {
     combobox-popup: 0;
@@ -163,9 +166,9 @@ QPushButton:hover {
     border-color: #6A76A3;
 }
 QPushButton:disabled {
-    background-color: #252A38;
-    color: #7C8499;
-    border: 1px solid #343B50;
+    background-color: #232838;
+    color: #64748B;
+    border: 1px solid #323952;
 }
 QPushButton.primaryBtn {
     background-color: #635BFF;
@@ -195,19 +198,6 @@ QPushButton.dangerBtn:hover {
 }
 QPushButton[compactAction="true"] {
     padding: 7px 6px;
-}
-QLabel:disabled {
-    color: #64748B;
-}
-QLineEdit:disabled {
-    background-color: #161925;
-    color: #64748B;
-    border-color: #2B324A;
-}
-QPushButton:disabled {
-    background-color: #232838;
-    color: #64748B;
-    border-color: #323952;
 }
 /* Повзунки */
 QSlider::groove:horizontal {

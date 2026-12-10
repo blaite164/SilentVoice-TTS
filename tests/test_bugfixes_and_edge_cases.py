@@ -3301,6 +3301,105 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
         finally:
             config._data = orig
 
+    def test_hotkey_conflicts_without_id_french_trim_and_capture_check_svg(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from core.i18n import get_ui_language, set_ui_language
+        from ui.dialogs import HotkeyCaptureDialog, QuickPhraseDialog, find_hotkey_conflicts
+
+        cfg = {
+            "hotkey_stop_tts": "Alt+Shift+S",
+            "quick_phrases": [
+                {"title": "Без ID 1", "hotkey": "Alt+1"},
+                {"title": "Без ID 2", "hotkey": "Alt+2"},
+            ],
+        }
+        self.assertEqual(
+            find_hotkey_conflicts("Alt+1", cfg, exclude_key="quick_phrase_idx:0"),
+            [],
+        )
+        other_conf = find_hotkey_conflicts("Alt+2", cfg, exclude_key="quick_phrase_idx:0")
+        self.assertTrue(any("Без ID 2" in c for c in other_conf))
+
+        prev_lang = get_ui_language()
+        try:
+            set_ui_language("fr")
+            fr_conf = find_hotkey_conflicts("Alt+Shift+S", cfg)
+            self.assertEqual(len(fr_conf), 1)
+            self.assertFalse(fr_conf[0].endswith(":"))
+            self.assertFalse(fr_conf[0].endswith((" ", "\u00a0")))
+        finally:
+            set_ui_language(prev_lang)
+
+        _app = QApplication.instance() or QApplication([])
+        hook = MagicMock()
+        dlg = HotkeyCaptureDialog(hook, "", "Test")
+        try:
+            self.assertIn("check.svg", dlg.styleSheet())
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+        qp_dlg = QuickPhraseDialog(hook, cfg["quick_phrases"][0], phrase_index=0)
+        try:
+            with patch("ui.dialogs.input_and_network.HotkeyCaptureDialog") as mock_hk_dlg:
+                mock_inst = mock_hk_dlg.return_value
+                mock_inst.exec.return_value = 0
+                qp_dlg._record_hk()
+                self.assertEqual(mock_hk_dlg.call_args.kwargs.get("exclude_key"), "quick_phrase_idx:0")
+        finally:
+            qp_dlg.close()
+            qp_dlg.deleteLater()
+
+    def test_apply_ui_language_live_closes_open_non_modal_dialogs(self) -> None:
+        from PySide6.QtWidgets import QApplication, QDialog
+        from core.config import config
+        from ui.main_window import MainWindow
+
+        _app = QApplication.instance() or QApplication([])
+        orig = dict(config._data)
+        try:
+            with (
+                patch.object(config, "save", return_value=None),
+                patch("core.ocr_engine.is_ocr_installed", return_value=True),
+            ):
+                win = MainWindow()
+                try:
+                    win._open_ocr_appearance_dialog()
+                    QApplication.processEvents()
+                    reg = getattr(win, "_sv_non_modal_dialogs", {})
+                    self.assertIn("ocr_appearance", reg)
+                    app_dlg: QDialog = reg["ocr_appearance"]
+                    self.assertTrue(app_dlg.isVisible())
+
+                    state = {
+                        "page_idx": 0,
+                        "tts_subtab": 0,
+                        "scroll_val": 0,
+                        "test_text": "",
+                        "typing_active": False,
+                        "live_done": "",
+                        "live_status": "",
+                        "old_ready_status": "",
+                        "obs_url": "",
+                        "old_disabled": "",
+                    }
+                    win._apply_ui_language_live(state)
+                    QApplication.processEvents()
+
+                    self.assertEqual(getattr(win, "_sv_non_modal_dialogs", {}), {})
+                    try:
+                        self.assertFalse(app_dlg.isVisible())
+                    except RuntimeError:
+                        pass
+                finally:
+                    win.ocr_window.close()
+                    win.ocr_window.deleteLater()
+                    win.close()
+                    win.deleteLater()
+                    QApplication.processEvents()
+        finally:
+            config._data = orig
+
 
 if __name__ == "__main__":
     unittest.main()

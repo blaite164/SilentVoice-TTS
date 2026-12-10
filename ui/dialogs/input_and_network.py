@@ -184,17 +184,17 @@ def find_hotkey_conflicts(
 
     conflicts: List[str] = []
     main_labels = (
-        ("hotkey_toggle_input", tr("ui_275", "Почати або завершити набір тексту на екрані:").rstrip(":")),
-        ("hotkey_conversation_mode", tr("ui_277", "Режим постійного спілкування (Діалог):").rstrip(":")),
-        ("hotkey_send", tr("ui_279", "Озвучити набраний текст:").rstrip(":")),
-        ("hotkey_cancel", tr("ui_281", "Скасувати набір (стерти і закрити):").rstrip(":")),
-        ("hotkey_stop_tts", tr("ui_283", "Миттєво зупинити голос:").rstrip(":")),
-        ("hotkey_repeat_last", tr("ui_285", "Повторити останню сказану фразу:").rstrip(":")),
-        ("hotkey_toggle_game_mode", tr("hk.toggle_game_mode", "Увімкнути / вимкнути ігровий режим:").rstrip(":")),
-        ("hotkey_read_selection", tr("hk.read_selection", "Озвучити виділений текст або буфер обміну:").rstrip(":")),
-        ("hotkey_ocr_screen", tr("hk.ocr_screen", "Розпізнати текст із ділянки екрана (OCR):").rstrip(":")),
-        ("hotkey_stop_chat_tts", tr("hk.stop_chat_tts", "Зупинити озвучку чату:").rstrip(":")),
-        ("hotkey_toggle_chat_tts", tr("hk.toggle_chat_tts", "Призупинити / увімкнути озвучку чату:").rstrip(":")),
+        ("hotkey_toggle_input", tr("ui_275", "Почати або завершити набір тексту на екрані:").rstrip(": \u00a0")),
+        ("hotkey_conversation_mode", tr("ui_277", "Режим постійного спілкування (Діалог):").rstrip(": \u00a0")),
+        ("hotkey_send", tr("ui_279", "Озвучити набраний текст:").rstrip(": \u00a0")),
+        ("hotkey_cancel", tr("ui_281", "Скасувати набір (стерти і закрити):").rstrip(": \u00a0")),
+        ("hotkey_stop_tts", tr("ui_283", "Миттєво зупинити голос:").rstrip(": \u00a0")),
+        ("hotkey_repeat_last", tr("ui_285", "Повторити останню сказану фразу:").rstrip(": \u00a0")),
+        ("hotkey_toggle_game_mode", tr("hk.toggle_game_mode", "Увімкнути / вимкнути ігровий режим:").rstrip(": \u00a0")),
+        ("hotkey_read_selection", tr("hk.read_selection", "Озвучити виділений текст або буфер обміну:").rstrip(": \u00a0")),
+        ("hotkey_ocr_screen", tr("hk.ocr_screen", "Розпізнати текст із ділянки екрана (OCR):").rstrip(": \u00a0")),
+        ("hotkey_stop_chat_tts", tr("hk.stop_chat_tts", "Зупинити озвучку чату:").rstrip(": \u00a0")),
+        ("hotkey_toggle_chat_tts", tr("hk.toggle_chat_tts", "Призупинити / увімкнути озвучку чату:").rstrip(": \u00a0")),
     )
     for key, label in main_labels:
         if exclude_key == f"config:{key}":
@@ -202,11 +202,11 @@ def find_hotkey_conflicts(
         if _matches(cfg_data.get(key, "")):
             conflicts.append(label)
 
-    for item in cfg_data.get("quick_phrases") or []:
+    for idx, item in enumerate(cfg_data.get("quick_phrases") or []):
         if not isinstance(item, dict):
             continue
         item_id = str(item.get("id", "") or "").strip()
-        if item_id and exclude_key == f"quick_phrase:{item_id}":
+        if (item_id and exclude_key == f"quick_phrase:{item_id}") or exclude_key == f"quick_phrase_idx:{idx}":
             continue
         if _matches(item.get("hotkey", "")):
             title = str(item.get("title") or item.get("text") or item_id or "...")
@@ -255,7 +255,11 @@ class HotkeyCaptureDialog(QDialog):
 
         self.setWindowTitle(title_label)
         self.setFixedSize(460, 245)
-        self.setStyleSheet(DIALOG_STYLESHEET)
+        check_svg = get_check_svg_qss_url()
+        self.setStyleSheet(
+            DIALOG_STYLESHEET
+            + f'QCheckBox::indicator:checked {{ image: url("{check_svg}"); }}'
+        )
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 20, 22, 18)
@@ -387,9 +391,11 @@ class QuickPhraseDialog(QDialog):
         phrase_data: Optional[Dict[str, str]] = None,
         parent: Optional[QWidget] = None,
         auto_pick_file: bool = False,
+        phrase_index: Optional[int] = None,
     ) -> None:
         super().__init__(parent)
         self._hook = hook_manager
+        self._phrase_index = phrase_index
         self._data = dict(
             phrase_data
             or {"title": "", "text": "", "hotkey": "", "emoji": "💬", "audio_file": ""}
@@ -621,12 +627,19 @@ class QuickPhraseDialog(QDialog):
             tts_manager.play_sample_preview(af, monitor_only=True)
 
     def _record_hk(self) -> None:
+        pid = str(self._data.get("id", "") or "").strip()
+        if pid:
+            exclude_key = f"quick_phrase:{pid}"
+        elif self._phrase_index is not None:
+            exclude_key = f"quick_phrase_idx:{self._phrase_index}"
+        else:
+            exclude_key = ""
         dlg = HotkeyCaptureDialog(
             self._hook,
             self.hk_edit.text(),
             tr("dlg_048", "Клавіша для швидкої фрази"),
             self,
-            exclude_key=f"quick_phrase:{self._data.get('id', '')}",
+            exclude_key=exclude_key,
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.recorded_hotkey is not None:
             self.hk_edit.setText(dlg.recorded_hotkey)

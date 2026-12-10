@@ -1705,6 +1705,14 @@ class AudioSystemPageMixin:
 
     def _apply_ui_language_live(self, state: Dict[str, Any]) -> None:
         """Перебудовує інтерфейс на новій мові на льоту без перезапуску програми."""
+        reg = getattr(self, "_sv_non_modal_dialogs", None)
+        if isinstance(reg, dict) and reg:
+            for dlg in list(reg.values()):
+                try:
+                    dlg.close()
+                except Exception:
+                    pass
+            reg.clear()
         self.setUpdatesEnabled(False)
         try:
             for timer in list(self._api_debounce_timers.values()) + list(self._ai_debounce_timers.values()):

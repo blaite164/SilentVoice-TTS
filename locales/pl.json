@@ -1767,7 +1767,7 @@
   "hk.conflict.title": "Konflikt skrótu klawiszowego",
   "hk.conflict.msg": "Kombinacja «{hk}» jest już przypisana do:\n{targets}\n\nPrzypisać ją mimo to?",
   "hk.conflict.assign_anyway": "Przypisz mimo to",
-  "hk.conflict.choose_other": "Wybierz inny",
+  "hk.conflict.choose_other": "Wybierz inną",
   "hk.conflict.quick_phrase": "Szybka fraza",
   "hk.conflict.voice_preset": "Preset głosu",
   "hk.conflict.reaction": "Komenda dźwiękowa"

@@ -1051,6 +1051,30 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                     self.assertEqual(dlg.font_slider.value(), 18)
                     self.assertEqual(dlg.y_slider.value(), 140)
                     self.assertEqual(dlg.el_op_slider.value(), 30)
+
+                    # Preview resets _prev_hwnd so closing preview never steals focus
+                    win.ocr_window._prev_hwnd = 987654
+                    win.ocr_window.show_ocr_preview()
+                    self.assertEqual(win.ocr_window._prev_hwnd, 0)
+
+                    # _sync_ocr_action_btn_size never shrinks delete button below its own sizeHint
+                    win._sync_ocr_action_btn_size()
+                    self.assertGreaterEqual(
+                        win.ocr_action_btn.width(),
+                        win.ocr_action_btn.sizeHint().width(),
+                    )
+
+                    # _ocr_tab_hk_widgets are enabled when OCR is installed and disabled when not
+                    for w in win._ocr_tab_hk_widgets:
+                        self.assertTrue(w.isEnabled())
+                    with patch("core.ocr_engine.is_ocr_installed", return_value=False):
+                        win._refresh_ocr_ui_state()
+                    for w in win._ocr_tab_hk_widgets:
+                        self.assertFalse(w.isEnabled())
+                    with patch("core.ocr_engine.is_ocr_installed", return_value=True):
+                        win._refresh_ocr_ui_state()
+                    for w in win._ocr_tab_hk_widgets:
+                        self.assertTrue(w.isEnabled())
                 finally:
                     win.ocr_window.close()
                     win.ocr_window.deleteLater()

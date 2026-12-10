@@ -187,7 +187,8 @@ class ReaderOcrTabMixin:
         ocr_hk_row.setContentsMargins(24, 2, 0, 2)
         ocr_hk_row.setSpacing(8)
         ocr_hk_lbl_text = tr("ocr.hotkey_lbl", "Гаряча клавіша OCR:")
-        ocr_hk_row.addWidget(QLabel(ocr_hk_lbl_text))
+        ocr_hk_lbl = QLabel(ocr_hk_lbl_text)
+        ocr_hk_row.addWidget(ocr_hk_lbl)
         ocr_hk_row.addStretch(1)
 
         ocr_rst_btn = QPushButton("↺")
@@ -211,6 +212,8 @@ class ReaderOcrTabMixin:
             lambda: self._record_config_hotkey("hotkey_ocr_screen", ocr_hk_lbl_text, from_ocr_tab=True)
         )
         ocr_hk_row.addWidget(self.ocr_rec_btn)
+        self._ocr_tab_hk_widgets = [ocr_hk_lbl, ocr_rst_btn, self.ocr_hk_edit, self.ocr_rec_btn]
+        self._ocr_tab_hk_btns = [ocr_rst_btn, self.ocr_rec_btn]
         ocr_lay.addLayout(ocr_hk_row)
 
         self.ocr_auto_speak_chk = QCheckBox(
@@ -609,6 +612,14 @@ class ReaderOcrTabMixin:
                 self.ocr_appearance_btn.setVisible(not busy)
                 self.ocr_appearance_btn.setEnabled(not busy)
 
+        hk_active = installed and not busy
+        hk_tip = "" if installed else tr("ocr.enable_not_installed_tip", "Спочатку встановіть OCR")
+        for w in getattr(self, "_ocr_tab_hk_widgets", []):
+            w.setEnabled(hk_active)
+            w.setToolTip(hk_tip)
+        for btn in getattr(self, "_ocr_tab_hk_btns", []):
+            btn.setCursor(Qt.CursorShape.PointingHandCursor if hk_active else Qt.CursorShape.ArrowCursor)
+
         enabled = bool(self.ocr_enable_chk.isChecked()) if hasattr(self, "ocr_enable_chk") else bool(config.get("ocr_enabled", False))
 
         if not installed:
@@ -648,10 +659,16 @@ class ReaderOcrTabMixin:
         from core.ocr_engine import is_ocr_installed
 
         if is_ocr_installed() and not getattr(self, "_ocr_download_busy", False):
+            self.ocr_action_btn.setMinimumWidth(0)
+            self.ocr_action_btn.setMaximumWidth(16777215)
             self.ocr_rec_btn.ensurePolished()
-            rec_w = self.ocr_rec_btn.sizeHint().width()
-            if rec_w > 0:
-                self.ocr_action_btn.setFixedWidth(rec_w)
+            self.ocr_action_btn.ensurePolished()
+            target_w = max(
+                self.ocr_rec_btn.sizeHint().width(),
+                self.ocr_action_btn.sizeHint().width(),
+            )
+            if target_w > 0:
+                self.ocr_action_btn.setFixedWidth(target_w)
 
     def _save_ocr_settings(self, *_args: Any) -> None:
         if not hasattr(self, "ocr_enable_chk"):
@@ -677,6 +694,7 @@ class ReaderOcrTabMixin:
             msg = tr("ocr.confirm.delete", "Видалити файли розпізнавання тексту (OCR) із комп'ютера?")
             if QMessageBox.question(self, tr("common.confirm", "Підтвердження"), msg) != QMessageBox.StandardButton.Yes:
                 return
+            self._ocr_request_seq += 1
             ocr_engine.unload()
             delete_ocr_models("all")
             if hasattr(self, "ocr_window") and self.ocr_window.isVisible():

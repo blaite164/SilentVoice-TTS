@@ -348,7 +348,7 @@ class PhrasesPageMixin:
         phrases = list(config.get("quick_phrases", []))
         if not (0 <= index < len(phrases)):
             return
-        dlg = QuickPhraseDialog(self.keyboard_hook, phrases[index], self)
+        dlg = QuickPhraseDialog(self.keyboard_hook, phrases[index], self, phrase_index=index)
         if dlg.exec() == QuickPhraseDialog.DialogCode.Accepted:
             phrases[index] = dlg.get_result()
             config.set("quick_phrases", phrases)

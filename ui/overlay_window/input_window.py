@@ -649,45 +649,6 @@ class FallbackInputWindow(QWidget):
         self.activateWindow()
         self.input_edit.setFocus()
         self._focus_timer.start()
-
-    def show_ocr_preview(self) -> None:
-        """Показує немодальний приклад вікна OCR для налаштування оформлення й позиції."""
-        if not self._ocr_mode:
-            return
-        self._focus_timer.stop()
-        self._copy_feedback_timer.stop()
-        self._reset_copy_btn_icon()
-        self.apply_theme_from_config()
-        self.copy_btn.setEnabled(True)
-        self.send_btn.setEnabled(True)
-        self.top_lbl.setText("")
-        sample = tr(
-            "ocr.window.preview_sample",
-            "Привіт! Ось так виглядатиме вікно розпізнаного тексту (OCR).\n"
-            "Ви можете змінити шрифт, кольори, прозорість або перетягнути його мишкою.",
-        )
-        if not self.isVisible() or not self.input_edit.text().strip():
-            self.input_edit.setText(sample)
-        saved_ocr_size = self._get_saved_ocr_custom_size()
-        if saved_ocr_size is not None:
-            tw, th = saved_ocr_size
-        else:
-            tw, th = self._calc_ocr_size_for_text(self.input_edit.text() or sample)
-        self._resize_without_persisting(tw, th)
-        self.sync_draggable_cursor()
-        self.sync_reaction_button_visibility()
-        self.reposition_only()
-
-        self._reset_ocr_modality_on_hide()
-        hwnd = int(self.winId())
-        set_window_transitions_disabled(hwnd, True)
-        set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
-        self.setWindowOpacity(1.0)
-        if not self.isVisible():
-            self.show()
-        bring_window_topmost(hwnd)
-        self.repaint()
-        self.raise_()
         self._sync_tag_picker()
         self.open_state_changed.emit(True)
 
@@ -755,45 +716,6 @@ class FallbackInputWindow(QWidget):
         self.activateWindow()
         self.input_edit.setFocus()
         self._focus_timer.start()
-
-    def show_ocr_preview(self) -> None:
-        """Показує немодальний приклад вікна OCR для налаштування оформлення й позиції."""
-        if not self._ocr_mode:
-            return
-        self._focus_timer.stop()
-        self._copy_feedback_timer.stop()
-        self._reset_copy_btn_icon()
-        self.apply_theme_from_config()
-        self.copy_btn.setEnabled(True)
-        self.send_btn.setEnabled(True)
-        self.top_lbl.setText("")
-        sample = tr(
-            "ocr.window.preview_sample",
-            "Привіт! Ось так виглядатиме вікно розпізнаного тексту (OCR).\n"
-            "Ви можете змінити шрифт, кольори, прозорість або перетягнути його мишкою.",
-        )
-        if not self.isVisible() or not self.input_edit.text().strip():
-            self.input_edit.setText(sample)
-        saved_ocr_size = self._get_saved_ocr_custom_size()
-        if saved_ocr_size is not None:
-            tw, th = saved_ocr_size
-        else:
-            tw, th = self._calc_ocr_size_for_text(self.input_edit.text() or sample)
-        self._resize_without_persisting(tw, th)
-        self.sync_draggable_cursor()
-        self.sync_reaction_button_visibility()
-        self.reposition_only()
-
-        self._reset_ocr_modality_on_hide()
-        hwnd = int(self.winId())
-        set_window_transitions_disabled(hwnd, True)
-        set_window_capture_excluded(hwnd, bool(config.get("hide_from_capture", False)))
-        self.setWindowOpacity(1.0)
-        if not self.isVisible():
-            self.show()
-        bring_window_topmost(hwnd)
-        self.repaint()
-        self.raise_()
         self._sync_tag_picker()
         self.open_state_changed.emit(True)
 
@@ -845,6 +767,7 @@ class FallbackInputWindow(QWidget):
         """Показує немодальний приклад вікна OCR для налаштування оформлення й позиції."""
         if not self._ocr_mode:
             return
+        self._prev_hwnd = 0
         self._focus_timer.stop()
         self._copy_feedback_timer.stop()
         self._reset_copy_btn_icon()
