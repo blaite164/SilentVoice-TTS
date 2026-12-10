@@ -1464,7 +1464,6 @@ class OnlineVoiceSamplesDialog(QDialog):
     }
 
     _MORE_VOICES_URLS: Dict[str, str] = {
-        "edge": "https://speech.microsoft.com/portal/voicegallery",
         "google": "https://cloud.google.com/text-to-speech#demo",
         "elevenlabs": "https://elevenlabs.io/text-to-speech",
         "fish_audio": "https://fish.audio/discovery/",

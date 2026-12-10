@@ -254,6 +254,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 
     # Онлайн-голоси (Edge за замовчуванням + список доданих користувачем API)
     "edge_tts_enabled": True,
+    "edge_tts_last_check_ts": 0.0,
     "online_items": [],  # Список словників: {"id": "...", "provider": "google"|"elevenlabs"|"openai", "api_key": ""}
 
     # 2. Екранний текст

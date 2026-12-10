@@ -68,6 +68,12 @@ from core.app_logger import (
     rotate_crash_log_if_needed,
 )
 from core.config import DATA_DIR, config
+try:
+    from core.edge_updater import activate_local_edge_tts_override
+
+    activate_local_edge_tts_override()
+except Exception:
+    pass
 from core.i18n import (
     _find_locale_path,
     detect_system_language,

@@ -353,6 +353,10 @@ class MainWindow(
             QTimer.singleShot(1150, self._ensure_ollama_server)
             QTimer.singleShot(1450, self._start_saved_local_llm_servers)
         QTimer.singleShot(3000, self._auto_check_for_updates_on_startup)
+        if not is_offscreen:
+            from core.edge_updater import schedule_edge_tts_auto_update
+
+            QTimer.singleShot(3200, lambda: schedule_edge_tts_auto_update(force=False, only_if_used=True))
 
     def eventFilter(self, watched, event) -> bool:
         """Знімає фокус із текстових та числових полів при натисканні Esc або при кліку поза полем вводу."""

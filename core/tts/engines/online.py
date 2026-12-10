@@ -184,6 +184,12 @@ class OnlineTTSEnginesMixin:
 
     def _synth_edge_tts(self, text: str, voice_name: str, speed: float) -> Tuple[np.ndarray, int]:
         try:
+            from core.edge_updater import activate_local_edge_tts_override
+
+            activate_local_edge_tts_override()
+        except Exception:
+            pass
+        try:
             import edge_tts
         except ImportError:
             raise RuntimeError(tr("tts.err.edge_not_installed_near", "Бібліотека edge-tts не встановлена. Натисніть «Встановити» біля Microsoft Edge-TTS у вкладці «Онлайн-голоси»."))
@@ -288,6 +294,12 @@ class OnlineTTSEnginesMixin:
                 m in low_msg
                 for m in ("closed the connection before sending any audio", "close code 1006", "no audio was received")
             ):
+                try:
+                    from core.edge_updater import schedule_edge_tts_auto_update
+
+                    schedule_edge_tts_auto_update(force=True, only_if_used=False)
+                except Exception:
+                    pass
                 raise RuntimeError(
                     tr(
                         "tts.err.edge_closed_no_audio",
@@ -1408,6 +1420,12 @@ class OnlineTTSEnginesMixin:
     @staticmethod
     def _fetch_edge_tts_voices_raw() -> List[Dict[str, Any]]:
         """Завантажує сирий список голосів Edge-TTS із підтримкою проксі, ретраїв та fallback через requests."""
+        try:
+            from core.edge_updater import activate_local_edge_tts_override
+
+            activate_local_edge_tts_override()
+        except Exception:
+            pass
         try:
             import edge_tts
         except ImportError:

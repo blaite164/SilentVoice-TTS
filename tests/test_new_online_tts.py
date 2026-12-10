@@ -457,12 +457,8 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(dlg_uk.current_provider(), "edge")
                     self.assertGreaterEqual(mock_stop.call_count, 1)
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=0))
-                    self.assertIsNotNone(dlg_uk._more_voices_btn)
-                    dlg_uk._more_voices_btn.click()
-                    self.assertEqual(
-                        mock_open_url.call_args[0][0].toString(),
-                        "https://speech.microsoft.com/portal/voicegallery",
-                    )
+                    # Edge-TTS has no external website button
+                    self.assertIsNone(dlg_uk._more_voices_btn)
                 finally:
                     dlg_uk.close()
                     dlg_uk.deleteLater()

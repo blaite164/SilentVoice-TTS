@@ -343,11 +343,11 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": "pl-PL-ZofiaNeural", "name": "Zofia (Neural)", "gender": "female", "lang": "pl"},
             {"id": "pl-PL-MarekNeural", "name": "Marek (Neural)", "gender": "male", "lang": "pl"},
             # de
-            {"id": "de-DE-KatjaNeural", "name": "Katja (Neural)", "gender": "female", "lang": "de"},
-            {"id": "de-DE-ConradNeural", "name": "Conrad (Neural)", "gender": "male", "lang": "de"},
+            {"id": "de-DE-TanjaNeural", "name": "Tanja (Neural)", "gender": "female", "lang": "de"},
+            {"id": "de-DE-ChristophNeural", "name": "Christoph (Neural)", "gender": "male", "lang": "de"},
             # fr
-            {"id": "fr-FR-DeniseNeural", "name": "Denise (Neural)", "gender": "female", "lang": "fr"},
-            {"id": "fr-FR-HenriNeural", "name": "Henri (Neural)", "gender": "male", "lang": "fr"},
+            {"id": "fr-FR-YvetteNeural", "name": "Yvette (Neural)", "gender": "female", "lang": "fr"},
+            {"id": "fr-FR-YvesNeural", "name": "Yves (Neural)", "gender": "male", "lang": "fr"},
             # es
             {"id": "es-ES-ElviraNeural", "name": "Elvira (Neural)", "gender": "female", "lang": "es"},
             {"id": "es-ES-AlvaroNeural", "name": "Alvaro (Neural)", "gender": "male", "lang": "es"},

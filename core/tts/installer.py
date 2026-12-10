@@ -76,7 +76,17 @@ class ModelInstallerMixin:
         def _worker() -> None:
             try:
                 self.download_progress.emit(item_id, 15, step1_text)
-                if not getattr(sys, "frozen", False):
+                updated_via_wheel = False
+                if import_name == "edge_tts":
+                    try:
+                        from core.edge_updater import activate_local_edge_tts_override, check_and_update_edge_tts
+
+                        activate_local_edge_tts_override()
+                        _, _ver = check_and_update_edge_tts(force=True, min_interval_sec=0.0)
+                        updated_via_wheel = bool(_ver)
+                    except Exception:
+                        updated_via_wheel = False
+                if not updated_via_wheel and not getattr(sys, "frozen", False):
                     extra_kw = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
                     subprocess.run(
                         [sys.executable, "-m", "pip", "install", "--upgrade", *pkgs],
