@@ -348,13 +348,13 @@ class NewOnlineTtsTests(unittest.TestCase):
 
     def test_online_provider_language_matrix_all_7_langs(self) -> None:
         expected = {
-            "uk": ["edge", "google", "gemini_tts", "elevenlabs", "openai"],
-            "ru": ["edge", "fish_audio", "silero_bot", "google", "gemini_tts", "elevenlabs", "openai"],
-            "pl": ["edge", "fish_audio", "google", "gemini_tts", "elevenlabs", "openai"],
-            "en": ["edge", "fish_audio", "deepgram", "google", "azure", "gemini_tts", "elevenlabs", "openai"],
-            "de": ["edge", "fish_audio", "deepgram", "google", "azure", "gemini_tts", "elevenlabs", "openai"],
-            "es": ["edge", "fish_audio", "deepgram", "google", "azure", "gemini_tts", "elevenlabs", "openai"],
-            "fr": ["edge", "fish_audio", "deepgram", "google", "azure", "gemini_tts", "elevenlabs", "openai"],
+            "uk": ["edge", "google", "elevenlabs", "openai"],
+            "ru": ["edge", "fish_audio", "silero_bot", "google", "elevenlabs", "openai"],
+            "pl": ["edge", "fish_audio", "google", "elevenlabs", "openai"],
+            "en": ["edge", "fish_audio", "deepgram", "google", "azure", "elevenlabs", "openai"],
+            "de": ["edge", "fish_audio", "deepgram", "google", "azure", "elevenlabs", "openai"],
+            "es": ["edge", "fish_audio", "deepgram", "google", "azure", "elevenlabs", "openai"],
+            "fr": ["edge", "fish_audio", "deepgram", "google", "azure", "elevenlabs", "openai"],
         }
         for lang, exp_list in expected.items():
             self.assertEqual(get_supported_online_providers_for_lang(lang), exp_list, lang)
@@ -421,7 +421,7 @@ class NewOnlineTtsTests(unittest.TestCase):
                 dlg_uk = OnlineVoiceSamplesDialog(initial_provider="elevenlabs", lang="uk")
                 try:
                     tab_keys = [dlg_uk._provider_tabs.tabData(i) for i in range(dlg_uk._provider_tabs.count())]
-                    self.assertEqual(tab_keys, ["edge", "google", "gemini_tts", "elevenlabs"])
+                    self.assertEqual(tab_keys, ["edge", "google", "elevenlabs"])
                     self.assertNotIn("openai", tab_keys)
                     self.assertEqual(dlg_uk.current_provider(), "elevenlabs")
                     self.assertEqual(dlg_uk._count_lbl.text(), tr("online.samples.count", "Прикладів: {count}", count=2))
@@ -437,9 +437,9 @@ class NewOnlineTtsTests(unittest.TestCase):
                     self.assertEqual(mock_confirm_url.call_args[0][1], "https://elevenlabs.io/text-to-speech")
                     self.assertEqual(mock_open_url.call_args[0][0].toString(), "https://elevenlabs.io/text-to-speech")
 
-                    # Gemini TTS has no external link button
-                    dlg_uk._provider_tabs.setCurrentIndex(tab_keys.index("gemini_tts"))
-                    self.assertEqual(dlg_uk.current_provider(), "gemini_tts")
+                    # Edge-TTS has no external link button
+                    dlg_uk._provider_tabs.setCurrentIndex(tab_keys.index("edge"))
+                    self.assertEqual(dlg_uk.current_provider(), "edge")
                     self.assertIsNone(dlg_uk._more_voices_btn)
 
                     # Switching tab to google updates external URL to interactive demo

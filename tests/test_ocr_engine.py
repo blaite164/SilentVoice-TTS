@@ -1024,8 +1024,8 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
                     # ApiGuideDialog & VoiceCloneGuideDialog open non-modally and reuse per key
                     guide_dlg = open_non_modal_dialog(
                         win,
-                        ("api_guide", "gemini_tts"),
-                        lambda: ApiGuideDialog("gemini_tts", win),
+                        ("api_guide", "elevenlabs"),
+                        lambda: ApiGuideDialog("elevenlabs", win),
                     )
                     clone_dlg = open_non_modal_dialog(
                         win,
@@ -1043,8 +1043,8 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
 
                     guide_again = open_non_modal_dialog(
                         win,
-                        ("api_guide", "gemini_tts"),
-                        lambda: ApiGuideDialog("gemini_tts", win),
+                        ("api_guide", "elevenlabs"),
+                        lambda: ApiGuideDialog("elevenlabs", win),
                     )
                     self.assertIs(guide_again, guide_dlg)
 
@@ -1078,7 +1078,7 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
 
         info_dlg = InfoPopupDialog("Тест", "Скопіюй це слово із підказки")
-        api_dlg = ApiGuideDialog("gemini_tts")
+        api_dlg = ApiGuideDialog("elevenlabs")
         clone_dlg = VoiceCloneGuideDialog(engine_id="omnivoice", engine_title="OmniVoice")
         err_dlg = ErrorPopupDialog("Download timed out from huggingface.co")
         notice_dlg = LocalModelDownloadNoticeDialog("OmniVoice")

@@ -149,8 +149,6 @@ class OnlineTTSEnginesMixin:
             return self._synth_openai(clean_text, voice_id, api_key, speed, item)
         if provider == "fish_audio":
             return self._synth_fish_audio(clean_text, voice_id, api_key, speed, item)
-        if provider == "gemini_tts":
-            return self._synth_gemini_tts(clean_text, voice_id, api_key, item)
         if provider == "azure":
             return self._synth_azure(clean_text, voice_id, api_key, speed, item)
         if provider == "deepgram":
@@ -487,77 +485,6 @@ class OnlineTTSEnginesMixin:
         if data.ndim > 1:
             data = np.mean(data, axis=1).astype(np.float32)
         return data, int(sr)
-
-
-    def _synth_gemini_tts(
-        self,
-        text: str,
-        voice_name: str,
-        api_key: str,
-        item: Optional[Dict[str, Any]] = None,
-    ) -> Tuple[np.ndarray, int]:
-        clean_key = str(api_key or "").strip().strip("\"'")
-        if not clean_key:
-            raise RuntimeError(tr("tts.err.enter_key_online", "Введіть API ключ у блоці {provider} (вкладка «Онлайн-голоси»).", provider="Gemini TTS"))
-        if not voice_name:
-            voice_name = "Kore"
-        avail = list((item or {}).get("available_models") or [])
-        fallback_model = str(avail[0]).strip() if avail else "gemini-3.8-flash-lite-tts"
-        model_id = str((item or {}).get("model", "")).strip() or fallback_model
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
-        headers = {
-            "x-goog-api-key": clean_key,
-            "Content-Type": "application/json",
-        }
-        payload = {
-            "contents": [{"parts": [{"text": text}]}],
-            "generationConfig": {
-                "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {
-                            "voiceName": voice_name,
-                        }
-                    }
-                },
-            },
-        }
-        resp = self._http_session.post(url, headers=headers, json=payload, proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(), timeout=25)
-        if resp.status_code != 200:
-            err_detail = resp.text[:180]
-            try:
-                err_json = resp.json()
-                if isinstance(err_json, dict) and isinstance(err_json.get("error"), dict):
-                    err_detail = str(err_json["error"].get("message", err_detail))[:180]
-            except Exception:
-                pass
-            raise RuntimeError(tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Gemini TTS API", code=resp.status_code, msg=err_detail))
-
-        r_json = resp.json()
-        inline = None
-        for cand in r_json.get("candidates", []) or []:
-            parts = ((cand.get("content") or {}).get("parts") or [])
-            for p in parts:
-                if isinstance(p, dict) and isinstance(p.get("inlineData"), dict) and p["inlineData"].get("data"):
-                    inline = p["inlineData"]
-                    break
-            if inline:
-                break
-        if not inline:
-            raise RuntimeError(tr("tts.err.gemini_no_audio", "Gemini TTS повернув відповідь без аудіо."))
-
-        raw_bytes = base64.b64decode(inline["data"])
-        if raw_bytes[:4] == b"RIFF":
-            data, sr = sf.read(io.BytesIO(raw_bytes), dtype="float32")
-            if data.ndim > 1:
-                data = np.mean(data, axis=1).astype(np.float32)
-            return data, int(sr)
-
-        mime = str(inline.get("mimeType", ""))
-        m_rate = re.search(r"rate=(\d+)", mime)
-        sr = int(m_rate.group(1)) if m_rate else 24000
-        pcm = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-        return pcm, sr
 
 
     @staticmethod
@@ -1515,42 +1442,6 @@ class OnlineTTSEnginesMixin:
         return voices
 
 
-    @staticmethod
-    def fetch_gemini_tts_voices(api_key: str) -> Tuple[List[Dict[str, Any]], List[str]]:
-        """Перевіряє ключ Google AI Studio та знаходить доступні Gemini TTS моделі."""
-        key = str(api_key or "").strip().strip("\"'")
-        if not key:
-            raise RuntimeError(tr("tts.err.enter_key_first", "Спочатку введіть API ключ {provider}.", provider="Google AI Studio"))
-        resp = (tm_ns() or sys.modules[__name__]).requests.get(
-            "https://generativelanguage.googleapis.com/v1beta/models",
-            headers={"x-goog-api-key": key},
-            proxies=(tm_ns() or sys.modules[__name__]).get_active_api_proxies(),
-            timeout=15,
-        )
-        if resp.status_code != 200:
-            raise RuntimeError(tr("tts.err.provider_api", "{provider} помилка ({code}): {msg}", provider="Google AI Studio API", code=resp.status_code, msg=resp.text[:160]))
-
-        raw_models = resp.json().get("models", []) if isinstance(resp.json(), dict) else []
-        models: List[str] = []
-        for m in raw_models:
-            if not isinstance(m, dict):
-                continue
-            mid = str(m.get("name", "")).replace("models/", "").strip()
-            if mid and "tts" in mid.lower() and mid not in models:
-                models.append(mid)
-        if not models:
-            models = [
-                "gemini-3.8-flash-lite-tts",
-                "gemini-3.8-flash-tts",
-                "gemini-3.1-flash-tts-preview",
-                "gemini-2.5-pro-preview-tts",
-                "gemini-2.5-flash-preview-tts",
-            ]
-        else:
-            models.reverse()
-        return list(ONLINE_PROVIDERS["gemini_tts"]["voices"]), models
-
-
     @classmethod
     def fetch_provider_catalog(
         cls,
@@ -1568,9 +1459,6 @@ class OnlineTTSEnginesMixin:
             return {"voices": voices, "models": models}
         if prov == "openai":
             voices, models = cls.fetch_openai_voices(api_key)
-            return {"voices": voices, "models": models}
-        if prov == "gemini_tts":
-            voices, models = cls.fetch_gemini_tts_voices(api_key)
             return {"voices": voices, "models": models}
         if prov == "fish_audio":
             return {

@@ -284,7 +284,6 @@ class TTSEngineManager(
             "fish_audio": "https://api.fish.audio",
             "elevenlabs": "https://api.elevenlabs.io",
             "openai": "https://api.openai.com",
-            "gemini_tts": "https://generativelanguage.googleapis.com",
             "deepgram": "https://api.deepgram.com",
         }
         try:
@@ -629,7 +628,6 @@ class TTSEngineManager(
             "elevenlabs": "api.elevenlabs.io",
             "openai": "api.openai.com",
             "google": "texttospeech.googleapis.com",
-            "gemini_tts": "generativelanguage.googleapis.com",
             "fish_audio": "api.fish.audio",
             "fish": "api.fish.audio",
         }
@@ -1399,13 +1397,9 @@ class TTSEngineManager(
             if not lang_voices:
                 continue
             title = (
-                prov_spec["title"]
-                if provider == "gemini_tts"
-                else (
-                    tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
-                    if provider == "local_tts_api"
-                    else str(item.get("title", prov_spec["title"])).strip() or prov_spec["title"]
-                )
+                tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+                if provider == "local_tts_api"
+                else str(item.get("title", prov_spec["title"])).strip() or prov_spec["title"]
             )
             available.append({
                 "id": f"online:{item_id}",

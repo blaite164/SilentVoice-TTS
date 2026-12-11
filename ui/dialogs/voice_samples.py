@@ -1456,7 +1456,6 @@ class OnlineVoiceSamplesDialog(QDialog):
         "google": "Google Cloud",
         "elevenlabs": "ElevenLabs",
         "openai": "OpenAI",
-        "gemini_tts": "Gemini TTS",
         "fish_audio": "Fish Audio",
         "azure": "Azure",
         "deepgram": "Deepgram",

@@ -533,43 +533,6 @@ ONLINE_PROVIDERS: Dict[str, Dict[str, Any]] = {
             {"id": "0bf3e8c5de5546c68805c1de51ebe6f1", "name": "Light Yagami", "gender": "male", "lang": "ru"},
         ],
     },
-    "gemini_tts": {
-        "provider": "gemini_tts",
-        "title": "Gemini TTS",
-        "subtitle": "Gemini Flash TTS",
-        "voices": [
-            {"id": "Kore", "name": "Kore (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Aoede", "name": "Aoede (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Zephyr", "name": "Zephyr (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Leda", "name": "Leda (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Erinome", "name": "Erinome (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Callirrhoe", "name": "Callirrhoe (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Autonoe", "name": "Autonoe (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Despina", "name": "Despina (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Laomedeia", "name": "Laomedeia (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Pulcherrima", "name": "Pulcherrima (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Sulafat", "name": "Sulafat (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Vindemiatrix", "name": "Vindemiatrix (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Achernar", "name": "Achernar (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Gacrux", "name": "Gacrux (Gemini)", "gender": "female", "lang": "multi"},
-            {"id": "Puck", "name": "Puck (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Charon", "name": "Charon (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Fenrir", "name": "Fenrir (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Orus", "name": "Orus (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Achird", "name": "Achird (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Algenib", "name": "Algenib (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Algieba", "name": "Algieba (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Alnilam", "name": "Alnilam (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Enceladus", "name": "Enceladus (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Iapetus", "name": "Iapetus (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Rasalgethi", "name": "Rasalgethi (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Sadachbia", "name": "Sadachbia (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Sadaltager", "name": "Sadaltager (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Schedar", "name": "Schedar (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Umbriel", "name": "Umbriel (Gemini)", "gender": "male", "lang": "multi"},
-            {"id": "Zubenelgenubi", "name": "Zubenelgenubi (Gemini)", "gender": "male", "lang": "multi"},
-        ],
-    },
     "silero_bot": {
         "provider": "silero_bot",
         "title": "Silero Bot (Telegram)",
@@ -798,7 +761,7 @@ def is_online_provider_supported_for_lang(provider: str, lang_code: str) -> bool
         return is_deepgram_supported_for_lang(short)
     if prov == "fish_audio":
         return is_fish_audio_supported_for_lang(short)
-    if prov in ("edge", "google", "elevenlabs", "openai", "gemini_tts", "local_tts_api"):
+    if prov in ("edge", "google", "elevenlabs", "openai", "local_tts_api"):
         return True
     return False
 
@@ -815,7 +778,6 @@ def get_supported_online_providers_for_lang(lang_code: str, include_local_server
             "fish_audio",
             "silero_bot",
             "google",
-            "gemini_tts",
             "elevenlabs",
             "openai",
             "azure",
@@ -828,7 +790,6 @@ def get_supported_online_providers_for_lang(lang_code: str, include_local_server
             "deepgram",
             "google",
             "azure",
-            "gemini_tts",
             "elevenlabs",
             "openai",
         ]
@@ -1315,7 +1276,6 @@ def is_online_tts_error(err_text: str) -> bool:
         "openai tts",
         "google cloud tts",
         "fish audio",
-        "gemini tts",
         "azure tts",
         "deepgram",
         "local tts api",

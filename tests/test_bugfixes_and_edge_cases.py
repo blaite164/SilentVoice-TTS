@@ -344,37 +344,6 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
         self.assertEqual(out, "це\u0301 за\u0301мок і о\u0301рганов тут")
         self.assertEqual(called, ["це ", " і ", " тут"])
 
-    def test_gemini_tts_models_list_is_reversed_newest_first(self) -> None:
-        from core.tts_manager import TTSEngineManager
-
-        fake_resp = MagicMock()
-        fake_resp.status_code = 200
-        fake_resp.json.return_value = {
-            "models": [
-                {"name": "models/gemini-2.5-flash-preview-tts"},
-                {"name": "models/gemini-2.5-pro-preview-tts"},
-                {"name": "models/gemini-3.1-flash-tts-preview"},
-                {"name": "models/gemini-3.8-flash-tts"},
-                {"name": "models/gemini-3.8-flash-lite-tts"},
-                {"name": "models/gemini-3.8-flash"},
-            ]
-        }
-        with (
-            patch("core.tts_manager.requests.get", return_value=fake_resp),
-            patch("core.tts_manager.get_active_api_proxies", return_value=None),
-        ):
-            _voices, models = TTSEngineManager.fetch_gemini_tts_voices("AIza-fake-key")
-        self.assertEqual(
-            models,
-            [
-                "gemini-3.8-flash-lite-tts",
-                "gemini-3.8-flash-tts",
-                "gemini-3.1-flash-tts-preview",
-                "gemini-2.5-pro-preview-tts",
-                "gemini-2.5-flash-preview-tts",
-            ],
-        )
-
     def test_first_run_language_dialog_saves_chosen_ui_language(self) -> None:
         from PySide6.QtWidgets import QApplication
         from ui.dialogs import FirstRunLanguageDialog
@@ -2293,10 +2262,10 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 dummy._populate_online_add_combo()
                 uk_keys = [dummy.online_add_combo.itemData(i) for i in range(dummy.online_add_combo.count())]
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
-                self.assertEqual(uk_keys, ["edge", "google", "gemini_tts", "elevenlabs", "openai", "local_tts_api"])
+                self.assertEqual(uk_keys, ["edge", "google", "elevenlabs", "openai", "local_tts_api"])
                 self.assertEqual(by_key["google"], "Google Cloud TTS (~бесплатно: Chirp 3 HD, 1M/мес., карта)")
                 self.assertNotIn("fish_audio", by_key)
-                self.assertNotIn("бесплатно", by_key["gemini_tts"].lower())
+                self.assertNotIn("gemini_tts", by_key)
                 self.assertNotIn("бесплатно", by_key["elevenlabs"].lower())
                 self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (малый лимит/мес., клонирование платно)")
                 self.assertEqual(by_key["openai"], "OpenAI TTS API (только платно)")
@@ -2340,7 +2309,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 by_key = {dummy.online_add_combo.itemData(i): dummy.online_add_combo.itemText(i) for i in range(dummy.online_add_combo.count())}
                 self.assertNotIn("fish_audio", by_key)
                 self.assertEqual(by_key["google"], "Google Cloud TTS (~безкоштовно: Chirp 3 HD, 1M/міс., картка)")
-                self.assertNotIn("безкоштовно", by_key["gemini_tts"].lower())
+                self.assertNotIn("gemini_tts", by_key)
                 self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (малий ліміт/міс., клонування платно)")
 
                 dummy._populate_ai_add_combo()
@@ -2412,15 +2381,15 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
         self.assertTrue(is_newer_version("1.0.0.1", "1.0.0"))
         self.assertTrue(is_newer_version("2", "1.0.0"))
 
-        # 2. _prewarm_online_provider resolves DNS for fish_audio and gemini_tts
+        # 2. _prewarm_online_provider resolves DNS for fish_audio and elevenlabs
         queried_hosts: list[str] = []
         with (
             patch("core.tts_manager.get_active_api_proxies", return_value=None),
             patch("socket.getaddrinfo", side_effect=lambda h, *_a, **_kw: queried_hosts.append(h)),
         ):
             TTSEngineManager._prewarm_online_provider("fish_audio")
-            TTSEngineManager._prewarm_online_provider("gemini_tts")
-        self.assertEqual(queried_hosts, ["api.fish.audio", "generativelanguage.googleapis.com"])
+            TTSEngineManager._prewarm_online_provider("elevenlabs")
+        self.assertEqual(queried_hosts, ["api.fish.audio", "api.elevenlabs.io"])
 
         # 3. _engine_cards_ui key partitioning between local engines and online items (e.g. edge_default)
         self.assertNotIn("edge_default", ENGINE_SPECS)

@@ -119,13 +119,9 @@ class TtsOnlineTabMixin:
             prov_key = str(item.get("provider", "google"))
             prov_spec = ONLINE_PROVIDERS.get(prov_key, ONLINE_PROVIDERS["google"])
             title_str = (
-                "Google AI Studio (Gemini TTS)"
-                if prov_key == "gemini_tts"
-                else (
-                    tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
-                    if prov_key == "local_tts_api"
-                    else str(item.get("title", prov_spec["title"]))
-                )
+                tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+                if prov_key == "local_tts_api"
+                else str(item.get("title", prov_spec["title"]))
             )
             saved_key = str(item.get("api_key", ""))
 
@@ -667,7 +663,7 @@ class TtsOnlineTabMixin:
                     quota_lbl.setWordWrap(True)
                     c_lay.addWidget(quota_lbl)
 
-            if prov_key in ("elevenlabs", "openai", "gemini_tts"):
+            if prov_key in ("elevenlabs", "openai"):
                 api_row = QHBoxLayout()
                 api_row.setContentsMargins(0, 0, 0, 0)
                 api_row.setSpacing(8)
@@ -1448,13 +1444,9 @@ class TtsOnlineTabMixin:
         all_items = list(config.get("online_items", []))
         removed = next((x for x in all_items if str(x.get("id")) == item_id), None)
         removed_title = (
-            "Google AI Studio (Gemini TTS)"
-            if removed and str(removed.get("provider", "")) == "gemini_tts"
-            else (
-                tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
-                if removed and str(removed.get("provider", "")) == "local_tts_api"
-                else str((removed or {}).get("title", (removed or {}).get("provider", "")))
-            )
+            tr("local_tts.card.title", "Локальний TTS-сервер (OpenAI API)")
+            if removed and str(removed.get("provider", "")) == "local_tts_api"
+            else str((removed or {}).get("title", (removed or {}).get("provider", "")))
         )
         if removed and QMessageBox.question(self, tr("common.confirm", "Підтвердження"), tr("confirm.delete_service", "Точно видалити сервіс «{name}»?", name=removed_title)) != QMessageBox.StandardButton.Yes:
             return
@@ -1947,7 +1939,7 @@ class TtsOnlineTabMixin:
                 x["custom_voices"] = voice_list
                 x["available_models"] = models_list
                 prov = str(x.get("provider", ""))
-                if models_list and prov in ("gemini_tts", "local_tts_api") and not str(x.get("model", "")).strip():
+                if models_list and prov == "local_tts_api" and not str(x.get("model", "")).strip():
                     x["model"] = models_list[0]
                 if prov == "fish_audio":
                     x["voices_lang"] = cur_lang

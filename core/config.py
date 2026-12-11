@@ -497,6 +497,21 @@ class ConfigManager:
         merged = _fast_config_copy(DEFAULT_CONFIG)
         for k, v in raw_plain.items():
             merged[k] = v
+        if isinstance(merged.get("online_items"), list):
+            removed_online_ids = {
+                f"online:{str(item.get('id', '')).strip()}"
+                for item in merged["online_items"]
+                if isinstance(item, dict) and str(item.get("provider", "")).strip().lower() == "gemini_tts"
+            }
+            if removed_online_ids:
+                merged["online_items"] = [
+                    item
+                    for item in merged["online_items"]
+                    if not (isinstance(item, dict) and str(item.get("provider", "")).strip().lower() == "gemini_tts")
+                ]
+                for key_name in ("active_engine", "fallback_engine"):
+                    if str(merged.get(key_name, "")).strip() in removed_online_ids:
+                        merged[key_name] = ""
         if "first_run_lang_checked" not in raw_plain and (
             bool(raw_plain.get("language_confirmed", False))
             or bool(str(raw_plain.get("ui_language", "")).strip())

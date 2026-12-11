@@ -1084,7 +1084,6 @@ class MainWindow(
             "deepgram": tr("online.add.deepgram", "Deepgram Aura-2 TTS (бонус $200 ≈ 6.6M симв., без картки)"),
             "google": tr("online.add.google", "Google Cloud TTS (~безкоштовно: Chirp 3 HD, 1M/міс., картка)"),
             "azure": tr("online.add.azure", "Microsoft Azure TTS (~безкоштовно: 500k/міс., стилі голосу)"),
-            "gemini_tts": tr("online.add.gemini_tts", "Google AI Studio — Gemini TTS (пробний ліміт/день)"),
             "elevenlabs": tr("online.add.elevenlabs", "ElevenLabs API (малий ліміт/міс., клонування платно)"),
             "openai": tr("online.add.openai", "OpenAI TTS API (тільки платно)"),
             "local_tts_api": tr("online.add.local_tts_api", "Локальний TTS-сервер (локально, OpenAI-сумісний)"),
