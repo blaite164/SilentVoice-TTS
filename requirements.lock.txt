@@ -19,7 +19,7 @@ contourpy==1.4.0
 contractions==0.1.73
 cycler==0.12.1
 docopt==0.6.2
-edge-tts==7.3.1
+edge-tts==7.4.2
 emoji==2.16.0
 filelock==3.24.3
 flatbuffers==25.12.19
