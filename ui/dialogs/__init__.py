@@ -40,7 +40,9 @@ from core.i18n import (
 
 from .common import (
     DIALOG_STYLESHEET,
+    apply_emoji_button_icon,
     get_check_svg_qss_url,
+    make_emoji_icon,
     center_dialog_on_screen,
     compute_centered_explorer_rect,
     open_in_explorer,
@@ -291,7 +293,9 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "DIALOG_STYLESHEET",
+    "apply_emoji_button_icon",
     "get_check_svg_qss_url",
+    "make_emoji_icon",
     "center_dialog_on_screen",
     "compute_centered_explorer_rect",
     "open_in_explorer",

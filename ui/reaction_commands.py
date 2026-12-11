@@ -53,6 +53,7 @@ from ui.dialogs import (
     SmoothDragReorderListWidget,
     WrappingCheckBox,
     WrappingRowLayout,
+    apply_emoji_button_icon,
     center_dialog_on_screen,
     get_check_svg_qss_url,
     sync_collapsible_parent_layout,
@@ -279,10 +280,11 @@ class ReactionCommandDialog(QDialog):
         emoji_strip = QHBoxLayout()
         emoji_strip.setSpacing(4)
         for em in _QUICK_EMOJIS:
-            eb = QPushButton(em)
+            eb = QPushButton()
             eb.setFixedSize(30, 28)
             eb.setCursor(Qt.CursorShape.PointingHandCursor)
-            eb.setStyleSheet("padding: 0px; font-size: 14px;")
+            eb.setStyleSheet("padding: 0px;")
+            apply_emoji_button_icon(eb, em, 16)
             eb.clicked.connect(lambda _c=False, e=em: self.display_edit.setText(e))
             emoji_strip.addWidget(eb)
         emoji_strip.addStretch(1)
@@ -1046,19 +1048,20 @@ class ReactionCommandsCard(QFrame):
                 r_lay.addWidget(play_btn)
 
             if not is_whisper:
-                file_btn = QPushButton("🎵")
+                file_btn = QPushButton()
                 file_btn.setFixedSize(26, 26)
                 file_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                apply_emoji_button_icon(file_btn, "🎵", 15)
                 file_btn.setToolTip(
                     tr("rc.row.change_file_tip", "Змінити аудіофайл")
                     if has_file
                     else tr("rc.row.add_file_tip", "Додати аудіофайл (.wav, .mp3, .ogg, .flac)")
                 )
                 file_btn.setStyleSheet(
-                    "QPushButton { padding: 0px; font-size: 12px; background: #2D354E; border: 1px solid #635BFF; border-radius: 6px; }"
+                    "QPushButton { padding: 0px; background: #2D354E; border: 1px solid #635BFF; border-radius: 6px; }"
                     "QPushButton:hover { background: #3B4466; border-color: #A78BFA; }"
                     if not can_use
-                    else "QPushButton { padding: 0px; font-size: 12px; border-radius: 6px; }"
+                    else "QPushButton { padding: 0px; border-radius: 6px; }"
                 )
                 file_btn.clicked.connect(lambda _c=False, _id=cid: self._on_quick_attach_file(_id))
                 r_lay.addWidget(file_btn)

@@ -61,6 +61,7 @@ from ui.dialogs import (
     HelpButton,
     WrappingCheckBox,
     WrappingRowLayout,
+    apply_emoji_button_icon,
     make_label_selectable,
     open_in_explorer,
     sync_collapsible_parent_layout,
@@ -1211,10 +1212,11 @@ class AudioSystemPageMixin:
             )
         )
 
-        settings_btn = QPushButton("⚙️")
+        settings_btn = QPushButton()
         settings_btn.setFixedSize(30, 28)
+        apply_emoji_button_icon(settings_btn, "⚙️", 16)
         settings_btn.setStyleSheet(
-            "QPushButton { padding: 0px; font-size: 15px; border: 1px solid transparent; background: transparent; }"
+            "QPushButton { padding: 0px; border: 1px solid transparent; background: transparent; }"
             "QPushButton:hover { background-color: rgba(96, 165, 250, 0.16); border: 1px solid #52627D; border-radius: 6px; }"
             "QPushButton:pressed { background-color: rgba(96, 165, 250, 0.28); }"
         )

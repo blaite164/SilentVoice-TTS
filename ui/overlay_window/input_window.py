@@ -40,6 +40,7 @@ from core.win_api import (
     set_window_capture_excluded,
     set_window_transitions_disabled,
 )
+from ui.dialogs.common import apply_emoji_button_icon
 
 from .common import (
     calc_screen_relative_offsets,
@@ -175,11 +176,13 @@ class FallbackInputWindow(QWidget):
         self.top_lbl.setCursor(Qt.CursorShape.SizeAllCursor)
         top_row.addWidget(self.top_lbl, 1)
 
-        def _make_top_btn(icon: str, obj_name: str, tip: str, slot) -> QPushButton:
-            btn = QPushButton(icon, self.container)
+        def _make_top_btn(icon: str, obj_name: str, tip: str, slot, *, is_emoji: bool = True) -> QPushButton:
+            btn = QPushButton(self.container) if is_emoji else QPushButton(icon, self.container)
             btn.setObjectName(obj_name)
             btn.setFixedSize(24, 24)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            if is_emoji:
+                apply_emoji_button_icon(btn, icon, 14)
             btn.setToolTip(tip)
             btn.clicked.connect(slot)
             top_row.addWidget(btn, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -205,7 +208,7 @@ class FallbackInputWindow(QWidget):
         self.send_btn = _make_top_btn("🔊", "sendBtn", speak_tip, self._on_submit)
         self.repeat_btn = _make_top_btn("🔁", "toolBtn", tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"), self._on_repeat_clicked)
         self.stop_btn = _make_top_btn("🛑", "toolBtn", tr("overlay.stop_tooltip", "Зупинити поточну фразу. Три швидкі кліки очистять усю чергу."), self._on_stop_clicked)
-        self.close_btn = _make_top_btn("✕", "closeBtn", tr("overlay.close_tooltip", "Закрити вікно (Esc)"), self._on_close_clicked)
+        self.close_btn = _make_top_btn("✕", "closeBtn", tr("overlay.close_tooltip", "Закрити вікно (Esc)"), self._on_close_clicked, is_emoji=False)
 
         lay.addLayout(top_row)
         self.copy_btn.setVisible(self._ocr_mode)

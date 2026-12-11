@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -46,8 +46,10 @@ from ui.dialogs import (
     HelpButton,
     _activate_layout_tree,
     _polish_widget_tree,
+    apply_emoji_button_icon,
     close_registered_non_modal_dialogs,
     get_check_svg_qss_url,
+    make_emoji_icon,
 )
 from ui.overlay_window import FallbackInputWindow, ScreenOverlayWindow, find_screen_for_rect
 
@@ -792,16 +794,16 @@ class MainWindow(
             self.right_sidebar.setFixedWidth(44)
             self._sb_layout.setContentsMargins(3, 8, 3, 8)
             self._sb_layout.setSpacing(4)
-            self._sb_brand_title.setText("🎙️")
             self._sb_brand_title.setStyleSheet("color: #FFFFFF; font-size: 14px; font-weight: 800;")
             self._sb_brand_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._sb_brand_title.setPixmap(make_emoji_icon("🎙️", 20).pixmap(QSize(20, 20), dpr))
             self._sb_brand_help_btn.setVisible(False)
             for btn in self.nav_buttons:
-                btn.setText(getattr(btn, "_icon_text", btn.text()))
-                btn.setStyleSheet("padding: 5px 0px; text-align: center; font-size: 14px; border-radius: 8px;")
-            self.donate_btn.setText(getattr(self.donate_btn, "_icon_text", "❤️"))
+                apply_emoji_button_icon(btn, getattr(btn, "_icon_text", btn.text()), 18)
+                btn.setStyleSheet("padding: 6px 0px; border-radius: 8px;")
+            apply_emoji_button_icon(self.donate_btn, getattr(self.donate_btn, "_icon_text", "❤️"), 18)
             self.donate_btn.setStyleSheet(
-                "QPushButton { background-color: #362B4C; color: #F5D0FE; border: 1px solid #7E57C2; border-radius: 8px; padding: 5px 0px; font-size: 14px; font-weight: 700; }"
+                "QPushButton { background-color: #362B4C; color: #F5D0FE; border: 1px solid #7E57C2; border-radius: 8px; padding: 6px 0px; font-weight: 700; }"
                 "QPushButton:hover { background-color: #463763; border-color: #A855F7; color: #FFFFFF; }"
             )
             self._sb_filters_row.setDirection(QBoxLayout.Direction.TopToBottom)
@@ -820,9 +822,9 @@ class MainWindow(
             self.sidebar_hk_label.setVisible(False)
             self.live_done_label.setVisible(False)
             self.live_status_label.setVisible(False)
-            self.stop_sound_btn.setText(getattr(self.stop_sound_btn, "_icon_text", "⏹"))
-            self.stop_sound_btn.setStyleSheet("padding: 5px 0px; font-size: 14px; border-radius: 8px;")
-            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 5px 0px; font-size: 14px; border-radius: 8px;")
+            apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 18)
+            self.stop_sound_btn.setStyleSheet("padding: 6px 0px; border-radius: 8px;")
+            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 6px 0px; border-radius: 8px;")
         else:
             self.right_sidebar.setFixedWidth(175)
             self._sb_layout.setContentsMargins(6, 12, 6, 12)
@@ -832,9 +834,9 @@ class MainWindow(
             self._sb_brand_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self._sb_brand_help_btn.setVisible(True)
             for btn in self.nav_buttons:
-                btn.setText(getattr(btn, "_full_text", btn.text()))
+                apply_emoji_button_icon(btn, getattr(btn, "_full_text", btn.text()), 15, split_leading=True)
                 btn.setStyleSheet("")
-            self.donate_btn.setText(getattr(self.donate_btn, "_full_text", self.donate_btn.text()))
+            apply_emoji_button_icon(self.donate_btn, getattr(self.donate_btn, "_full_text", self.donate_btn.text()), 15, split_leading=True)
             self.donate_btn.setStyleSheet(
                 "QPushButton { background-color: #362B4C; color: #F5D0FE; border: 1px solid #7E57C2; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 700; }"
                 "QPushButton:hover { background-color: #463763; border-color: #A855F7; color: #FFFFFF; }"
@@ -853,7 +855,7 @@ class MainWindow(
             self.sidebar_hk_label.setVisible(not short_h)
             self.live_done_label.setVisible(bool(self.live_done_label.text().strip()))
             self.live_status_label.setVisible(True)
-            self.stop_sound_btn.setText(getattr(self.stop_sound_btn, "_full_text", self.stop_sound_btn.text()))
+            apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_full_text", self.stop_sound_btn.text()), 15, split_leading=True)
             self.stop_sound_btn.setStyleSheet("padding: 7px 8px;")
             self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 8px;")
 
@@ -1651,10 +1653,16 @@ class MainWindow(
             return
         compact = bool(getattr(self, "_sidebar_compact", False))
         if active:
-            self.toggle_typing_sidebar_btn.setText("🟢" if compact else tr("ui_440", "🟢 Завершити набір"))
+            if compact:
+                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "🟢", 18)
+            else:
+                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, tr("ui_440", "🟢 Завершити набір"), 15, split_leading=True)
             self.toggle_typing_sidebar_btn.setProperty("class", "successBtn")
         else:
-            self.toggle_typing_sidebar_btn.setText("⌨️" if compact else tr("ui_109", "⌨️ Почати писати"))
+            if compact:
+                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "⌨️", 18)
+            else:
+                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, tr("ui_109", "⌨️ Почати писати"), 15, split_leading=True)
             self.toggle_typing_sidebar_btn.setProperty("class", "primaryBtn")
         self.toggle_typing_sidebar_btn.style().unpolish(self.toggle_typing_sidebar_btn)
         self.toggle_typing_sidebar_btn.style().polish(self.toggle_typing_sidebar_btn)

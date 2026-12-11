@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 from core.i18n import tr
 from core.lazy_import import lazy_module
 
-from ui.dialogs import HelpButton, make_label_selectable, open_non_modal_dialog
+from ui.dialogs import HelpButton, apply_emoji_button_icon, make_label_selectable, open_non_modal_dialog
 
 from ._compat import (
     LocalModelsDialog,
@@ -149,8 +149,9 @@ class AiTabMixin:
         add_btn.clicked.connect(self._on_add_ai_provider)
         ab_lay.addWidget(add_btn)
 
-        settings_btn = QPushButton("⚙️")
+        settings_btn = QPushButton()
         settings_btn.setFixedWidth(42)
+        apply_emoji_button_icon(settings_btn, "⚙️", 16)
         settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         settings_btn.clicked.connect(self._open_ai_settings_dialog)
         ab_lay.addWidget(settings_btn)

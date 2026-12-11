@@ -123,6 +123,7 @@ from core.tts_manager import (
 from core.win_api import KeyboardHookManager
 from .common import (
     DIALOG_STYLESHEET,
+    apply_emoji_button_icon,
     get_check_svg_qss_url,
     center_dialog_on_screen,
     _resolve_widget_screen,
@@ -318,9 +319,10 @@ class LocalModelsDialog(QDialog):
             lambda checked=False: self._recommended_download_cancel.set()
         )
         recommended_row.addWidget(self.cancel_model_download_button)
-        self.browse_models_button = QPushButton("🌐")
+        self.browse_models_button = QPushButton()
         self.browse_models_button.setFixedSize(34, 34)
-        self.browse_models_button.setStyleSheet("QPushButton { padding: 0px; font-size: 15px; }")
+        self.browse_models_button.setStyleSheet("QPushButton { padding: 0px; }")
+        apply_emoji_button_icon(self.browse_models_button, "🌐", 17)
         self.browse_models_button.setToolTip(tr("ui_local_models_browse_lms", "Відкрити каталог моделей"))
         self.browse_models_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.browse_models_button.clicked.connect(self._open_model_catalog)

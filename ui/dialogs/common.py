@@ -41,6 +41,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QApplication,
     QBoxLayout,
@@ -223,6 +224,109 @@ def get_check_svg_qss_url() -> str:
         if cand.is_file():
             return cand.as_posix()
     return (BUNDLE_DIR / "assets" / "check.svg").as_posix()
+
+
+_EMOJI_ICON_CACHE: Dict[tuple[str, int], QIcon] = {}
+
+
+def make_emoji_icon(emoji: str, icon_px: int = 18) -> QIcon:
+    """Рендерить емоджі у високій роздільності без обрізання країв DirectWrite і повертає HiDPI QIcon."""
+    clean_emoji = str(emoji or "").strip()
+    size_px = max(8, int(icon_px))
+    key = (clean_emoji, size_px)
+    cached = _EMOJI_ICON_CACHE.get(key)
+    if cached is not None and not cached.isNull():
+        return QIcon(cached)
+
+    src_dim = 96
+    src = QPixmap(src_dim, src_dim)
+    src.fill(Qt.GlobalColor.transparent)
+    p = QPainter(src)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+    font = QFont("Segoe UI Emoji")
+    font.setPixelSize(64)
+    p.setFont(font)
+    p.drawText(QRect(0, 0, src_dim, src_dim), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip, clean_emoji)
+    p.end()
+
+    img = src.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+    raw = bytes(img.constBits())
+    bpl = img.bytesPerLine()
+    alpha_off = 3 if sys.byteorder == "little" else 0
+    min_x, min_y = src_dim, src_dim
+    max_x, max_y = -1, -1
+    for y in range(src_dim):
+        row = raw[y * bpl : y * bpl + src_dim * 4]
+        alphas = row[alpha_off::4]
+        if max(alphas) > 4:
+            if y < min_y:
+                min_y = y
+            if y > max_y:
+                max_y = y
+            for x, a in enumerate(alphas):
+                if a > 4:
+                    if x < min_x:
+                        min_x = x
+                    if x > max_x:
+                        max_x = x
+
+    if max_x >= min_x and max_y >= min_y:
+        pad = 4
+        x0 = max(0, min_x - pad)
+        y0 = max(0, min_y - pad)
+        x1 = min(src_dim - 1, max_x + pad)
+        y1 = min(src_dim - 1, max_y + pad)
+        w = x1 - x0 + 1
+        h = y1 - y0 + 1
+        side = max(w, h)
+        square = QPixmap(side, side)
+        square.fill(Qt.GlobalColor.transparent)
+        p2 = QPainter(square)
+        p2.drawPixmap((side - w) // 2, (side - h) // 2, src, x0, y0, w, h)
+        p2.end()
+    else:
+        square = src
+
+    icon = QIcon()
+    for scale in (1.0, 1.25, 1.5, 2.0):
+        px = max(1, round(size_px * scale))
+        scaled = square.scaled(
+            px,
+            px,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        scaled.setDevicePixelRatio(scale)
+        icon.addPixmap(scaled)
+
+    if QGuiApplication.instance() is not None:
+        _EMOJI_ICON_CACHE[key] = icon
+    return icon
+
+
+def apply_emoji_button_icon(
+    btn: QAbstractButton,
+    emoji_or_text: str,
+    icon_px: int = 16,
+    *,
+    split_leading: bool = False,
+) -> None:
+    """Встановлює на кнопку HiDPI-іконку емоджі без обрізання країв (опціонально відокремлюючи від тексту)."""
+    raw_text = str(emoji_or_text or "")
+    if split_leading:
+        parts = raw_text.strip().split(" ", 1)
+        if len(parts) == 2 and parts[0] and not any(ch.isalnum() for ch in parts[0]):
+            btn.setIcon(make_emoji_icon(parts[0], icon_px))
+            btn.setIconSize(QSize(icon_px, icon_px))
+            btn.setText(parts[1].lstrip())
+            return
+        btn.setIcon(QIcon())
+        btn.setText(raw_text)
+        return
+    btn.setText("")
+    btn.setIcon(make_emoji_icon(raw_text, icon_px))
+    btn.setIconSize(QSize(icon_px, icon_px))
 
 
 def confirm_external_url(

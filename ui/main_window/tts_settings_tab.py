@@ -41,6 +41,7 @@ from ui.dialogs import (
     HelpButton,
     WrappingRowLayout,
     _find_scroll_area_and_content,
+    apply_emoji_button_icon,
     sync_collapsible_parent_layout,
     toggle_collapsible_widget,
 )
@@ -106,9 +107,10 @@ class TtsSettingsTabMixin:
         self.all_prim_voice_combo.currentIndexChanged.connect(self._on_all_prim_voice_changed)
         r_grid.addWidget(self.all_prim_voice_combo, 0, 2)
 
-        self.all_prim_settings_btn = QPushButton("⚙️")
+        self.all_prim_settings_btn = QPushButton()
         self.all_prim_settings_btn.setFixedSize(32, 32)
-        self.all_prim_settings_btn.setStyleSheet("padding: 0px; font-size: 14px;")
+        self.all_prim_settings_btn.setStyleSheet("padding: 0px;")
+        apply_emoji_button_icon(self.all_prim_settings_btn, "⚙️", 16)
         self.all_prim_settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.all_prim_settings_btn.setToolTip(tr("tts.prim.settings_tip", "Додаткові налаштування вибраного рушія (OmniVoice / Azure)"))
         self.all_prim_settings_btn.clicked.connect(self._on_all_prim_settings_clicked)

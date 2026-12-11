@@ -33,6 +33,7 @@ from core.tts_manager import (
 from ui.dialogs import (
     ElidedLabel,
     HelpButton,
+    apply_emoji_button_icon,
 )
 from ui.overlay_window import ReactionInputController
 
@@ -101,9 +102,10 @@ class TtsLocalTabMixin:
         self.tts_voice_combo.currentIndexChanged.connect(self._on_tts_page_voice_changed)
         row1.addWidget(self.tts_voice_combo, 1)
 
-        self.save_tts_audio_btn = QPushButton("💾")
+        self.save_tts_audio_btn = QPushButton()
         self.save_tts_audio_btn.setFixedSize(36, 32)
-        self.save_tts_audio_btn.setStyleSheet("padding: 0px; font-size: 15px;")
+        self.save_tts_audio_btn.setStyleSheet("padding: 0px;")
+        apply_emoji_button_icon(self.save_tts_audio_btn, "💾", 17)
         self.save_tts_audio_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_tts_audio_btn.setToolTip(
             tr("tts.save_audio_tooltip", "Згенерувати та записати вписаний текст у .wav файл (вибрати куди зберегти)")

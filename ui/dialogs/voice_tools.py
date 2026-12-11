@@ -38,6 +38,7 @@ from .common import (
     DIALOG_STYLESHEET,
     DialogComboBox,
     HelpButton,
+    apply_emoji_button_icon,
     center_dialog_on_screen,
     get_check_svg_qss_url,
     make_label_selectable,
@@ -335,9 +336,10 @@ class WordReplacementsDialog(QDialog):
             lbl.setWordWrap(True)
             r_lay.addWidget(lbl, 1)
 
-            edit_btn = QPushButton("✏️")
+            edit_btn = QPushButton()
             edit_btn.setFixedSize(28, 28)
-            edit_btn.setStyleSheet("padding: 0px; font-size: 12px;")
+            edit_btn.setStyleSheet("padding: 0px;")
+            apply_emoji_button_icon(edit_btn, "✏️", 15)
             edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             edit_btn.setToolTip(tr("wr.dlg.edit_tip", "Редагувати правило"))
             edit_btn.clicked.connect(lambda checked=False, i=idx: self._edit_rule(i))

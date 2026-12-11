@@ -268,6 +268,58 @@ class SidebarContextMenuTests(unittest.TestCase):
         finally:
             set_ui_language(orig_ui)
 
+    def test_emoji_buttons_use_unclipped_qicons_in_mini_and_wide_modes(self) -> None:
+        from ui.dialogs import apply_emoji_button_icon, make_emoji_icon
+        from PySide6.QtWidgets import QPushButton
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        icon = make_emoji_icon("⏹", 18)
+        self.assertFalse(icon.isNull())
+        self.assertGreaterEqual(len(icon.availableSizes()), 1)
+
+        btn = QPushButton()
+        apply_emoji_button_icon(btn, "⏹", 18)
+        self.assertEqual(btn.text(), "")
+        self.assertFalse(btn.icon().isNull())
+
+        state, fake_get, fake_set, fake_update = self._make_state_patches({"sidebar_always_mini": True})
+        with (
+            patch.object(config, "get", side_effect=fake_get),
+            patch.object(config, "set", side_effect=fake_set),
+            patch.object(config, "update", side_effect=fake_update),
+            patch.object(config, "schedule_save", lambda *a, **k: None),
+            patch.object(config, "save", lambda *a, **k: None),
+        ):
+            win = MainWindow()
+            try:
+                win.show()
+                win.resize(1300, 820)
+                app.processEvents()
+                # Mini mode: icon-only buttons have empty text and non-null HiDPI QIcons
+                self.assertTrue(win._sidebar_compact)
+                self.assertEqual(win.stop_sound_btn.text(), "")
+                self.assertFalse(win.stop_sound_btn.icon().isNull())
+                self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
+                self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
+                self.assertEqual(win.donate_btn.text(), "")
+                self.assertFalse(win.donate_btn.icon().isNull())
+                for nav_btn in win.nav_buttons:
+                    self.assertEqual(nav_btn.text(), "")
+                    self.assertFalse(nav_btn.icon().isNull())
+
+                # Wide mode: leading emoji is rendered as crisp QIcon beside label text
+                win._set_sidebar_always_mini(False)
+                app.processEvents()
+                self.assertFalse(win._sidebar_compact)
+                self.assertNotEqual(win.stop_sound_btn.text(), "")
+                self.assertFalse(win.stop_sound_btn.icon().isNull())
+                self.assertFalse(win.save_tts_audio_btn.icon().isNull())
+                self.assertEqual(win.save_tts_audio_btn.text(), "")
+            finally:
+                win.close()
+                win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
