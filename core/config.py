@@ -202,6 +202,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "main_window_height": 0,
     "main_window_x": None,
     "main_window_y": None,
+    "sidebar_hidden_sections": [],
+    "sidebar_always_mini": False,
 
     # Обхід блокувань (вбудований авто-проксі та дзеркала для України та РФ)
     "use_download_bypass": True,

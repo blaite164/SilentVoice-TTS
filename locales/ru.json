@@ -1770,5 +1770,6 @@
   "hk.conflict.choose_other": "Выбрать другую",
   "hk.conflict.quick_phrase": "Быстрая фраза",
   "hk.conflict.voice_preset": "Пресет голоса",
-  "hk.conflict.reaction": "Звуковая команда"
+  "hk.conflict.reaction": "Звуковая команда",
+  "sidebar.ctx.always_mini": "Мини всегда"
 }

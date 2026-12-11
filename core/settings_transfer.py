@@ -29,6 +29,7 @@ CATEGORY_KEYS: Dict[str, tuple[str, ...]] = {
     ),
     "appearance": tuple(k for k in DEFAULT_CONFIG if k.startswith("overlay_")) + (
         "hide_from_capture", "main_window_width", "main_window_height", "main_window_x", "main_window_y",
+        "sidebar_hidden_sections", "sidebar_always_mini",
     ),
     "voices": (
         "active_engine", "active_voice", "fallback_engine", "fallback_voice",

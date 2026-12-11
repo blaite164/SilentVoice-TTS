@@ -1,0 +1,273 @@
+import unittest
+from unittest.mock import patch
+
+try:
+    import _test_env  # noqa: F401
+except ImportError:
+    import tests._test_env  # noqa: F401
+
+from PySide6.QtCore import QPoint
+from PySide6.QtGui import QContextMenuEvent
+from PySide6.QtWidgets import QApplication
+
+from core.config import config
+from core.i18n import get_ui_language, set_ui_language
+from ui.main_window import MainWindow
+
+
+class SidebarContextMenuTests(unittest.TestCase):
+    def _make_state_patches(self, initial: dict | None = None):
+        state = {
+            "online_items": [],
+            "ai_items": [],
+            "use_socks5_proxy": False,
+            "obs_enabled": False,
+            "auto_check_updates": False,
+            "ai_spellcheck_enabled": False,
+            "first_run_lang_checked": True,
+            "first_run_help_shown": True,
+            "sidebar_hidden_sections": [],
+            "sidebar_always_mini": False,
+        }
+        if initial:
+            state.update(initial)
+        base_get = config.get
+
+        def _fake_get(key, default=None):
+            if key in state:
+                return state[key]
+            return base_get(key, default)
+
+        def _fake_set(key, value):
+            state[key] = value
+
+        def _fake_update(data, **_kwargs):
+            state.update(data)
+
+        return state, _fake_get, _fake_set, _fake_update
+
+    def test_context_menu_actions_and_section_visibility(self) -> None:
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        state, fake_get, fake_set, fake_update = self._make_state_patches()
+
+        with (
+            patch.object(config, "get", side_effect=fake_get),
+            patch.object(config, "set", side_effect=fake_set),
+            patch.object(config, "update", side_effect=fake_update),
+            patch.object(config, "schedule_save", lambda *a, **k: None),
+            patch.object(config, "save", lambda *a, **k: None),
+        ):
+            win = MainWindow()
+            try:
+                menu = win._build_sidebar_context_menu()
+                try:
+                    actions = menu.actions()
+                    # 6 sections + 1 separator + 1 "always mini"
+                    self.assertEqual(len(actions), 8)
+                    self.assertTrue(actions[6].isSeparator())
+
+                    section_actions = actions[:6]
+                    for act in section_actions:
+                        self.assertTrue(act.isCheckable())
+                        self.assertTrue(act.isChecked())
+                        self.assertTrue(act.isEnabled())
+
+                    mini_act = actions[7]
+                    self.assertTrue(mini_act.isCheckable())
+                    self.assertFalse(mini_act.isChecked())
+                    self.assertEqual(mini_act.data(), "always_mini")
+                finally:
+                    menu.deleteLater()
+
+                # Hide current section ("tts", index 0) -> button hides and page switches to next visible ("phrases", 1)
+                self.assertEqual(win.pages.currentIndex(), 0)
+                win._toggle_sidebar_section("tts")
+                self.assertEqual(state["sidebar_hidden_sections"], ["tts"])
+                self.assertTrue(win.nav_buttons[0].isHidden())
+                self.assertFalse(win.nav_buttons[1].isHidden())
+                self.assertEqual(win.pages.currentIndex(), 1)
+
+                # Hide 4 more sections, leaving only "audio" visible
+                for key in ("phrases", "hotkeys", "overlay", "obs"):
+                    win._toggle_sidebar_section(key)
+                self.assertEqual(
+                    state["sidebar_hidden_sections"],
+                    ["tts", "phrases", "hotkeys", "overlay", "obs"],
+                )
+                self.assertEqual(win.pages.currentIndex(), 5)
+                self.assertFalse(win.nav_buttons[5].isHidden())
+
+                # Cannot hide the last remaining section ("audio")
+                win._toggle_sidebar_section("audio")
+                self.assertNotIn("audio", state["sidebar_hidden_sections"])
+                self.assertFalse(win.nav_buttons[5].isHidden())
+
+                menu2 = win._build_sidebar_context_menu()
+                try:
+                    acts2 = menu2.actions()
+                    for act in acts2[:5]:
+                        self.assertFalse(act.isChecked())
+                        self.assertTrue(act.isEnabled())
+                    self.assertTrue(acts2[5].isChecked())
+                    self.assertFalse(acts2[5].isEnabled())
+                finally:
+                    menu2.deleteLater()
+
+                # Show "tts" again
+                win._toggle_sidebar_section("tts")
+                self.assertFalse(win.nav_buttons[0].isHidden())
+                self.assertNotIn("tts", state["sidebar_hidden_sections"])
+            finally:
+                win.close()
+                win.deleteLater()
+
+    def test_always_mini_mode_toggles_and_persists(self) -> None:
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        state, fake_get, fake_set, fake_update = self._make_state_patches()
+
+        with (
+            patch.object(config, "get", side_effect=fake_get),
+            patch.object(config, "set", side_effect=fake_set),
+            patch.object(config, "update", side_effect=fake_update),
+            patch.object(config, "schedule_save", lambda *a, **k: None),
+            patch.object(config, "save", lambda *a, **k: None),
+        ):
+            win = MainWindow()
+            try:
+                win.show()
+                win.resize(1300, 820)
+                app.processEvents()
+                win._update_sidebar_compact_mode(force=True)
+                app.processEvents()
+                self.assertFalse(win._sidebar_compact)
+                self.assertEqual(win.right_sidebar.width(), 175)
+
+                # Enable "always mini" even on a wide window
+                win._set_sidebar_always_mini(True)
+                app.processEvents()
+                self.assertTrue(state["sidebar_always_mini"])
+                self.assertTrue(win._sidebar_compact)
+                self.assertEqual(win.right_sidebar.width(), 44)
+
+                # Resizing wide keeps mini mode active
+                win.resize(1400, 840)
+                app.processEvents()
+                self.assertTrue(win._sidebar_compact)
+                self.assertEqual(win.right_sidebar.width(), 44)
+
+                # Disable "always mini" on a wide window -> expands back to 175px
+                win._set_sidebar_always_mini(False)
+                app.processEvents()
+                self.assertFalse(state["sidebar_always_mini"])
+                self.assertFalse(win._sidebar_compact)
+                self.assertEqual(win.right_sidebar.width(), 175)
+
+                # Narrow window still triggers responsive mini mode when always_mini is False
+                win.resize(900, 820)
+                app.processEvents()
+                win._update_sidebar_compact_mode(force=True)
+                app.processEvents()
+                self.assertTrue(win._sidebar_compact)
+                self.assertEqual(win.right_sidebar.width(), 44)
+            finally:
+                win.close()
+                win.deleteLater()
+
+    def test_startup_restores_hidden_sections_and_always_mini_and_context_menu_propagation(self) -> None:
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        state, fake_get, fake_set, fake_update = self._make_state_patches(
+            {
+                "sidebar_hidden_sections": ["tts", "obs"],
+                "sidebar_always_mini": True,
+            }
+        )
+
+        with (
+            patch.object(config, "get", side_effect=fake_get),
+            patch.object(config, "set", side_effect=fake_set),
+            patch.object(config, "update", side_effect=fake_update),
+            patch.object(config, "schedule_save", lambda *a, **k: None),
+            patch.object(config, "save", lambda *a, **k: None),
+        ):
+            win = MainWindow()
+            try:
+                win.show()
+                win.resize(1300, 820)
+                app.processEvents()
+                self.assertTrue(win._sidebar_compact)
+                self.assertEqual(win.right_sidebar.width(), 44)
+                self.assertTrue(win.nav_buttons[0].isHidden())
+                self.assertFalse(win.nav_buttons[1].isHidden())
+                self.assertTrue(win.nav_buttons[4].isHidden())
+                # Page 0 ("tts") is hidden -> starts on first visible page (1, "phrases")
+                self.assertEqual(win.pages.currentIndex(), 1)
+
+                # Verify right-clicking sidebar & child buttons invokes _on_sidebar_context_menu
+                with patch.object(win, "_on_sidebar_context_menu") as mock_ctx:
+                    for target in (
+                        win.right_sidebar,
+                        win.nav_buttons[1],
+                        win.donate_btn,
+                        win.toggle_typing_sidebar_btn,
+                        win.sidebar_lang_combo,
+                    ):
+                        ev = QContextMenuEvent(
+                            QContextMenuEvent.Reason.Mouse,
+                            QPoint(4, 4),
+                            target.mapToGlobal(QPoint(4, 4)),
+                        )
+                        QApplication.sendEvent(target, ev)
+                    self.assertEqual(mock_ctx.call_count, 5)
+            finally:
+                win.close()
+                win.deleteLater()
+
+    def test_live_ui_language_switch_preserves_sidebar_state(self) -> None:
+        app = QApplication.instance() or QApplication([])
+        orig_ui = get_ui_language()
+        state, fake_get, fake_set, fake_update = self._make_state_patches(
+            {
+                "ui_language": "uk",
+                "app_language": "uk",
+                "sidebar_hidden_sections": ["obs"],
+                "sidebar_always_mini": True,
+            }
+        )
+        try:
+            set_ui_language("uk")
+            with (
+                patch.object(config, "get", side_effect=fake_get),
+                patch.object(config, "set", side_effect=fake_set),
+                patch.object(config, "update", side_effect=fake_update),
+                patch.object(config, "schedule_save", lambda *a, **k: None),
+                patch.object(config, "save", lambda *a, **k: None),
+                patch("ui.main_window.obs_server.broadcast_style"),
+            ):
+                win = MainWindow()
+                try:
+                    en_idx = win.ui_lang_combo.findData("en")
+                    self.assertGreaterEqual(en_idx, 0)
+                    win.ui_lang_combo.setCurrentIndex(en_idx)
+                    app.processEvents()
+                    app.processEvents()
+
+                    self.assertTrue(win._sidebar_compact)
+                    self.assertEqual(win.right_sidebar.width(), 44)
+                    self.assertTrue(win.nav_buttons[4].isHidden())
+                    menu = win._build_sidebar_context_menu()
+                    try:
+                        self.assertEqual(menu.actions()[-1].text(), "Always mini")
+                    finally:
+                        menu.deleteLater()
+                finally:
+                    win.close()
+                    win.deleteLater()
+        finally:
+            set_ui_language(orig_ui)
+
+
+if __name__ == "__main__":
+    unittest.main()

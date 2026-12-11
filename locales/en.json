@@ -1770,5 +1770,6 @@
   "hk.conflict.choose_other": "Choose another",
   "hk.conflict.quick_phrase": "Quick phrase",
   "hk.conflict.voice_preset": "Voice preset",
-  "hk.conflict.reaction": "Sound command"
+  "hk.conflict.reaction": "Sound command",
+  "sidebar.ctx.always_mini": "Always mini"
 }

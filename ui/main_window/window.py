@@ -47,6 +47,7 @@ from ui.dialogs import (
     _activate_layout_tree,
     _polish_widget_tree,
     close_registered_non_modal_dialogs,
+    get_check_svg_qss_url,
 )
 from ui.overlay_window import FallbackInputWindow, ScreenOverlayWindow, find_screen_for_rect
 
@@ -430,10 +431,12 @@ class MainWindow(
         left_layout.addWidget(self.pages, 1)
         root_layout.addWidget(left_container, 1)
 
-        # ПРАВА ПАНЕЛЬ НАВІГАЦІЇ (компактна 175px, або вузька панель кнопок-іконок при фізичній ширині < 1138px)
+        # ПРАВА ПАНЕЛЬ НАВІГАЦІЇ (компактна 175px, або вузька панель кнопок-іконок при фізичній ширині < 1138px чи «Міні завжди»)
         sidebar = QFrame()
         sidebar.setObjectName("rightSidebar")
         sidebar.setFixedWidth(175)
+        sidebar.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        sidebar.customContextMenuRequested.connect(self._on_sidebar_context_menu)
         self.right_sidebar = sidebar
         self._sidebar_compact = False
         self._sidebar_short_h = False
@@ -469,16 +472,19 @@ class MainWindow(
         sb_layout.addLayout(brand_row)
 
         nav_items = [
-            (tr("ui_087", "🎙️ Голос та Озвучка"), 0, tr("ui_088", "Вибір голосу, прослуховування прикладів та завантаження голосових моделей")),
-            (tr("ui_089", "💬 Швидкі фрази"), 1, tr("ui_090", "Готові фрази («Привіт», «Дякую», «Секунду») для миттєвої озвучки в 1 клік")),
-            (tr("ui_091", "⌨️ Кнопки та Ввід"), 2, tr("ui_092", "Налаштування клавіш, якими ви викликаєте набір тексту та озвучку на ПК")),
-            (tr("ui_093", "✨ Текст на екран/чат"), 3, tr("ui_094", "Як виглядає текст знизу екрана, коли ви його друкуєте (розмір, колір, місце)")),
-            (tr("ui_095", "🎬 Субтитри OBS"), 4, tr("ui_096", "Окремі красиві субтитри для тих, хто веде трансляції (стріми) в OBS Studio")),
-            (tr("ui_097", "🔊 Звук та Система"), 5, tr("ui_098", "Налаштування мікрофона (щоб вас чули інші), навушників та автозапуску")),
+            ("tts", tr("ui_087", "🎙️ Голос та Озвучка"), 0, tr("ui_088", "Вибір голосу, прослуховування прикладів та завантаження голосових моделей")),
+            ("phrases", tr("ui_089", "💬 Швидкі фрази"), 1, tr("ui_090", "Готові фрази («Привіт», «Дякую», «Секунду») для миттєвої озвучки в 1 клік")),
+            ("hotkeys", tr("ui_091", "⌨️ Кнопки та Ввід"), 2, tr("ui_092", "Налаштування клавіш, якими ви викликаєте набір тексту та озвучку на ПК")),
+            ("overlay", tr("ui_093", "✨ Текст на екран/чат"), 3, tr("ui_094", "Як виглядає текст знизу екрана, коли ви його друкуєте (розмір, колір, місце)")),
+            ("obs", tr("ui_095", "🎬 Субтитри OBS"), 4, tr("ui_096", "Окремі красиві субтитри для тих, хто веде трансляції (стріми) в OBS Studio")),
+            ("audio", tr("ui_097", "🔊 Звук та Система"), 5, tr("ui_098", "Налаштування мікрофона (щоб вас чули інші), навушників та автозапуску")),
         ]
         self.nav_buttons: List[QPushButton] = []
-        for label, idx, tip in nav_items:
+        self._nav_section_keys: List[str] = []
+        for sec_key, label, idx, tip in nav_items:
             btn = QPushButton(label)
+            btn._section_key = sec_key  # type: ignore[attr-defined]
+            btn._page_index = idx  # type: ignore[attr-defined]
             btn._full_text = label  # type: ignore[attr-defined]
             btn._icon_text = label.split()[0] if label.split() else label  # type: ignore[attr-defined]
             btn.setProperty("class", "navBtn")
@@ -487,6 +493,7 @@ class MainWindow(
             btn.clicked.connect(lambda checked=False, i=idx: self.switch_page(i))
             sb_layout.addWidget(btn)
             self.nav_buttons.append(btn)
+            self._nav_section_keys.append(sec_key)
 
         # Кнопка «Підтримати» відразу після «Звук та Система», а під нею 2 списки поряд: Мова (2 великі букви) та Стать
         donate_label = tr("ui_099", "❤️ Підтримати")
@@ -543,6 +550,12 @@ class MainWindow(
         self.sidebar_gender_combo.setCurrentIndex(gen_idx if gen_idx >= 0 else 0)
         self.sidebar_gender_combo.currentIndexChanged.connect(self._on_sidebar_gender_changed)
         filters_row.addWidget(self.sidebar_gender_combo, 1)
+
+        for sb_combo in (self.sidebar_lang_combo, self.sidebar_gender_combo):
+            sb_combo.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            sb_combo.customContextMenuRequested.connect(
+                lambda pos, w=sb_combo: self._on_sidebar_context_menu(w.mapTo(self.right_sidebar, pos))
+            )
 
         sb_layout.addWidget(self._sb_filters_container)
 
@@ -625,7 +638,17 @@ class MainWindow(
         sb_layout.addWidget(action_card)
 
         root_layout.addWidget(sidebar)
-        self.switch_page(0)
+        self._apply_sidebar_sections_visibility()
+        hidden_sections = self._get_hidden_sidebar_sections()
+        initial_page = next(
+            (
+                int(getattr(btn, "_page_index", i))
+                for i, btn in enumerate(self.nav_buttons)
+                if str(getattr(btn, "_section_key", "")) not in hidden_sections
+            ),
+            0,
+        )
+        self.switch_page(initial_page)
         self._refresh_status_banners()
         self._update_sidebar_compact_mode(force=True)
 
@@ -645,14 +668,120 @@ class MainWindow(
             self.test_voice_reaction_controller.close_picker()
         super().hideEvent(event)
 
+    def _get_hidden_sidebar_sections(self) -> set[str]:
+        """Повертає набір прихованих ключів розділів бокової панелі (гарантуючи хоча б 1 видимий)."""
+        keys = getattr(self, "_nav_section_keys", [])
+        valid_keys = set(keys)
+        raw = config.get("sidebar_hidden_sections", [])
+        hidden: set[str] = set()
+        if isinstance(raw, (list, tuple, set)):
+            for item in raw:
+                s = str(item or "").strip()
+                if s in valid_keys:
+                    hidden.add(s)
+        if keys and len(hidden) >= len(keys):
+            hidden.discard(keys[0])
+        return hidden
+
+    def _apply_sidebar_sections_visibility(self) -> None:
+        """Застосовує видимість кнопок розділів у боковій панелі згідно з конфігом."""
+        hidden = self._get_hidden_sidebar_sections()
+        for btn in getattr(self, "nav_buttons", []):
+            sec_key = str(getattr(btn, "_section_key", ""))
+            btn.setVisible(sec_key not in hidden)
+
+    def _toggle_sidebar_section(self, sec_key: str) -> None:
+        """Перемикає видимість конкретного розділу бокової панелі та зберігає вибір у конфіг."""
+        keys = list(getattr(self, "_nav_section_keys", []))
+        if sec_key not in keys:
+            return
+        hidden = self._get_hidden_sidebar_sections()
+        if sec_key in hidden:
+            hidden.discard(sec_key)
+        else:
+            if len(keys) - len(hidden) <= 1:
+                return
+            hidden.add(sec_key)
+        ordered_hidden = [k for k in keys if k in hidden]
+        config.set("sidebar_hidden_sections", ordered_hidden)
+        self._apply_sidebar_sections_visibility()
+
+        if hasattr(self, "pages"):
+            cur_idx = self.pages.currentIndex()
+            cur_btn = self.nav_buttons[cur_idx] if 0 <= cur_idx < len(self.nav_buttons) else None
+            if cur_btn is not None and str(getattr(cur_btn, "_section_key", "")) in hidden:
+                next_idx = next(
+                    (
+                        int(getattr(btn, "_page_index", i))
+                        for i, btn in enumerate(self.nav_buttons)
+                        if str(getattr(btn, "_section_key", "")) not in hidden
+                    ),
+                    0,
+                )
+                self.switch_page(next_idx)
+
+    def _set_sidebar_always_mini(self, enabled: bool) -> None:
+        """Вмикає або вимикає постійний міні-режим бокової панелі."""
+        config.set("sidebar_always_mini", bool(enabled))
+        self._update_sidebar_compact_mode(force=True)
+
+    def _build_sidebar_context_menu(self) -> QMenu:
+        """Формує контекстне меню ПКМ для бокової панелі (видимість розділів і «Міні завжди»)."""
+        menu = QMenu(self.right_sidebar)
+        check_svg = get_check_svg_qss_url()
+        menu.setStyleSheet(
+            "QMenu { background-color: #252A3B; color: #F8FAFC; border: 1px solid #3E4766; border-radius: 8px; padding: 6px; }"
+            "QMenu::item { padding: 7px 16px 7px 10px; border-radius: 6px; }"
+            "QMenu::item:selected { background-color: #635BFF; color: #FFFFFF; }"
+            "QMenu::item:disabled { color: #64748B; }"
+            "QMenu::separator { height: 1px; background: #373F59; margin: 4px 6px; }"
+            "QMenu::indicator { width: 15px; height: 15px; margin-left: 4px; border-radius: 4px; border: 1px solid #525E85; background-color: #1B1F2D; }"
+            f'QMenu::indicator:checked {{ background-color: #635BFF; border-color: #827BFF; image: url("{check_svg}"); }}'
+            f'QMenu::indicator:checked:disabled {{ background-color: #3A3866; border-color: #4D4B80; image: url("{check_svg}"); }}'
+        )
+        hidden = self._get_hidden_sidebar_sections()
+        visible_count = sum(1 for k in getattr(self, "_nav_section_keys", []) if k not in hidden)
+        for btn in getattr(self, "nav_buttons", []):
+            sec_key = str(getattr(btn, "_section_key", ""))
+            label = str(getattr(btn, "_full_text", btn.text()))
+            is_visible = sec_key not in hidden
+            act = QAction(label, menu)
+            act.setCheckable(True)
+            act.setChecked(is_visible)
+            act.setData(sec_key)
+            if is_visible and visible_count <= 1:
+                act.setEnabled(False)
+            act.triggered.connect(lambda _checked=False, k=sec_key: self._toggle_sidebar_section(k))
+            menu.addAction(act)
+
+        menu.addSeparator()
+
+        act_mini = QAction(tr("sidebar.ctx.always_mini", "Міні завжди"), menu)
+        act_mini.setCheckable(True)
+        act_mini.setChecked(bool(config.get("sidebar_always_mini", False)))
+        act_mini.setData("always_mini")
+        act_mini.triggered.connect(lambda _checked=False, a=act_mini: self._set_sidebar_always_mini(a.isChecked()))
+        menu.addAction(act_mini)
+        return menu
+
+    def _on_sidebar_context_menu(self, pos: QPoint) -> None:
+        if not hasattr(self, "right_sidebar"):
+            return
+        menu = self._build_sidebar_context_menu()
+        try:
+            menu.exec(self.right_sidebar.mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
     def _update_sidebar_compact_mode(self, force: bool = False) -> None:
-        """При фізичній ширині < 1138px звужує бокове меню до іконок; при висоті <= 773px лишає в «Швидких діях» лише 2 кнопки і статус під ними."""
+        """При фізичній ширині < 1138px або режимі «Міні завжди» звужує бокове меню до іконок; при висоті <= 773px лишає в «Швидких діях» лише 2 кнопки і статус під ними."""
         if not hasattr(self, "right_sidebar"):
             return
         dpr = max(1.0, float(self.devicePixelRatioF()))
         phys_w = round(self.width() * dpr)
         phys_h = round(self.height() * dpr)
-        compact = phys_w < 1138
+        always_mini = bool(config.get("sidebar_always_mini", False))
+        compact = always_mini or (phys_w < 1138)
         short_h = phys_h <= 773
         if not force and compact == self._sidebar_compact and short_h == self._sidebar_short_h:
             return
