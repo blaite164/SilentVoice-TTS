@@ -55,6 +55,11 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+if "--tts-worker" in sys.argv:
+    from core.local_tts_worker import run_worker_cli
+
+    raise SystemExit(run_worker_cli())
+
 from core.app_logger import (
     MAX_LOG_FILES,
     UIWatchdog,

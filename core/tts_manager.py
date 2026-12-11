@@ -41,6 +41,11 @@ sf = lazy_module("soundfile")
 from core.audio_router import audio_router
 from core.config import BASE_DIR, BUNDLE_DIR, DATA_DIR, ENGINES_DIR, SAMPLES_DIR, TTS_CACHE_DIR, config
 from core.i18n import get_ui_language, tr
+from core.local_tts_worker import (
+    WORKER_ENGINE_IDS,
+    LocalTTSWorkerClient,
+    LocalWorkerCrashError,
+)
 from core.obs_server import obs_server
 from core.proxy_helper import (
     get_active_api_proxies,
@@ -233,6 +238,10 @@ class TTSEngineManager(
         _prewarm_timer.start()
 
         self._engines_dir = ENGINES_DIR
+        self._use_local_worker: bool = True
+        self._force_local_worker: bool = False
+        self._local_worker = LocalTTSWorkerClient()
+        self._remote_loaded_engines: set[str] = set()
         self._engines: Dict[str, TTSEngineAdapter] = {
             "piper": PiperEngine(self),
             "silero": SileroEngine(self),
@@ -657,6 +666,33 @@ class TTSEngineManager(
     def invalidate_warmup(self, engine_id: str) -> None:
         """Скидає позначку прогріву для вказаного движка (наприклад, після зміни GPU/CPU)."""
         self._warmed_models = {item for item in self._warmed_models if item[0] != engine_id}
+        if engine_id in getattr(self, "_remote_loaded_engines", set()):
+            self._remote_loaded_engines.discard(engine_id)
+            worker = getattr(self, "_local_worker", None)
+            if worker is not None:
+                worker.unload(engine_id)
+
+    def _should_use_local_worker(self, engine_id: str) -> bool:
+        """Повертає True, якщо важкий локальний рушій має працювати в ізольованому дочірньому процесі."""
+        if engine_id not in WORKER_ENGINE_IDS:
+            return False
+        if not getattr(self, "_use_local_worker", True):
+            return False
+        if getattr(self, "_force_local_worker", False):
+            return True
+        if os.environ.get("QT_QPA_PLATFORM", "").strip().lower() == "offscreen":
+            return False
+        engines = getattr(self, "_engines", {})
+        eng = engines.get(engine_id)
+        expected_cls = {
+            "piper": PiperEngine,
+            "silero": SileroEngine,
+            "holos": HolosEngine,
+            "teratts": TeraTTSEngine,
+        }.get(engine_id)
+        if expected_cls is None or type(eng) is not expected_cls:
+            return False
+        return True
 
 
     def notify_ui_interaction(self) -> None:
@@ -777,7 +813,22 @@ class TTSEngineManager(
                 self.schedule_smart_warmup(delay_sec=5.0, reason=f"{reason}:busy", _retry=retry + 1)
             return
 
-        if self._is_ui_recently_active(2.5):
+        has_worker_or_ext_targets = any(
+            self._should_use_local_worker(item[0])
+            or item[0] == "omnivoice"
+            or (item[0] in _llama_eids and not (item[0] == "kokoro_82m" and _kokoro_uses_cpu))
+            for item in pending_targets
+        )
+        has_inprocess_pending = (
+            any(
+                item[0] in ("silero", "holos", "teratts", "piper") and not self._should_use_local_worker(item[0])
+                for item in pending_targets
+            )
+            or bool(pending_dsp_local)
+            or (bool(pending_online) and not has_worker_or_ext_targets)
+        )
+
+        if has_inprocess_pending and self._is_ui_recently_active(2.5):
             if retry < 20:
                 next_reason = reason if reason.endswith(":ui_active") else f"{reason}:ui_active"
                 self.schedule_smart_warmup(delay_sec=2.5, reason=next_reason, _retry=retry + 1)
@@ -826,8 +877,9 @@ class TTSEngineManager(
                     print(f"[TTSWarmup] Попередній прогрів {provider} пропущено: {exc}", file=sys.stderr, flush=True)
                 time.sleep(0.04)
 
-            if pending_targets and any(
+            if has_inprocess_pending and any(
                 item[0] in ("silero", "holos", "teratts", "omnivoice", "qwen3_tts", "zonos3_mini")
+                and not self._should_use_local_worker(item[0])
                 for item in pending_targets
             ):
                 # Перед завантаженням важких C-розширень (torch/CUDA) підтягуємо легкі чисті Python-модулі UI/логіки,
@@ -847,7 +899,14 @@ class TTSEngineManager(
                         pass
 
             for engine_id, voice_id, cache_key, role in pending_targets:
-                if self._is_ui_recently_active(2.0):
+                uses_worker = self._should_use_local_worker(engine_id)
+                uses_llama_server = engine_id in _llama_eids and not (engine_id == "kokoro_82m" and _kokoro_uses_cpu)
+                if (
+                    not uses_worker
+                    and not uses_llama_server
+                    and engine_id != "omnivoice"
+                    and self._is_ui_recently_active(2.0)
+                ):
                     if retry < 20:
                         next_reason = reason if reason.endswith(":ui_active") else f"{reason}:ui_active"
                         self.schedule_smart_warmup(delay_sec=2.5, reason=next_reason, _retry=retry + 1)
@@ -862,7 +921,6 @@ class TTSEngineManager(
                         self.schedule_smart_warmup(delay_sec=5.0, reason=f"{reason}:busy", _retry=retry + 1)
                     return
 
-                uses_llama_server = engine_id in _llama_eids and not (engine_id == "kokoro_82m" and _kokoro_uses_cpu)
                 # Єдиний процес llama-server.exe може тримати у VRAM лише одну GGUF-модель:
                 # ніколи не витісняємо основний (primary) llama-рушій прогрівом запасного/чат-рушія.
                 if uses_llama_server and role != "primary" and (_primary_uses_llama_server or llama_server_occupied):
@@ -899,6 +957,30 @@ class TTSEngineManager(
                         from core.llama_tts import warmup_llama_tts
                         spk = str((v_entry or {}).get("speaker") or "")
                         warmed_ok = bool(warmup_llama_tts(engine_id, lang=v_lang, voice=spk))
+                    elif uses_worker:
+                        worker = getattr(self, "_local_worker", None)
+                        if worker is not None:
+                            try:
+                                warmed_ok = bool(
+                                    worker.warmup(
+                                        engine_id,
+                                        voice_id,
+                                        lang=v_lang,
+                                        app_language=self._current_lang(),
+                                    )
+                                )
+                                if warmed_ok:
+                                    self._remote_loaded_engines.add(engine_id)
+                                    eng_obj = self._engines.get(engine_id)
+                                    if eng_obj is not None:
+                                        eng_obj.touch_used()
+                            except LocalWorkerCrashError as w_exc:
+                                print(f"[TTSWarmup] Перехід прогріву {engine_id} in-process після збою воркера: {w_exc}", flush=True)
+                                probe_text = "а." if v_lang in ("uk", "ru") else "a."
+                                self._synthesize_dispatch(engine_id, voice_id, probe_text, 1.0)
+                        else:
+                            probe_text = "а." if v_lang in ("uk", "ru") else "a."
+                            self._synthesize_dispatch(engine_id, voice_id, probe_text, 1.0)
                     else:
                         probe_text = "a." if engine_id == "kokoro_82m" else ("а." if v_lang in ("uk", "ru") else "a.")
                         self._synthesize_dispatch(engine_id, voice_id, probe_text, 1.0)
@@ -1647,6 +1729,15 @@ class TTSEngineManager(
         try:
             from core.kokoro_onnx_tts import kokoro_onnx_engine
             kokoro_onnx_engine.unload()
+        except Exception:
+            pass
+        try:
+            worker = getattr(self, "_local_worker", None)
+            if worker is not None:
+                worker.shutdown()
+            remote = getattr(self, "_remote_loaded_engines", None)
+            if remote is not None:
+                remote.clear()
         except Exception:
             pass
         with self._model_lock:
@@ -3116,13 +3207,27 @@ class TTSEngineManager(
         if self._is_selection_reader_warmup_active():
             keep_ids.add(str(config.get("selection_reader_tts_engine", "") or "").strip())
         unloaded = 0
+        remote = getattr(self, "_remote_loaded_engines", None)
+        worker = getattr(self, "_local_worker", None)
         for eid in ("piper", "silero", "holos", "teratts"):
             if eid in keep_ids:
                 continue
             eng = self._engines.get(eid)
-            if eng is not None and eng.is_loaded() and eng.idle_seconds() >= threshold:
-                eng.unload()
+            if eng is None:
+                continue
+            is_rem_loaded = bool(remote is not None and eid in remote)
+            if (is_rem_loaded or eng.is_loaded()) and eng.idle_seconds() >= threshold:
+                if is_rem_loaded and worker is not None:
+                    worker.unload(eid)
+                    if remote is not None:
+                        remote.discard(eid)
+                if eng.is_loaded():
+                    eng.unload()
+                else:
+                    eng._last_used_monotonic = 0.0
                 unloaded += 1
+        if unloaded and worker is not None and worker.is_running() and not remote:
+            worker.shutdown()
         return unloaded
 
     def _synthesize_dispatch(
@@ -3136,8 +3241,29 @@ class TTSEngineManager(
         self.unload_idle_engines()
         if engine_id in ("piper", "silero", "holos", "teratts") and engine_id in self._engines:
             method = getattr(self, f"_synth_{engine_id}", None)
-            if method is not None and type(self)._synth_piper is not TTSEngineManager._synth_piper:
+            if method is not None and getattr(type(self), f"_synth_{engine_id}", None) is not getattr(TTSEngineManager, f"_synth_{engine_id}", None):
                 return method(voice_id, text, speed)
+            if self._should_use_local_worker(engine_id):
+                worker = getattr(self, "_local_worker", None)
+                if worker is not None:
+                    try:
+                        pcm, sr = worker.synthesize(
+                            engine_id,
+                            voice_id,
+                            text,
+                            speed,
+                            app_language=self._current_lang(),
+                        )
+                        remote = getattr(self, "_remote_loaded_engines", None)
+                        if remote is not None:
+                            remote.add(engine_id)
+                        self._engines[engine_id].touch_used()
+                        return pcm, sr
+                    except LocalWorkerCrashError as w_exc:
+                        print(f"[TTSManager] Локальний воркер {engine_id} перезапускається / fallback in-process: {w_exc}", flush=True)
+                        remote = getattr(self, "_remote_loaded_engines", None)
+                        if remote is not None:
+                            remote.discard(engine_id)
             # Delegate to adapter (keeping direct _synth_* patches compatible)
             return getattr(self, f"_synth_{engine_id}")(voice_id, text, speed)
         eng = self._engines.get(engine_id)

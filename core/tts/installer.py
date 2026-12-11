@@ -327,6 +327,17 @@ class ModelInstallerMixin:
         eng_dir = (tm_ns() or sys.modules[__name__]).ENGINES_DIR / engine_id
         try:
             with self._model_lock:
+                worker = getattr(self, "_local_worker", None)
+                remote = getattr(self, "_remote_loaded_engines", None)
+                if engine_id in ("piper", "silero", "holos", "teratts") and worker is not None and worker.is_running():
+                    worker.unload(engine_id)
+                    if remote is not None:
+                        remote.discard(engine_id)
+                    # Якщо у Windows файл ще тримається завантаженим рантаймом у воркері — закриваємо процес воркера
+                    if not remote or engine_id in worker.loaded_engines():
+                        worker.shutdown()
+                        if remote is not None:
+                            remote.clear()
                 if engine_id == "piper":
                     self._piper_cache.clear()
                 elif engine_id == "silero":
