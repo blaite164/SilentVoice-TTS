@@ -307,6 +307,7 @@ class SidebarContextMenuTests(unittest.TestCase):
                 for nav_btn in win.nav_buttons:
                     self.assertEqual(nav_btn.text(), "")
                     self.assertFalse(nav_btn.icon().isNull())
+                    self.assertIn("text-align: center", nav_btn.styleSheet())
 
                 # Wide mode: leading emoji is rendered as crisp QIcon beside label text
                 win._set_sidebar_always_mini(False)

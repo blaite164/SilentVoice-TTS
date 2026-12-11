@@ -800,10 +800,10 @@ class MainWindow(
             self._sb_brand_help_btn.setVisible(False)
             for btn in self.nav_buttons:
                 apply_emoji_button_icon(btn, getattr(btn, "_icon_text", btn.text()), 18)
-                btn.setStyleSheet("padding: 6px 0px; border-radius: 8px;")
+                btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
             apply_emoji_button_icon(self.donate_btn, getattr(self.donate_btn, "_icon_text", "❤️"), 18)
             self.donate_btn.setStyleSheet(
-                "QPushButton { background-color: #362B4C; color: #F5D0FE; border: 1px solid #7E57C2; border-radius: 8px; padding: 6px 0px; font-weight: 700; }"
+                "QPushButton { background-color: #362B4C; color: #F5D0FE; border: 1px solid #7E57C2; border-radius: 8px; padding: 6px 0px; text-align: center; font-weight: 700; }"
                 "QPushButton:hover { background-color: #463763; border-color: #A855F7; color: #FFFFFF; }"
             )
             self._sb_filters_row.setDirection(QBoxLayout.Direction.TopToBottom)
@@ -823,8 +823,8 @@ class MainWindow(
             self.live_done_label.setVisible(False)
             self.live_status_label.setVisible(False)
             apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 18)
-            self.stop_sound_btn.setStyleSheet("padding: 6px 0px; border-radius: 8px;")
-            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 6px 0px; border-radius: 8px;")
+            self.stop_sound_btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
+            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
         else:
             self.right_sidebar.setFixedWidth(175)
             self._sb_layout.setContentsMargins(6, 12, 6, 12)
