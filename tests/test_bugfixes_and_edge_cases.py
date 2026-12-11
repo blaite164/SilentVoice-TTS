@@ -1932,9 +1932,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             self.assertFalse(hasattr(fb, "chat_mode_btn"))
             self.assertEqual(fb.top_lbl.text(), "")
             self.assertEqual(fb.input_edit.placeholderText(), "")
-            self.assertEqual(fb.send_btn.text(), "🔊")
-            self.assertEqual(fb.repeat_btn.text(), "🔁")
-            self.assertEqual(fb.stop_btn.text(), "🛑")
+            for btn in (fb.send_btn, fb.repeat_btn, fb.stop_btn):
+                self.assertEqual(btn.text(), "")
+                self.assertFalse(btn.icon().isNull())
             self.assertEqual(fb.close_btn.text(), "✕")
             for btn in (fb.send_btn, fb.repeat_btn, fb.stop_btn, fb.close_btn):
                 self.assertEqual(btn.size().width(), 24)
