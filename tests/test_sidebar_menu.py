@@ -362,6 +362,11 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.LeftToRight)
                 self.assertEqual(win.stop_sound_btn.text(), "")
                 self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
+                self.assertEqual(win.stop_sound_btn.width(), 38)
+                self.assertEqual(win.stop_sound_btn.height(), 28)
+                self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
+                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 28)
+                self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
                 self.assertFalse(win.stop_sound_btn.icon().isNull())
                 self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
 
