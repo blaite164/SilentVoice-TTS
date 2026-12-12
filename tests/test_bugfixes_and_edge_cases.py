@@ -2277,9 +2277,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_uk_keys = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys)
-                self.assertEqual(ai_uk_keys[:4], ["gemini", "mistral", "zai", "ollama"])
+                self.assertNotIn("mistral", ai_uk_keys)
+                self.assertEqual(ai_uk_keys[:4], ["gemini", "zai", "ollama", "local_api"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно: Flash-Lite, есть лимиты)")
-                self.assertEqual(ai_by_key["mistral"], "Mistral AI (бесплатно ~1 зап/с, нужен тел.)")
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
@@ -2305,6 +2305,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_ru_keys = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_ru_keys)
+                self.assertNotIn("mistral", ai_ru_keys)
                 self.assertEqual(ai_ru_keys[:2], ["zai", "openrouter"])
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
                 self.assertIn("доступно в РФ", ai_by_key["zai"])
@@ -2323,9 +2324,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_uk_keys2 = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys2)
-                self.assertEqual(ai_uk_keys2[:3], ["gemini", "mistral", "zai"])
+                self.assertNotIn("mistral", ai_uk_keys2)
+                self.assertEqual(ai_uk_keys2[:3], ["gemini", "zai", "ollama"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)")
-                self.assertEqual(ai_by_key["mistral"], "Mistral AI (безкоштовно ~1 зап/с, потрібен тел.)")
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
@@ -3893,7 +3894,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
             win.deleteLater()
 
 
-    def test_mistral_ai_provider_models_endpoint_and_guide(self) -> None:
+    def test_gemini_thought_filter_guide_and_zai_groq_payloads(self) -> None:
         from unittest.mock import MagicMock
         from PySide6.QtWidgets import QApplication, QLabel
         from core.ai_corrector import AI_PROVIDERS, _call_ai_item, fetch_ai_provider_models
@@ -3902,54 +3903,72 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         _ = app
         self.assertIn("groq", AI_PROVIDERS)
-        self.assertIn("mistral", AI_PROVIDERS)
-        self.assertEqual(AI_PROVIDERS["mistral"]["default_model"], "ministral-8b-latest")
+        self.assertNotIn("mistral", AI_PROVIDERS)
 
-        fake_models_resp = MagicMock()
-        fake_models_resp.status_code = 200
-        fake_models_resp.json.return_value = {
-            "data": [
-                {"id": "mistral-embed"},
-                {"id": "mistral-ocr-latest"},
-                {"id": "mistral-moderation-latest"},
-                {"id": "voxtral-mini-latest"},
-                {"id": "codestral-latest"},
-                {"id": "mistral-large-latest"},
-                {"id": "mistral-small-latest"},
-                {"id": "ministral-8b-latest"},
+        fake_gem_resp = MagicMock()
+        fake_gem_resp.status_code = 200
+        fake_gem_resp.json.return_value = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"text": "* internal thinking", "thought": True},
+                            {"text": "Привіт, світ!"},
+                        ]
+                    }
+                }
             ]
         }
         fake_chat_resp = MagicMock()
         fake_chat_resp.status_code = 200
-        fake_chat_resp.json.return_value = {"choices": [{"message": {"content": "Привіт, світ!"}}]}
+        fake_chat_resp.json.return_value = {"choices": [{"message": {"content": "Привіт!"}}]}
+        fake_groq_models = MagicMock()
+        fake_groq_models.status_code = 200
+        fake_groq_models.json.return_value = {
+            "data": [
+                {"id": "canopylabs/orpheus-v1-english"},
+                {"id": "openai/gpt-oss-20b"},
+            ]
+        }
         fake_sess = MagicMock()
-        fake_sess.post.return_value = fake_chat_resp
+        fake_sess.post.side_effect = [fake_gem_resp, fake_chat_resp, fake_chat_resp]
 
         with (
             patch("core.ai_corrector.get_active_api_proxies", return_value=None),
-            patch("core.ai_corrector.requests.get", return_value=fake_models_resp) as mock_get,
+            patch("core.ai_corrector.requests.get", return_value=fake_groq_models),
             patch("core.ai_corrector._get_ai_http_session", return_value=fake_sess),
         ):
-            models = fetch_ai_provider_models("mistral", api_key="test-mistral-key")
-            self.assertEqual(mock_get.call_args[0][0], "https://api.mistral.ai/v1/models")
-            self.assertEqual(
-                models,
-                ["ministral-8b-latest", "mistral-small-latest", "mistral-large-latest"],
-            )
-            corrected = _call_ai_item(
-                {"provider": "mistral", "api_key": "test-mistral-key", "model": "ministral-8b-latest"},
+            gem_out = _call_ai_item(
+                {"provider": "gemini", "api_key": "AQ.test-key", "model": "gemma-4-26b-a4b-it"},
                 "привет",
                 "Fix spelling",
             )
-            self.assertEqual(corrected, "Привіт, світ!")
-            self.assertEqual(fake_sess.post.call_args[0][0], "https://api.mistral.ai/v1/chat/completions")
+            self.assertEqual(gem_out, "Привіт, світ!")
 
-        dlg = ApiGuideDialog(provider="mistral")
+            _call_ai_item(
+                {"provider": "zai", "api_key": "zai-key", "model": "glm-4.5-flash"},
+                "привет",
+                "Fix spelling",
+            )
+            zai_payload = fake_sess.post.call_args_list[1].kwargs["json"]
+            self.assertEqual(zai_payload.get("thinking"), {"type": "disabled"})
+
+            _call_ai_item(
+                {"provider": "groq", "api_key": "gsk_test", "model": "openai/gpt-oss-20b"},
+                "привет",
+                "Fix spelling",
+            )
+            groq_payload = fake_sess.post.call_args_list[2].kwargs["json"]
+            self.assertEqual(groq_payload.get("reasoning_effort"), "low")
+
+            self.assertEqual(fetch_ai_provider_models("groq", api_key="gsk_test"), ["openai/gpt-oss-20b"])
+
+        dlg = ApiGuideDialog(provider="gemini")
         try:
             labels = " ".join(lbl.text() for lbl in dlg.findChildren(QLabel))
-            self.assertIn("console.mistral.ai", labels)
-            self.assertIn("Experiment", labels)
-            self.assertIn("API Keys", labels)
+            self.assertIn("Projects", labels)
+            self.assertIn("AQ...", labels)
+            self.assertIn("AIza...", labels)
         finally:
             dlg.close()
             dlg.deleteLater()

@@ -1296,8 +1296,8 @@ class MainWindow(
         cur = str(self.ai_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
         hidden_add_providers = {"groq"}
-        ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "mistral", "gemini", "openai")
-        default_order = ("gemini", "mistral", "zai", "ollama", "local_api", "openrouter", "deepseek", "openai")
+        ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "gemini", "openai")
+        default_order = ("gemini", "zai", "ollama", "local_api", "openrouter", "deepseek", "openai")
         order = ru_order if lang == "ru" else default_order
         keys = [k for k in order if k in AI_PROVIDERS and k not in hidden_add_providers]
         for k in AI_PROVIDERS.keys():
@@ -1305,7 +1305,6 @@ class MainWindow(
                 keys.append(k)
         ai_add_labels: Dict[str, str] = {
             "gemini": tr("ai.add.gemini", "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)"),
-            "mistral": tr("ai.add.mistral", "Mistral AI (безкоштовно ~1 зап/с, потрібен тел.)"),
             "zai": (
                 tr("ai.add.zai_ru", "Z.ai API — GLM (безкоштовно: glm-4.5-flash, доступно в РФ)")
                 if lang == "ru"

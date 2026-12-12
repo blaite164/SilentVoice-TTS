@@ -1,6 +1,6 @@
 """
 core/ai_corrector.py — AI-коректор орфографії, пунктуації та помилок розкладки перед TTS та OBS.
-Підтримує: Google Gemini, Mistral AI, Z.ai, OpenRouter, Ollama, інший локальний сервер, OpenAI, DeepSeek (а також Groq для збережених профілів).
+Підтримує: Google Gemini, Z.ai, OpenRouter, Ollama, інший локальний сервер, OpenAI, DeepSeek (а також Groq для збережених профілів).
 """
 
 from __future__ import annotations
@@ -42,29 +42,19 @@ AI_PROVIDERS: Dict[str, Dict[str, Any]] = {
         "needs_key": True,
         "guide_title": "✨ Як отримати API ключ для Google Gemini",
         "guide_html": (
-            "1. Відкрийте <b>aistudio.google.com/apikey</b> та увійдіть у Google-акаунт.\n"
-            "2. Натисніть <b>Create API key</b> та скопіюйте ключ (починається на <code>AIza...</code>).\n"
-            "3. Вставте скопійований ключ у поле <b>API ключ</b> у блоці Google Gemini API."
+            "<b>1. Вхід у Google AI Studio:</b>\n"
+            "• Зайдіть на сайт <b>aistudio.google.com</b>, натисніть <b>Get started</b> та увійдіть через свій Google-акаунт.\n"
+            "• Натисніть зліва знизу на іконку ключа (або відкрийте сторінку за кнопкою нижче).\n\n"
+            "<b>2. Створення проєкту (обов'язково, якщо ще немає):</b>\n"
+            "• У меню зліва відкрийте розділ <b>Проєкти</b> (Projects), натисніть справа зверху <b>Створити новий проєкт</b>, введіть будь-яку назву та натисніть <b>Створити</b>.\n"
+            "• <i>Для безкоштовного тарифу:</i> не прив’язуйте до проєкту платний білінг (якщо на старому проєкті гроші закінчились і летить помилка ліміту — просто створіть новий чистий проєкт).\n\n"
+            "<b>3. Створення API-ключа:</b>\n"
+            "• Поверніться в розділ <b>API ключі</b> (API keys) на лівій панелі та натисніть справа зверху <b>Створити API ключ</b>.\n"
+            "• Введіть назву, у списку знизу обов'язково оберіть ваш проєкт і натисніть <b>Створити ключ</b>.\n"
+            "• Скопіюйте ключ (зазвичай починається на <code>AQ...</code> або <code>AIza...</code>) та вставте його в поле <b>API ключ</b> у картці Google Gemini API (модель <b>gemini-flash-lite-latest</b> швидка й працює на безкоштовному тарифі з денними лімітами)."
         ),
         "guide_btn": "Відкрити Google AI Studio",
-        "guide_url": "https://aistudio.google.com/apikey",
-    },
-    "mistral": {
-        "provider": "mistral",
-        "title": "Mistral AI API",
-        "default_model": "ministral-8b-latest",
-        "needs_key": True,
-        "guide_title": "🌪️ Як отримати API ключ для Mistral AI (безкоштовно без картки)",
-        "guide_html": (
-            "1. Перейдіть на <b>console.mistral.ai</b>, увійдіть (зручно через Google або GitHub) і створіть Workspace — вкажіть будь-яку назву для особистого користування.\n"
-            "2. <b>Обов’язково оберіть тариф перед ключем:</b> у лівому меню відкрийте <b>Billing</b> (або <b>Plan / Subscriptions</b>) та виберіть безкоштовний план <b>Experiment</b> — банківська картка не потрібна.\n"
-            "3. Підтвердьте номер мобільного телефону одноразовим SMS-кодом (звичайний мобільний номер; віртуальні номери зазвичай блокуються). Без активації плану ключ не працюватиме.\n"
-            "4. Відкрийте <b>API Keys</b> у лівому меню → натисніть <b>Create new key</b> → введіть назву (напр. <code>SilentVoice</code>) та одразу скопіюйте ключ — сайт показує його лише один раз.\n"
-            "5. Вставте ключ у поле <b>API ключ</b> у картці Mistral AI. Швидка модель <code>ministral-8b-latest</code> вже обрана; для вищої якості через <b>🔄 Оновити</b> можна перемкнути на <code>mistral-small-latest</code>.\n\n"
-            "<i>💡 На безкоштовному тарифі Experiment обмеження до ~1 запиту/с без жорсткого добового ліміту в 50–100 фраз. Врахуйте, що безкоштовні запити Mistral може використовувати для навчання моделей.</i>"
-        ),
-        "guide_btn": "Відкрити Mistral Console",
-        "guide_url": "https://console.mistral.ai/api-keys",
+        "guide_url": "https://aistudio.google.com/app/apikey",
     },
     "openai": {
         "provider": "openai",
@@ -456,7 +446,7 @@ def _call_ai_item(
         data = resp.json()
         candidates = data.get("candidates") or []
         parts = (((candidates[0] or {}).get("content") or {}).get("parts") or []) if candidates else []
-        out = _clean_ai_output("".join(str(p.get("text", "")) for p in parts))
+        out = _clean_ai_output("".join(str(p.get("text", "")) for p in parts if not p.get("thought")))
         if not out:
             raise RuntimeError(tr("ai.err.gemini_empty", "Gemini повернув порожню відповідь"))
         return out
@@ -513,10 +503,9 @@ def _call_ai_item(
             raise RuntimeError(tr("ai.err.provider_empty", "{title} повернув порожню відповідь", title=spec["title"]))
         return out
 
-    # OpenAI-сумісні API: groq, mistral, openai, openrouter, deepseek, zai
+    # OpenAI-сумісні API: groq, openai, openrouter, deepseek, zai
     endpoints = {
         "groq": "https://api.groq.com/openai/v1/chat/completions",
-        "mistral": "https://api.mistral.ai/v1/chat/completions",
         "openai": "https://api.openai.com/v1/chat/completions",
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
         "deepseek": "https://api.deepseek.com/chat/completions",
@@ -535,8 +524,10 @@ def _call_ai_item(
             {"role": "user", "content": text},
         ],
     }
-    if provider == "groq" and "gpt-oss-120b" in model.lower():
+    if provider == "groq" and "gpt-oss-" in model.lower():
         payload["reasoning_effort"] = "low"
+    elif provider == "zai":
+        payload["thinking"] = {"type": "disabled"}
     resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
     if resp.status_code != 200:
         raise RuntimeError(_friendly_ai_api_error(spec["title"], resp))
@@ -642,7 +633,6 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
     else:
         endpoints = {
             "groq": "https://api.groq.com/openai/v1/models",
-            "mistral": "https://api.mistral.ai/v1/models",
             "openai": "https://api.openai.com/v1/models",
             "openrouter": "https://openrouter.ai/api/v1/models",
             "deepseek": "https://api.deepseek.com/models",
@@ -665,7 +655,7 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
             low = mid.lower()
             if not mid:
                 continue
-            if prov == "groq" and any(b in low for b in ("whisper", "tts", "guard")):
+            if prov == "groq" and any(b in low for b in ("whisper", "tts", "guard", "orpheus")):
                 continue
             if prov == "openai":
                 if not any(low.startswith(p) for p in ("gpt-", "o1", "o3", "o4", "chatgpt")):
@@ -708,11 +698,6 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
                 continue
             if prov == "zai" and any(b in low for b in ("cogview", "cogvideo", "embedding", "image", "tts", "asr")):
                 continue
-            if prov == "mistral" and any(
-                b in low
-                for b in ("embed", "ocr", "moderation", "voxtral", "transcribe", "codestral", "devstral", "leanstral")
-            ):
-                continue
             models.append(mid)
 
         if prov == "openrouter":
@@ -749,23 +734,6 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
             models = sorted(
                 set(models),
                 key=lambda x: (0 if "flash" in x.lower() else 1, x),
-            )
-        elif prov == "mistral":
-            _mistral_priority = {
-                "ministral-8b-latest": 0,
-                "mistral-small-latest": 1,
-                "ministral-3b-latest": 2,
-                "ministral-14b-latest": 3,
-                "mistral-medium-latest": 4,
-                "mistral-large-latest": 5,
-            }
-            models = sorted(
-                set(models),
-                key=lambda x: (
-                    0 if x in _mistral_priority else (1 if x.endswith("-latest") else 2),
-                    _mistral_priority.get(x, 99),
-                    x,
-                ),
             )
         elif prov == "groq":
             _groq_priority = {
