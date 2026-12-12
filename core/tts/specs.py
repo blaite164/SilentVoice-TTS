@@ -1949,10 +1949,16 @@ def _split_long_segment(segment: str, max_len: int) -> List[str]:
     return out
 
 
-def split_into_sentences_punct(text: str, min_len: int = 25, max_len: int = 380) -> List[str]:
+def split_into_sentences_punct(
+    text: str,
+    min_len: int = 25,
+    max_len: int = 380,
+    first_min_len: Optional[int] = None,
+) -> List[str]:
     """
     Розумно розбиває текст на речення за кінцевими знаками пунктуації (., !, ?),
-    не розриваючи короткі фрази по комах, об'єднуючи занадто короткі (< min_len) речення,
+    не розриваючи короткі фрази по комах, об'єднуючи занадто короткі речення
+    (з гнучким порогом для першого речення `first_min_len` і подальших `min_len`),
     та безпечно ділить надто довгі фрагменти без крапок (> max_len) по паузах/пробілах.
     Якщо речення містить маркер шепоту (`[whisper]` / `🤫`), воно завжди відокремлюється від сусідніх.
     """
@@ -1963,6 +1969,7 @@ def split_into_sentences_punct(text: str, min_len: int = 25, max_len: int = 380)
     if not raw:
         raw = [clean]
 
+    eff_first = int(min_len) if first_min_len is None else int(first_min_len)
     merged: List[str] = []
     buf = ""
     for s in raw:
@@ -1975,7 +1982,8 @@ def split_into_sentences_punct(text: str, min_len: int = 25, max_len: int = 380)
                 merged.append(s)
                 continue
         buf = f"{buf} {s}" if buf else s
-        if len(buf) >= min_len:
+        target_min = eff_first if not merged else min_len
+        if len(buf) >= target_min:
             merged.append(buf)
             buf = ""
     if buf:

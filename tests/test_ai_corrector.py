@@ -174,19 +174,35 @@ class AiCorrectorLiveCallTests(unittest.TestCase):
             self.assertEqual(correct_text_with_ai("привет"), "Привіт")
             self.assertEqual(len(calls), 3)
 
+        from core.tts.specs import split_into_sentences_punct
+
         self.assertEqual(
-            tts_manager._resolve_sentence_split_min_len("online:az1", {"online_item": {"provider": "azure"}}),
-            140,
+            tts_manager._resolve_sentence_split_bounds("online:az1", {"online_item": {"provider": "azure"}}),
+            (25, 150),
         )
         self.assertEqual(
-            tts_manager._resolve_sentence_split_min_len("online:sb1", {"online_item": {"provider": "silero_bot"}}),
-            160,
+            tts_manager._resolve_sentence_split_bounds("online:sb1", {"online_item": {"provider": "silero_bot"}}),
+            (25, 180),
         )
         self.assertEqual(
-            tts_manager._resolve_sentence_split_min_len("online:edge", {"online_item": {"provider": "edge"}}),
-            25,
+            tts_manager._resolve_sentence_split_bounds("online:edge", {"online_item": {"provider": "edge"}}),
+            (25, 90),
         )
-        self.assertEqual(tts_manager._resolve_sentence_split_min_len("piper"), 25)
+        self.assertEqual(tts_manager._resolve_sentence_split_bounds("online:edge"), (25, 90))
+        self.assertEqual(
+            tts_manager._resolve_sentence_split_bounds("online:loc1", {"online_item": {"provider": "local_tts_api"}}),
+            (25, 25),
+        )
+        self.assertEqual(tts_manager._resolve_sentence_split_bounds("piper"), (25, 25))
+        self.assertEqual(tts_manager._resolve_sentence_split_min_len("online:az1", {"online_item": {"provider": "azure"}}), 150)
+
+        chunks = split_into_sentences_punct(
+            "Перше речення досить довге тут. Друге речення має достатню довжину для перевірки. Третє речення доповнює його так, щоб разом упевнено перевищити сто п'ятдесят символів для окремого блоку.",
+            min_len=150,
+            first_min_len=25,
+        )
+        self.assertEqual(chunks[0], "Перше речення досить довге тут.")
+        self.assertEqual(len(chunks), 2)
 
 
 if __name__ == "__main__":

@@ -1599,8 +1599,8 @@ class TTSEngineManager(
             "force_noisy_gate": bool(force_noisy_gate),
         }
 
-    def _resolve_sentence_split_min_len(self, engine_id: str, snapshot: Optional[Dict[str, Any]] = None) -> int:
-        """Підбирає мінімальну довжину речення перед поділом з урахуванням RPM/лімітів провайдера."""
+    def _resolve_sentence_split_bounds(self, engine_id: str, snapshot: Optional[Dict[str, Any]] = None) -> Tuple[int, int]:
+        """Повертає `(first_min_len, rest_min_len)` для швидкого старту 1-го речення та захисту від RPM на решті."""
         eng = str(engine_id or "").strip()
         if not eng and isinstance(snapshot, dict):
             eng = str(snapshot.get("engine", "") or "").strip()
@@ -1615,11 +1615,19 @@ class TTSEngineManager(
                     if isinstance(entry, dict) and str(entry.get("id", "")).strip() == tag:
                         prov = str(entry.get("provider", "") or "").strip().lower()
                         break
+            if not prov and tag == "edge":
+                prov = "edge"
             if prov == "azure":
-                return 140
+                return 25, 150
             if prov == "silero_bot":
-                return 160
-        return 25
+                return 25, 180
+            if prov and prov != "local_tts_api":
+                return 25, 90
+        return 25, 25
+
+    def _resolve_sentence_split_min_len(self, engine_id: str, snapshot: Optional[Dict[str, Any]] = None) -> int:
+        """Підбирає мінімальну довжину наступних речень перед поділом з урахуванням RPM/лімітів провайдера."""
+        return self._resolve_sentence_split_bounds(engine_id, snapshot)[1]
 
     def _prepare_tts_synth_text(self, text: str, snap: Optional[Dict[str, Any]] = None) -> str:
         """Застосовує словник вимови, нормалізацію чисел/знаків та базові наголоси перед синтезом."""
@@ -2806,9 +2814,9 @@ class TTSEngineManager(
 
                                 self.status_changed.emit(tr("tts.status.ai_check", "🪄 AI перевірка орфографії..."))
                                 seg_text = correct_text_with_ai(seg_text)
-                            split_min_len = self._resolve_sentence_split_min_len(eff_eng_id, snapshot)
+                            first_min_len, rest_min_len = self._resolve_sentence_split_bounds(eff_eng_id, snapshot)
                             sub_chunks = (
-                                split_into_sentences_punct(seg_text, min_len=split_min_len)
+                                split_into_sentences_punct(seg_text, min_len=rest_min_len, first_min_len=first_min_len)
                                 if split_enabled
                                 else [seg_text]
                             )
@@ -2856,9 +2864,13 @@ class TTSEngineManager(
 
                                         set_current_thread_low_priority(True)
                                         try:
-                                            if snap_arg is not None:
-                                                return self._synthesize_with_fallback(c_txt, e_arg, v_arg, snapshot=snap_arg)
-                                            return self._synthesize_with_fallback(c_txt, e_arg, v_arg)
+                                            t_s = time.perf_counter()
+                                            res_samples, res_sr, _ = (
+                                                self._synthesize_with_fallback(c_txt, e_arg, v_arg, snapshot=snap_arg)
+                                                if snap_arg is not None
+                                                else self._synthesize_with_fallback(c_txt, e_arg, v_arg)
+                                            )
+                                            return res_samples, res_sr, int((time.perf_counter() - t_s) * 1000)
                                         finally:
                                             set_current_thread_low_priority(False)
 
@@ -2875,22 +2887,19 @@ class TTSEngineManager(
                                             return _pool.submit(_run_rc_synth, c_txt, _eff_eng, _eff_v, _snap)
                                         return _pool.submit(_run_rc_synth, c_txt, _eng_ovr, _v_ovr, None)
 
-                                    t_rc = time.perf_counter()
                                     rc_future = _submit_rc_chunk(sub_chunks[0])
                                     for sc_idx, sc in enumerate(sub_chunks):
                                         if self._cancel_batch or not self._running:
                                             break
-                                        samples, sr, _ = rc_future.result()
-                                        synth_ms = int((time.perf_counter() - t_rc) * 1000)
+                                        samples, sr, synth_ms = rc_future.result()
                                         if self._cancel_batch or not self._running:
                                             break
                                         if sc_idx + 1 < len(sub_chunks):
-                                            t_rc = time.perf_counter()
                                             rc_future = _submit_rc_chunk(sub_chunks[sc_idx + 1])
                                         if samples is not None and len(samples) > 0:
                                             _play_rc_chunk(sc, samples, sr, synth_ms)
                                 finally:
-                                    rc_pool.shutdown(wait=not self._cancel_batch, cancel_futures=True)
+                                    rc_pool.shutdown(wait=self._running and not self._cancel_batch, cancel_futures=True)
                             else:
                                 for sc in sub_chunks:
                                     if self._cancel_batch or not self._running:
@@ -2966,9 +2975,9 @@ class TTSEngineManager(
                 else:
                     if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)) and active_rc_specs:
                         text = expand_omnivoice_tags(text, specs=active_rc_specs, ui_lang=ui_lang_cur)
-                    split_min_len = self._resolve_sentence_split_min_len(eff_eng_id, snapshot)
+                    first_min_len, rest_min_len = self._resolve_sentence_split_bounds(eff_eng_id, snapshot)
                     chunks = (
-                        split_into_sentences_punct(text, min_len=split_min_len)
+                        split_into_sentences_punct(text, min_len=rest_min_len, first_min_len=first_min_len)
                         if split_enabled
                         else [text]
                     )
@@ -2990,7 +2999,6 @@ class TTSEngineManager(
                         phrase_emitted = False
                         start_idx = 0
                         next_future = None
-                        t_pref = time.perf_counter()
 
                         def _run_prefetched_synth(
                             c_txt: str,
@@ -3002,9 +3010,13 @@ class TTSEngineManager(
 
                             set_current_thread_low_priority(True)
                             try:
-                                if snap_arg is not None:
-                                    return self._synthesize_with_fallback(c_txt, e_arg, v_arg, snapshot=snap_arg)
-                                return self._synthesize_with_fallback(c_txt, e_arg, v_arg)
+                                t_s = time.perf_counter()
+                                res_samples, res_sr, _ = (
+                                    self._synthesize_with_fallback(c_txt, e_arg, v_arg, snapshot=snap_arg)
+                                    if snap_arg is not None
+                                    else self._synthesize_with_fallback(c_txt, e_arg, v_arg)
+                                )
+                                return res_samples, res_sr, int((time.perf_counter() - t_s) * 1000)
                             finally:
                                 set_current_thread_low_priority(False)
 
@@ -3034,9 +3046,8 @@ class TTSEngineManager(
                             _second_chunk = chunks[1]
 
                             def _start_chunk1_prefetch(_c1: str = _second_chunk) -> None:
-                                nonlocal next_future, t_pref
+                                nonlocal next_future
                                 if next_future is None and not self._cancel_batch and self._running:
-                                    t_pref = time.perf_counter()
                                     next_future = _submit_chunk(_c1)
 
                             streamed_first = self._speak_qwen3_streaming_chunk(
@@ -3055,11 +3066,9 @@ class TTSEngineManager(
                                 phrase_emitted = True
                                 start_idx = 1
                                 if next_future is None and not self._cancel_batch and self._running:
-                                    t_pref = time.perf_counter()
                                     next_future = _submit_chunk(chunks[1])
 
                         if start_idx == 0:
-                            t_pref = time.perf_counter()
                             next_future = _submit_chunk(chunks[0])
 
                         for idx in range(start_idx, len(chunks)):
@@ -3073,15 +3082,13 @@ class TTSEngineManager(
                                 cur_eng = str(eff_eng_id or config.get("active_engine", "") or "").strip()
                                 cur_title = str(ENGINE_SPECS.get(cur_eng, {}).get("title") or cur_eng or "TTS")
                                 self.status_changed.emit(tr("tts.status.synth", "Синтез ({title})...", title=cur_title))
-                            samples, sr, _ = next_future.result()
-                            synth_ms = int((time.perf_counter() - t_pref) * 1000)
+                            samples, sr, synth_ms = next_future.result()
                             if self._cancel_batch or not self._running:
                                 if is_selection_reader and self._pause_selection_requested:
                                     self._pause_selection_requested = False
                                     _enqueue_resume(None, chunks[idx:])
                                 break
                             if idx + 1 < len(chunks) and not (is_selection_reader and self._pause_selection_requested):
-                                t_pref = time.perf_counter()
                                 next_future = _submit_chunk(chunks[idx + 1])
                             if samples is not None and len(samples) > 0:
                                 duration = len(samples) / float(sr)
@@ -3122,7 +3129,7 @@ class TTSEngineManager(
                         if not self._cancel_batch and self._queue.empty():
                             self.status_changed.emit(tr("ui_113", "Система готова"))
                     finally:
-                        prefetch_pool.shutdown(wait=not self._cancel_batch, cancel_futures=True)
+                        prefetch_pool.shutdown(wait=self._running and not self._cancel_batch, cancel_futures=True)
                 else:
                     for idx, chunk in enumerate(chunks):
                         current_chunk_idx = idx

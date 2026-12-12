@@ -4471,5 +4471,116 @@ class TrayErrorSuppressionAndDeferredDialogsTests(unittest.TestCase):
         )
 
 
+class RcSegmentsPrefetchTests(unittest.TestCase):
+    def test_rc_segments_prefetch_timing_cancel_and_stop(self) -> None:
+        import concurrent.futures as _cf
+        import re as _re
+        import time as _t
+        import numpy as np
+        import core.tts_manager as tm_mod
+
+        class _StopLoop(BaseException):
+            pass
+
+        class _FakeRcSpec:
+            tag = "[хаха]"
+            emoji = ""
+            aliases = ()
+            descriptions = {}
+            labels = {}
+            label = "хаха"
+            audio_file = "fake.wav"
+
+        sample_audio = np.ones(800, dtype=np.float32)
+
+        def _run_case(mode: str):
+            mgr = tm_mod.TTSEngineManager()
+            mgr._running = True
+            events: list[tuple[str, str]] = []
+            statuses: list[str] = []
+            shutdown_calls: list[tuple[bool, bool]] = []
+            played: list[str] = []
+            mgr.status_changed.connect(statuses.append)
+
+            orig_tpe = _cf.ThreadPoolExecutor
+
+            class _TrackedPool(orig_tpe):
+                def shutdown(self, wait=True, *, cancel_futures=False):
+                    shutdown_calls.append((bool(wait), bool(cancel_futures)))
+                    return super().shutdown(wait=wait, cancel_futures=cancel_futures)
+
+            calls = {"q": 0}
+
+            def _fake_get(*args, **kwargs):
+                calls["q"] += 1
+                if calls["q"] == 1:
+                    return ("[хаха] First sentence is ready here! Second sentence starts right now!", False, True, False, False, "piper", "", None, "", "")
+                raise _StopLoop()
+
+            def _fake_synth(txt, *args, **kwargs):
+                events.append(("synth", txt))
+                return sample_audio, 24000, None
+
+            def _fake_play(samples, sr, *, subtitle_text="", **kwargs):
+                events.append(("play_start", subtitle_text))
+                played.append(subtitle_text)
+                _t.sleep(0.035)
+                if mode == "cancel":
+                    mgr._cancel_batch = True
+                elif mode == "stop":
+                    mgr._running = False
+                events.append(("play_end", subtitle_text))
+
+            with (
+                patch.object(mgr._queue, "get", side_effect=_fake_get),
+                patch.object(mgr._queue, "task_done", return_value=None),
+                patch.object(tm_mod.concurrent_futures, "ThreadPoolExecutor", _TrackedPool),
+                patch("core.omnivoice_tags.build_active_reaction_specs", return_value=[_FakeRcSpec()]),
+                patch(
+                    "core.omnivoice_tags.split_text_for_reaction_playback",
+                    return_value=[
+                        ("audio", "fake.wav", "[хаха]"),
+                        ("text", "First sentence is ready here! Second sentence starts right now!", ""),
+                    ],
+                ),
+                patch("core.omnivoice_tags.format_tags_for_display", return_value="[хаха] First sentence"),
+                patch.object(mgr, "_load_reaction_audio_samples", return_value=(None, 0)),
+                patch.object(mgr, "_synthesize_with_fallback", side_effect=_fake_synth),
+                patch.object(mgr, "_play_with_synced_obs", side_effect=_fake_play),
+            ):
+                try:
+                    mgr._worker_loop()
+                except _StopLoop:
+                    pass
+            return events, statuses, shutdown_calls, played
+
+        # 1. Overlap prefetch + accurate synth_ms (excludes chunk 1's 35ms playback sleep)
+        ev_ok, st_ok, sd_ok, pl_ok = _run_case("normal")
+        self.assertEqual(len(pl_ok), 2)
+        self.assertEqual(sd_ok, [(True, True)])
+        self.assertLess(
+            ev_ok.index(("synth", "Second sentence starts right now!")),
+            ev_ok.index(("play_end", "First sentence is ready here!")),
+        )
+        speak_ms_vals = [
+            int(m.group(1))
+            for s in st_ok
+            for m in (_re.search(r"\((\d+)\s*(?:мс|ms)\)", s),)
+            if m is not None
+        ]
+        self.assertGreaterEqual(len(speak_ms_vals), 2)
+        self.assertLess(speak_ms_vals[1], 25)
+
+        # 2. Cancel during chunk 1 playback -> chunk 2 does not play & shutdown(wait=False)
+        _, _, sd_cancel, pl_cancel = _run_case("cancel")
+        self.assertEqual(pl_cancel, ["First sentence is ready here!"])
+        self.assertEqual(sd_cancel, [(False, True)])
+
+        # 3. Stop worker (_running=False with _cancel_batch=False) -> chunk 2 does not play & shutdown(wait=False)
+        _, _, sd_stop, pl_stop = _run_case("stop")
+        self.assertEqual(pl_stop, ["First sentence is ready here!"])
+        self.assertEqual(sd_stop, [(False, True)])
+
+
 if __name__ == "__main__":
     unittest.main()
