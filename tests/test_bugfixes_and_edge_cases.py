@@ -86,13 +86,13 @@ class WinApiSignaturesAndHotkeyTests(unittest.TestCase):
 class AiCorrectorFallbackTests(unittest.TestCase):
     def test_stale_primary_id_falls_back_to_first_item_and_then_fallback_item(self) -> None:
         items = [
-            {"id": "ai_groq_new", "provider": "groq", "title": "Groq", "api_key": "k1", "model": "m1"},
+            {"id": "ai_gemini_new", "provider": "gemini", "title": "Gemini", "api_key": "k1", "model": "__auto__"},
             {"id": "ai_openai_fb", "provider": "openai", "title": "OpenAI", "api_key": "k2", "model": "m2"},
         ]
         state = {
             "ai_spellcheck_enabled": True,
             "ai_items": items,
-            "ai_primary_id": "ai_groq_deleted_old_id",
+            "ai_primary_id": "ai_gemini_deleted_old_id",
             "ai_fallback_id": "ai_openai_fb",
             "app_language": "uk",
         }
@@ -100,7 +100,7 @@ class AiCorrectorFallbackTests(unittest.TestCase):
 
         def _fake_call(item, text, prompt):
             called_ids.append(str(item.get("id")))
-            if item.get("id") == "ai_groq_new":
+            if item.get("id") == "ai_gemini_new":
                 return "Виправлений текст"
             return "Запасний текст"
 
@@ -110,14 +110,14 @@ class AiCorrectorFallbackTests(unittest.TestCase):
         ):
             out = correct_text_with_ai("текст")
             self.assertEqual(out, "Виправлений текст")
-            self.assertEqual(called_ids, ["ai_groq_new"])
+            self.assertEqual(called_ids, ["ai_gemini_new"])
 
         # When primary fails, fallback item is used
         called_ids.clear()
 
         def _fail_primary(item, text, prompt):
             called_ids.append(str(item.get("id")))
-            if item.get("id") == "ai_groq_new":
+            if item.get("id") == "ai_gemini_new":
                 raise RuntimeError("Primary rate limit")
             return "Запасний текст"
 
@@ -127,7 +127,7 @@ class AiCorrectorFallbackTests(unittest.TestCase):
         ):
             out2 = correct_text_with_ai("текст")
             self.assertEqual(out2, "Запасний текст")
-            self.assertEqual(called_ids, ["ai_groq_new", "ai_openai_fb"])
+            self.assertEqual(called_ids, ["ai_gemini_new", "ai_openai_fb"])
 
 
 class SettingsTransferSecretsAndMergeTests(unittest.TestCase):
@@ -146,10 +146,10 @@ class SettingsTransferSecretsAndMergeTests(unittest.TestCase):
             ],
             "ai_items": [
                 {
-                    "id": "ai_groq_1_1111",
-                    "provider": "groq",
-                    "api_key": "gsk_secret",
-                    "model": "llama-3.3-70b-versatile",
+                    "id": "ai_gemini_1_1111",
+                    "provider": "gemini",
+                    "api_key": "AQ_secret",
+                    "model": "__auto__",
                 }
             ],
         }
@@ -170,9 +170,9 @@ class SettingsTransferSecretsAndMergeTests(unittest.TestCase):
     def test_merge_service_items_matches_by_provider_when_id_differs(self) -> None:
         current = [
             {
-                "id": "ai_groq_1_1001",
-                "provider": "groq",
-                "api_key": "local_groq_key",
+                "id": "ai_gemini_1_1001",
+                "provider": "gemini",
+                "api_key": "local_gem_key",
                 "model": "old-model",
             },
             {
@@ -186,8 +186,8 @@ class SettingsTransferSecretsAndMergeTests(unittest.TestCase):
         ]
         incoming = [
             {
-                "id": "ai_groq_1_9999",
-                "provider": "groq",
+                "id": "ai_gemini_1_9999",
+                "provider": "gemini",
                 "model": "new-model",
             },
             {
@@ -200,7 +200,7 @@ class SettingsTransferSecretsAndMergeTests(unittest.TestCase):
             },
         ]
         merged_no_keys = _merge_service_items(incoming, current, allow_imported_keys=False)
-        self.assertEqual(merged_no_keys[0]["api_key"], "local_groq_key")
+        self.assertEqual(merged_no_keys[0]["api_key"], "local_gem_key")
         self.assertEqual(merged_no_keys[0]["model"], "new-model")
         self.assertEqual(merged_no_keys[1]["tg_api_hash"], "local_hash")
         self.assertEqual(merged_no_keys[1]["tg_phone"], "+38000")
@@ -405,7 +405,7 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
                     {"title": "Привіт", "text": "Привіт усім!", "emoji": "👋", "hotkey": "Alt+1", "audio_file": str(wav_file)}
                 ],
                 "ai_items": [
-                    {"id": "ai_groq_1_9999", "provider": "groq", "api_key": "exported_secret", "model": "m1"}
+                    {"id": "ai_gemini_1_9999", "provider": "gemini", "api_key": "exported_secret", "model": "m1"}
                 ],
             }
             payload = build_export(source_cfg, ["general", "quick_phrases", "ai_services"], include_api_keys=False)
@@ -417,7 +417,7 @@ class TextNormalizerAndUiRegressionTests(unittest.TestCase):
             dest_audio_dir = root / "imported_phrases"
             current_data = {
                 "ai_items": [
-                    {"id": "ai_groq_1_1111", "provider": "groq", "api_key": "keep_local_secret", "model": "old"}
+                    {"id": "ai_gemini_1_1111", "provider": "gemini", "api_key": "keep_local_secret", "model": "old"}
                 ]
             }
             applied_updates: dict = {}
@@ -2278,9 +2278,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys)
                 self.assertNotIn("mistral", ai_uk_keys)
-                self.assertNotIn("zai", ai_uk_keys)
-                self.assertEqual(ai_uk_keys[:4], ["gemini", "ollama", "local_api", "openrouter"])
+                self.assertEqual(ai_uk_keys, ["gemini", "ollama", "local_api", "openrouter", "deepseek", "zai", "openai"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно: Flash-Lite, есть лимиты)")
+                self.assertEqual(ai_by_key["zai"], "Z.ai API — GLM")
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
@@ -2307,8 +2307,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_ru_keys)
                 self.assertNotIn("mistral", ai_ru_keys)
-                self.assertNotIn("zai", ai_ru_keys)
-                self.assertEqual(ai_ru_keys[:2], ["openrouter", "ollama"])
+                self.assertEqual(ai_ru_keys, ["openrouter", "ollama", "local_api", "deepseek", "zai", "gemini", "openai"])
+                self.assertEqual(ai_by_key["zai"], "Z.ai API — GLM (доступно в РФ)")
+                self.assertNotIn("бесплатно", ai_by_key["zai"].lower())
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
                 self.assertIn("доступно в РФ", ai_by_key["deepseek"])
 
@@ -2326,9 +2327,10 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys2)
                 self.assertNotIn("mistral", ai_uk_keys2)
-                self.assertNotIn("zai", ai_uk_keys2)
-                self.assertEqual(ai_uk_keys2[:3], ["gemini", "ollama", "local_api"])
+                self.assertEqual(ai_uk_keys2, ["gemini", "ollama", "local_api", "openrouter", "deepseek", "zai", "openai"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)")
+                self.assertEqual(ai_by_key["zai"], "Z.ai API — GLM")
+                self.assertNotIn("безкоштовно", ai_by_key["zai"].lower())
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
@@ -3896,81 +3898,207 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
             win.deleteLater()
 
 
-    def test_gemini_thought_filter_guide_and_zai_groq_payloads(self) -> None:
+    def test_gemini_auto_cascade_thinking_controls_model_filters_and_groq_migration(self) -> None:
+        import json
         from unittest.mock import MagicMock
         from PySide6.QtWidgets import QApplication, QLabel
-        from core.ai_corrector import AI_PROVIDERS, _call_ai_item, fetch_ai_provider_models
+        from core.ai_corrector import (
+            AI_PROVIDERS,
+            GEMINI_AUTO_MODEL,
+            _THINKING_MODE_CACHE,
+            _call_ai_item,
+            fetch_ai_provider_models,
+        )
+        from core.config import config
         from ui.dialogs import ApiGuideDialog
 
         app = QApplication.instance() or QApplication([])
         _ = app
-        self.assertIn("groq", AI_PROVIDERS)
+        self.assertNotIn("groq", AI_PROVIDERS)
         self.assertNotIn("mistral", AI_PROVIDERS)
+        self.assertEqual(AI_PROVIDERS["gemini"]["default_model"], GEMINI_AUTO_MODEL)
 
-        fake_gem_resp = MagicMock()
-        fake_gem_resp.status_code = 200
-        fake_gem_resp.json.return_value = {
-            "candidates": [
+        # 1. Legacy Groq items in config.json are migrated cleanly
+        migrated, _ = config._merge_loaded_dict(
+            {
+                "ai_items": [
+                    {"id": "legacy_groq", "provider": "groq", "api_key": "gsk_old"},
+                    {"id": "gem_1", "provider": "gemini", "api_key": "AQ.ok"},
+                ],
+                "ai_primary_id": "legacy_groq",
+                "ai_fallback_id": "gem_1",
+            }
+        )
+        self.assertEqual([x["id"] for x in migrated["ai_items"]], ["gem_1"])
+        self.assertEqual(migrated["ai_primary_id"], "gem_1")
+        self.assertEqual(migrated["ai_fallback_id"], "")
+
+        _THINKING_MODE_CACHE.clear()
+
+        # 2. Gemini Auto: 2 rounds across 3.5-flash-lite (minimal) -> 3.1-flash-lite (minimal) -> 3.6-flash (low)
+        def _mk_resp(status, payload):
+            r = MagicMock()
+            r.status_code = status
+            r.json.return_value = payload
+            r.text = json.dumps(payload)
+            return r
+
+        auto_calls: list[tuple[str, dict]] = []
+
+        def _fake_auto_post(url, **kwargs):
+            body = kwargs["json"]
+            auto_calls.append((url, body))
+            # Fail first pass (3 calls) + first 2 calls of second pass -> succeed on round 2 gemini-3.6-flash
+            if len(auto_calls) < 6:
+                return _mk_resp(429, {"error": {"message": "Rate limit exceeded"}})
+            return _mk_resp(
+                200,
                 {
-                    "content": {
-                        "parts": [
-                            {"text": "* internal thinking", "thought": True},
-                            {"text": "Привіт, світ!"},
-                        ]
-                    }
-                }
-            ]
-        }
-        fake_chat_resp = MagicMock()
-        fake_chat_resp.status_code = 200
-        fake_chat_resp.json.return_value = {"choices": [{"message": {"content": "Привіт!"}}]}
-        fake_groq_models = MagicMock()
-        fake_groq_models.status_code = 200
-        fake_groq_models.json.return_value = {
-            "data": [
-                {"id": "canopylabs/orpheus-v1-english"},
-                {"id": "openai/gpt-oss-20b"},
-            ]
-        }
-        fake_sess = MagicMock()
-        fake_sess.post.side_effect = [fake_gem_resp, fake_chat_resp, fake_chat_resp]
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {"text": "hidden thought", "thought": True},
+                                    {"text": "Привіт, світ!"},
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+
+        fake_sess_auto = MagicMock()
+        fake_sess_auto.post.side_effect = _fake_auto_post
 
         with (
             patch("core.ai_corrector.get_active_api_proxies", return_value=None),
-            patch("core.ai_corrector.requests.get", return_value=fake_groq_models),
-            patch("core.ai_corrector._get_ai_http_session", return_value=fake_sess),
+            patch("core.ai_corrector._get_ai_http_session", return_value=fake_sess_auto),
         ):
-            gem_out = _call_ai_item(
-                {"provider": "gemini", "api_key": "AQ.test-key", "model": "gemma-4-26b-a4b-it"},
+            out = _call_ai_item(
+                {"provider": "gemini", "api_key": "AQ.test-key", "model": GEMINI_AUTO_MODEL},
                 "привет",
                 "Fix spelling",
             )
-            self.assertEqual(gem_out, "Привіт, світ!")
+            self.assertEqual(out, "Привіт, світ!")
+            self.assertEqual(len(auto_calls), 6)
+            expected_models = [
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+                "gemini-3.6-flash",
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+                "gemini-3.6-flash",
+            ]
+            expected_levels = ["minimal", "minimal", "low", "minimal", "minimal", "low"]
+            for (u, body), exp_m, exp_lvl in zip(auto_calls, expected_models, expected_levels):
+                self.assertIn(f"/models/{exp_m}:generateContent", u)
+                self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": exp_lvl})
 
-            _call_ai_item(
-                {"provider": "zai", "api_key": "zai-key", "model": "glm-4.5-flash"},
-                "привет",
-                "Fix spelling",
+        # Hard billing/auth error (402) aborts immediately on first model without looping 6 times
+        fake_sess_402 = MagicMock()
+        fake_sess_402.post.return_value = _mk_resp(402, {"error": {"message": "Prepayment depleted"}})
+        with (
+            patch("core.ai_corrector.get_active_api_proxies", return_value=None),
+            patch("core.ai_corrector._get_ai_http_session", return_value=fake_sess_402),
+        ):
+            with self.assertRaises(RuntimeError):
+                _call_ai_item({"provider": "gemini", "api_key": "AQ.bad", "model": GEMINI_AUTO_MODEL}, "hi", "p")
+            self.assertEqual(fake_sess_402.post.call_count, 1)
+
+        # 3. Provider thinking minimization & fallback cache (OpenAI gpt-5, OpenRouter, Z.ai, Ollama, local_api)
+        _THINKING_MODE_CACHE.clear()
+        fake_sess_think = MagicMock()
+        fake_sess_think.post.side_effect = [
+            # OpenAI gpt-5-mini: none -> 400 -> minimal -> ok
+            _mk_resp(400, {"error": {"message": "Unsupported value reasoning_effort='none'"}}),
+            _mk_resp(200, {"choices": [{"message": {"content": "Ok1"}}]}),
+            # OpenRouter: enabled=False -> 400 reasoning -> effort=low -> ok
+            _mk_resp(400, {"error": {"message": "reasoning cannot be disabled"}}),
+            _mk_resp(200, {"choices": [{"message": {"content": "Ok2"}}]}),
+            # Z.ai: thinking disabled -> ok
+            _mk_resp(200, {"choices": [{"message": {"content": "Ok3"}}]}),
+            # Ollama gpt-oss via /api/show -> low -> /api/chat ok
+            _mk_resp(200, {"capabilities": ["completion", "thinking"]}),
+            _mk_resp(200, {"message": {"content": "Ok4"}}),
+            # local_api: chat_template_kwargs -> 400 -> retry without -> ok
+            _mk_resp(400, {"error": {"message": "unknown field chat_template_kwargs"}}),
+            _mk_resp(200, {"choices": [{"message": {"content": "Ok5"}}]}),
+        ]
+        with (
+            patch("core.ai_corrector.get_active_api_proxies", return_value=None),
+            patch("core.ai_corrector._get_ai_http_session", return_value=fake_sess_think),
+        ):
+            self.assertEqual(
+                _call_ai_item({"provider": "openai", "api_key": "sk-t", "model": "gpt-5-mini"}, "hi", "p"),
+                "Ok1",
             )
-            zai_payload = fake_sess.post.call_args_list[1].kwargs["json"]
-            self.assertEqual(zai_payload.get("thinking"), {"type": "disabled"})
+            self.assertEqual(fake_sess_think.post.call_args_list[1].kwargs["json"].get("reasoning_effort"), "minimal")
 
-            _call_ai_item(
-                {"provider": "groq", "api_key": "gsk_test", "model": "openai/gpt-oss-20b"},
-                "привет",
-                "Fix spelling",
+            self.assertEqual(
+                _call_ai_item({"provider": "openrouter", "api_key": "or-t", "model": "deepseek/r1"}, "hi", "p"),
+                "Ok2",
             )
-            groq_payload = fake_sess.post.call_args_list[2].kwargs["json"]
-            self.assertEqual(groq_payload.get("reasoning_effort"), "low")
+            self.assertEqual(fake_sess_think.post.call_args_list[3].kwargs["json"].get("reasoning"), {"effort": "low"})
 
-            self.assertEqual(fetch_ai_provider_models("groq", api_key="gsk_test"), ["openai/gpt-oss-20b"])
+            self.assertEqual(
+                _call_ai_item({"provider": "zai", "api_key": "z-t", "model": "glm-4.5-flash"}, "hi", "p"),
+                "Ok3",
+            )
+            self.assertEqual(fake_sess_think.post.call_args_list[4].kwargs["json"].get("thinking"), {"type": "disabled"})
+
+            self.assertEqual(
+                _call_ai_item({"provider": "ollama", "model": "gpt-oss:20b"}, "hi", "p"),
+                "Ok4",
+            )
+            self.assertEqual(fake_sess_think.post.call_args_list[6].kwargs["json"].get("think"), "low")
+
+            self.assertEqual(
+                _call_ai_item({"provider": "local_api", "base_url": "http://127.0.0.1:1234/v1", "model": "qwen3-4b"}, "hi", "p"),
+                "Ok5",
+            )
+            self.assertNotIn("chat_template_kwargs", fake_sess_think.post.call_args_list[8].kwargs["json"])
+
+        # 4. Filtered model lists (Gemini, OpenAI, DeepSeek, Z.ai, OpenRouter)
+        gem_models = _mk_resp(
+            200,
+            {
+                "models": [
+                    {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemma-4-26b-a4b-it", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.6-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.1-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                ]
+            },
+        )
+        oai_models = _mk_resp(200, {"data": [{"id": "o3-mini"}, {"id": "gpt-5-pro"}, {"id": "gpt-4o-mini"}, {"id": "gpt-4.1-mini"}]})
+        ds_models = _mk_resp(200, {"data": [{"id": "deepseek-reasoner"}, {"id": "deepseek-chat"}]})
+        zai_models = _mk_resp(200, {"data": [{"id": "glm-5.3-flashx-legal"}, {"id": "glm-5.3-flash"}]})
+        or_models = _mk_resp(200, {"data": [{"id": "deepseek/deepseek-r1"}, {"id": "qwen/qwen-coder"}, {"id": "openai/gpt-4o-mini"}]})
+        with (
+            patch("core.ai_corrector.get_active_api_proxies", return_value=None),
+            patch("core.ai_corrector.requests.get", side_effect=[gem_models, oai_models, ds_models, zai_models, or_models]),
+        ):
+            self.assertEqual(
+                fetch_ai_provider_models("gemini", api_key="AQ.test"),
+                [GEMINI_AUTO_MODEL, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash"],
+            )
+            self.assertEqual(fetch_ai_provider_models("openai", api_key="sk-t"), ["gpt-4o-mini", "gpt-4.1-mini"])
+            self.assertEqual(fetch_ai_provider_models("deepseek", api_key="ds-t"), ["deepseek-chat"])
+            self.assertEqual(fetch_ai_provider_models("zai", api_key="z-t"), ["glm-4.5-flash", "glm-4.7-flash", "glm-5.3-flash"])
+            self.assertEqual(fetch_ai_provider_models("openrouter", api_key="or-t"), ["openai/gpt-4o-mini"])
+
+        # 5. ApiGuideDialog separation + updated Gemini Auto text
+        from core.i18n import tr as _tr
 
         dlg = ApiGuideDialog(provider="gemini")
         try:
             labels = " ".join(lbl.text() for lbl in dlg.findChildren(QLabel))
             self.assertIn("Projects", labels)
             self.assertIn("AQ...", labels)
-            self.assertIn("AIza...", labels)
+            self.assertIn(_tr("ai.model.auto_recommended", "Авто (рекомендовано)"), labels)
         finally:
             dlg.close()
             dlg.deleteLater()

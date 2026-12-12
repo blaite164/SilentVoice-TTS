@@ -1180,7 +1180,7 @@ class AudioSystemPageMixin:
         chk = QCheckBox(tr("ui_421", "Використовувати SOCKS5"))
         chk.setChecked(enabled)
         chk.setToolTip(
-            tr("ui_422", "Увімкніть, якщо OpenAI, Gemini, ElevenLabs або Groq недоступні у вашому регіоні.\n"
+            tr("ui_422", "Увімкніть, якщо OpenAI, Gemini або ElevenLabs недоступні у вашому регіоні.\n"
             "Програма направить запити через локальний мережевий сервіс або вказаний SOCKS5-проксі.")
         )
         chk.setStyleSheet("font-weight: 500; font-size: 12px; color: #CBD5E1; border: none; background: transparent;")
@@ -1204,7 +1204,7 @@ class AudioSystemPageMixin:
             HelpButton(
                 tr("ui_427", "Що таке SOCKS5 і коли він потрібен?"),
                 tr("ui_428", "<b>Коли це потрібно?</b><br>"
-                "Якщо онлайн-сервіси OpenAI, Gemini, ElevenLabs, Groq чи Fish Audio недоступні у вашому регіоні.<br><br>"
+                "Якщо онлайн-сервіси OpenAI, Gemini, ElevenLabs чи Fish Audio недоступні у вашому регіоні.<br><br>"
                 "• <b>Якщо системне мережеве підключення вже налаштоване</b>, ця опція може бути не потрібна.<br><br>"
                 "• <b>Використовуєте V2Ray / v2rayN / Hiddify / Nekoray / Nekobox / Clash / Tor у режимі локального проксі?</b> Поставте галочку <b>«Використовувати SOCKS5»</b> і залиште адресу порожньою — програма спробує знайти порт автоматично.<br><br>"
                 "• <b>Маєте окремий SOCKS5-сервер?</b> Поставте галочку та впишіть адресу (наприклад: <code>127.0.0.1:10808</code> або <code>логін:пароль@ip:port</code>).<br><br>"

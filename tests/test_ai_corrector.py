@@ -31,7 +31,7 @@ class AiCorrectorLiveCallTests(unittest.TestCase):
     def test_live_timeouts_match_provider_latency(self) -> None:
         self.assertGreaterEqual(_get_live_ai_timeout({"provider": "local_api"}), 30.0)
         self.assertGreaterEqual(_get_live_ai_timeout({"provider": "ollama"}), 45.0)
-        self.assertGreaterEqual(_get_live_ai_timeout({"provider": "groq"}), 12.0)
+        self.assertGreaterEqual(_get_live_ai_timeout({"provider": "gemini"}), 12.0)
 
     def test_clean_ai_output_strips_closed_and_unclosed_think_blocks(self) -> None:
         self.assertEqual(_clean_ai_output("<think>reasoning</think>\nПривет!"), "Привет!")

@@ -404,8 +404,8 @@ class AiTabMixin:
         ai_items: List[Dict[str, Any]] = list(config.get("ai_items", []))
         for item in ai_items:
             item_id = str(item.get("id", ""))
-            prov_key = str(item.get("provider", "groq"))
-            spec = AI_PROVIDERS.get(prov_key, AI_PROVIDERS["groq"])
+            prov_key = str(item.get("provider", "gemini"))
+            spec = AI_PROVIDERS.get(prov_key, AI_PROVIDERS["gemini"])
             title_str = get_ai_item_title(item)
             saved_key = str(item.get("api_key", ""))
             saved_model = str(item.get("model", spec["default_model"]))
@@ -630,6 +630,9 @@ class AiTabMixin:
                 and (not spec.get("needs_key", True) or bool(saved_key.strip()))
             ):
                 model_choices = list(avail_models)
+                auto_mid = str(getattr(_ai_corrector, "GEMINI_AUTO_MODEL", "__auto__"))
+                if prov_key == "gemini" and model_choices and auto_mid not in model_choices:
+                    model_choices.insert(0, auto_mid)
             if prov_key == "ollama":
                 installed_models = set(avail_models)
                 installed_model_keys = {normalize_ollama_model_name(model_name) for model_name in installed_models}
@@ -642,6 +645,11 @@ class AiTabMixin:
                     installed_label = tr("ui_ollama_model_installed", "встановлено")
                     label = f"{model_name} ({installed_label})" if model_key in installed_model_keys else model_name
                     mod_combo.addItem(label, model_name)
+            elif prov_key == "gemini":
+                auto_mid = str(getattr(_ai_corrector, "GEMINI_AUTO_MODEL", "__auto__"))
+                auto_label = tr("ai.model.auto_recommended", "Авто (рекомендовано)")
+                for model_name in model_choices:
+                    mod_combo.addItem(auto_label if model_name == auto_mid else model_name, model_name)
             else:
                 mod_combo.addItems(model_choices)
             if model_choices:
@@ -656,8 +664,9 @@ class AiTabMixin:
                     ),
                     model_choices[0],
                 )
-                if prov_key == "ollama":
-                    mod_combo.setCurrentIndex(mod_combo.findData(wanted_model))
+                if prov_key in ("ollama", "gemini"):
+                    idx = mod_combo.findData(wanted_model)
+                    mod_combo.setCurrentIndex(idx if idx >= 0 else 0)
                 else:
                     mod_combo.setCurrentText(wanted_model)
             mod_combo.setEnabled(bool(model_choices))
@@ -1346,8 +1355,8 @@ class AiTabMixin:
         item = next((x for x in items if str(x.get("id")) == item_id), None)
         if not item:
             return
-        prov = str(item.get("provider", "groq")).strip()
-        spec = AI_PROVIDERS.get(prov, AI_PROVIDERS["groq"])
+        prov = str(item.get("provider", "gemini")).strip()
+        spec = AI_PROVIDERS.get(prov, AI_PROVIDERS["gemini"])
         api_key = str(item.get("api_key", "")).strip()
         base_url = str(item.get("base_url", "")).strip()
         self._ai_provider_connected[item_id] = False
@@ -1504,13 +1513,16 @@ class AiTabMixin:
         self._ai_provider_connected[item_id] = True
         saved_model = ""
         default_model = ""
+        auto_mid = str(getattr(_ai_corrector, "GEMINI_AUTO_MODEL", "__auto__"))
         for x in items:
             if str(x.get("id")) == item_id:
+                prov = str(x.get("provider", "gemini"))
+                if prov == "gemini" and model_list and auto_mid not in model_list:
+                    model_list.insert(0, auto_mid)
                 x["available_models"] = model_list
-                prov = str(x.get("provider", "groq"))
                 if prov == "ollama":
                     self._ollama_connections[item_id] = True
-                default_model = str(AI_PROVIDERS.get(prov, AI_PROVIDERS["groq"])["default_model"])
+                default_model = str(AI_PROVIDERS.get(prov, AI_PROVIDERS["gemini"])["default_model"])
                 saved_model = str(x.get("model", "")).strip() or default_model
                 if prov != "ollama" and model_list and saved_model not in model_list:
                     saved_model = model_list[0]
@@ -1560,6 +1572,14 @@ class AiTabMixin:
                         choices[0],
                     )
                     combo.setCurrentIndex(combo.findData(selected_model))
+                elif provider == "gemini":
+                    auto_label = tr("ai.model.auto_recommended", "Авто (рекомендовано)")
+                    for model_name in choices:
+                        combo.addItem(auto_label if model_name == auto_mid else model_name, model_name)
+                    if cur_txt and choices:
+                        selected_model = cur_txt if cur_txt in choices else choices[0]
+                        idx = combo.findData(selected_model)
+                        combo.setCurrentIndex(idx if idx >= 0 else 0)
                 else:
                     combo.addItems(choices)
                     if cur_txt and choices:

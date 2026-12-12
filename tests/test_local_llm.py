@@ -241,7 +241,7 @@ class LocalLlmGpuTests(unittest.TestCase):
         items = [
             {"id": "ollama_1", "provider": "ollama", "model": "gemma3:4b"},
             {"id": "lms_1", "provider": "local_api", "managed_backend": "lmstudio", "model": "gemma-3-4b-it"},
-            {"id": "groq_1", "provider": "groq", "model": "llama-3.3-70b"},
+            {"id": "gemini_1", "provider": "gemini", "model": "__auto__"},
         ]
         next_items, prim, fb, removed = local_llm.prune_ollama_when_local_model_active(
             items,
@@ -250,22 +250,22 @@ class LocalLlmGpuTests(unittest.TestCase):
             preferred_local_id="lms_1",
         )
         self.assertEqual(removed, ["ollama_1"])
-        self.assertEqual([x["id"] for x in next_items], ["lms_1", "groq_1"])
+        self.assertEqual([x["id"] for x in next_items], ["lms_1", "gemini_1"])
         self.assertEqual(prim, "lms_1")
         self.assertEqual(fb, "")
 
         only_remote = [
             {"id": "ollama_1", "provider": "ollama", "model": "gemma3:4b"},
-            {"id": "groq_1", "provider": "groq", "model": "llama-3.3-70b"},
+            {"id": "gemini_1", "provider": "gemini", "model": "__auto__"},
         ]
         untouched, prim2, fb2, removed2 = local_llm.prune_ollama_when_local_model_active(
             only_remote,
             "ollama_1",
-            "groq_1",
+            "gemini_1",
         )
         self.assertEqual(removed2, [])
-        self.assertEqual([x["id"] for x in untouched], ["ollama_1", "groq_1"])
-        self.assertEqual((prim2, fb2), ("ollama_1", "groq_1"))
+        self.assertEqual([x["id"] for x in untouched], ["ollama_1", "gemini_1"])
+        self.assertEqual((prim2, fb2), ("ollama_1", "gemini_1"))
 
     def test_local_models_dialog_visibility_for_lmstudio_installed_and_missing(self) -> None:
         from PySide6.QtWidgets import QApplication, QSizePolicy

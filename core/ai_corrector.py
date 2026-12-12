@@ -1,6 +1,6 @@
 """
 core/ai_corrector.py — AI-коректор орфографії, пунктуації та помилок розкладки перед TTS та OBS.
-Підтримує: Google Gemini, Z.ai, OpenRouter, Ollama, інший локальний сервер, OpenAI, DeepSeek (а також Groq для збережених профілів).
+Підтримує: Google Gemini, OpenRouter, Ollama, інший локальний сервер, OpenAI, DeepSeek, Z.ai.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import json
 import re
 import sys
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.lazy_import import lazy_module
 
@@ -19,26 +19,26 @@ from core.config import config
 from core.i18n import tr
 from core.proxy_helper import get_active_api_proxies
 
+GEMINI_AUTO_MODEL = "__auto__"
+GEMINI_AUTO_CHAIN: tuple[tuple[str, str], ...] = (
+    ("gemini-3.5-flash-lite", "minimal"),
+    ("gemini-3.1-flash-lite", "minimal"),
+    ("gemini-3.6-flash", "low"),
+)
+
+_THINKING_MODE_CACHE: Dict[Tuple[str, str], Any] = {}
+_THINKING_CACHE_LOCK = threading.Lock()
+
+
+class _NonRetryableAIError(RuntimeError):
+    """Hard auth, billing, or access error that must stop cascade retries immediately."""
+
+
 AI_PROVIDERS: Dict[str, Dict[str, Any]] = {
-    "groq": {
-        "provider": "groq",
-        "title": "Groq API",
-        "default_model": "openai/gpt-oss-20b",
-        "needs_key": True,
-        "guide_title": "⚡ Як отримати API ключ для Groq (безкоштовно і дуже швидко)",
-        "guide_html": (
-            "1. Перейдіть на <b>console.groq.com/keys</b> та увійдіть у свій акаунт.\n"
-            "2. Натисніть <b>Create API Key</b>, задайте будь-яку назву та скопіюйте ключ (починається на <code>gsk_...</code>).\n"
-            "3. Вставте ключ у поле <b>API ключ</b> у блоці Groq API.\n"
-            "4. <i>Порада:</i> Groq працює найшвидше (зазвичай 150–300 мс) і має щедрий безкоштовний ліміт."
-        ),
-        "guide_btn": "Відкрити Groq Console",
-        "guide_url": "https://console.groq.com/keys",
-    },
     "gemini": {
         "provider": "gemini",
         "title": "Google Gemini API",
-        "default_model": "gemini-flash-lite-latest",
+        "default_model": GEMINI_AUTO_MODEL,
         "needs_key": True,
         "guide_title": "✨ Як отримати API ключ для Google Gemini",
         "guide_html": (
@@ -51,7 +51,7 @@ AI_PROVIDERS: Dict[str, Dict[str, Any]] = {
             "<b>3. Створення API-ключа:</b>\n"
             "• Поверніться в розділ <b>API ключі</b> (API keys) на лівій панелі та натисніть справа зверху <b>Створити API ключ</b>.\n"
             "• Введіть назву, у списку знизу обов'язково оберіть ваш проєкт і натисніть <b>Створити ключ</b>.\n"
-            "• Скопіюйте ключ (зазвичай починається на <code>AQ...</code> або <code>AIza...</code>) та вставте його в поле <b>API ключ</b> у картці Google Gemini API (модель <b>gemini-flash-lite-latest</b> швидка й працює на безкоштовному тарифі з денними лімітами)."
+            "• Скопіюйте ключ (зазвичай починається на <code>AQ...</code> або <code>AIza...</code>) та вставте його в поле <b>API ключ</b> у картці Google Gemini API (режим <b>Авто (рекомендовано)</b> сам перемикає швидкі безкоштовні моделі при лімітах)."
         ),
         "guide_btn": "Відкрити Google AI Studio",
         "guide_url": "https://aistudio.google.com/app/apikey",
@@ -409,6 +409,171 @@ def _friendly_ai_api_error(title: str, response: requests.Response) -> str:
     )
 
 
+def _error_hint_text(response: requests.Response) -> str:
+    try:
+        data = response.json()
+        error = data.get("error", data) if isinstance(data, dict) else data
+        if isinstance(error, dict):
+            return " ".join(str(error.get(k, "")) for k in ("message", "type", "code", "status")).lower()
+        return str(error).lower()
+    except Exception:
+        return str(getattr(response, "text", "")).lower()
+
+
+def _is_hard_ai_status(code: int, hint: str) -> bool:
+    if code in (401, 402, 403):
+        return True
+    if code == 400 and "api key not valid" in hint:
+        return True
+    return False
+
+
+def _get_cached_thinking(key: Tuple[str, str]) -> Tuple[bool, Any]:
+    with _THINKING_CACHE_LOCK:
+        if key in _THINKING_MODE_CACHE:
+            return True, _THINKING_MODE_CACHE[key]
+    return False, None
+
+
+def _set_cached_thinking(key: Tuple[str, str], value: Any) -> None:
+    with _THINKING_CACHE_LOCK:
+        _THINKING_MODE_CACHE[key] = value
+
+
+def _gemini_thinking_config(model: str, level_override: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    if level_override:
+        return {"thinkingLevel": level_override}
+    cache_key = ("gemini", model.lower())
+    hit, cached = _get_cached_thinking(cache_key)
+    if hit:
+        return dict(cached) if isinstance(cached, dict) else None
+    low = model.lower()
+    if low.startswith(("gemini-2.5-flash-lite", "gemini-2.5-flash")):
+        return {"thinkingBudget": 0}
+    if low.startswith(
+        ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3-flash", "gemini-flash-lite-latest")
+    ):
+        return {"thinkingLevel": "minimal"}
+    if low.startswith(("gemini-3", "gemini-4", "gemini-flash-latest", "gemini-pro", "gemini-2.5-pro")):
+        return {"thinkingLevel": "low"}
+    return None
+
+
+def _call_gemini_once(
+    sess: Any,
+    api_key: str,
+    model_id: str,
+    text: str,
+    system_prompt: str,
+    proxies: Any,
+    eff_timeout: float,
+    spec_title: str,
+    *,
+    level_override: Optional[str] = None,
+) -> str:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+    gen_cfg: Dict[str, Any] = {"temperature": 0.1}
+    thinking_cfg = _gemini_thinking_config(model_id, level_override=level_override)
+    if thinking_cfg is not None:
+        gen_cfg["thinkingConfig"] = thinking_cfg
+    payload: Dict[str, Any] = {
+        "system_instruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": text}]}],
+        "generationConfig": gen_cfg,
+    }
+    resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
+    if resp.status_code == 400 and "thinkingConfig" in gen_cfg and "thinking" in _error_hint_text(resp):
+        gen_cfg.pop("thinkingConfig", None)
+        _set_cached_thinking(("gemini", model_id.lower()), None)
+        resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
+    if resp.status_code != 200:
+        hint = _error_hint_text(resp)
+        msg = _friendly_ai_api_error(spec_title, resp)
+        if _is_hard_ai_status(int(resp.status_code), hint):
+            raise _NonRetryableAIError(msg)
+        raise RuntimeError(msg)
+    data = resp.json()
+    candidates = data.get("candidates") or []
+    parts = (((candidates[0] or {}).get("content") or {}).get("parts") or []) if candidates else []
+    out = _clean_ai_output("".join(str(p.get("text", "")) for p in parts if not p.get("thought")))
+    if not out:
+        raise RuntimeError(tr("ai.err.gemini_empty", "Gemini повернув порожню відповідь"))
+    return out
+
+
+def _call_gemini_with_auto(
+    sess: Any,
+    api_key: str,
+    model: str,
+    text: str,
+    system_prompt: str,
+    proxies: Any,
+    eff_timeout: float,
+    spec_title: str,
+) -> str:
+    if model != GEMINI_AUTO_MODEL:
+        try:
+            return _call_gemini_once(sess, api_key, model, text, system_prompt, proxies, eff_timeout, spec_title)
+        except _NonRetryableAIError as exc:
+            raise RuntimeError(str(exc)) from exc
+
+    last_err: Optional[Exception] = None
+    for _round in range(2):
+        for target_model, target_level in GEMINI_AUTO_CHAIN:
+            try:
+                return _call_gemini_once(
+                    sess,
+                    api_key,
+                    target_model,
+                    text,
+                    system_prompt,
+                    proxies,
+                    eff_timeout,
+                    spec_title,
+                    level_override=target_level,
+                )
+            except _NonRetryableAIError as exc:
+                raise RuntimeError(str(exc)) from exc
+            except Exception as exc:
+                last_err = exc
+    raise last_err or RuntimeError(tr("ai.err.gemini_empty", "Gemini повернув порожню відповідь"))
+
+
+def _resolve_ollama_think_value(sess: Any, base_url: str, model: str) -> Any:
+    cache_key = (f"ollama:{base_url}", model.lower())
+    hit, cached = _get_cached_thinking(cache_key)
+    if hit:
+        return cached
+    low_m = model.lower()
+    try:
+        show_resp = sess.post(f"{base_url}/api/show", json={"model": model}, timeout=2.0)
+        if getattr(show_resp, "status_code", None) == 200:
+            data = show_resp.json()
+            if isinstance(data, dict):
+                thinking_info = data.get("thinking")
+                caps = [str(c).lower() for c in (data.get("capabilities") or [])]
+                if isinstance(thinking_info, dict) and isinstance(thinking_info.get("values"), list):
+                    vals = [str(v).lower() for v in thinking_info["values"]]
+                    val: Any = (
+                        "off"
+                        if "off" in vals
+                        else ("none" if "none" in vals else ("low" if "low" in vals else False))
+                    )
+                elif "thinking" in caps:
+                    val = "low" if "gpt-oss" in low_m else False
+                else:
+                    val = None
+                _set_cached_thinking(cache_key, val)
+                return val
+    except Exception:
+        pass
+    if "gpt-oss" in low_m:
+        return "low"
+    if any(k in low_m for k in ("qwen3", "deepseek-r1", "qwq", "gemma4", "glm", "cogito", "magistral")):
+        return False
+    return None
+
+
 def _call_ai_item(
     item: Dict[str, Any],
     text: str,
@@ -435,27 +600,12 @@ def _call_ai_item(
     output_token_limit = min(2048, max(1024, len(str(text)) * 2 + 256))
 
     if provider == "gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        payload = {
-            "system_instruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": text}]}],
-            "generationConfig": {"temperature": 0.1},
-        }
-        resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
-        if resp.status_code != 200:
-            raise RuntimeError(_friendly_ai_api_error(spec["title"], resp))
-        data = resp.json()
-        candidates = data.get("candidates") or []
-        parts = (((candidates[0] or {}).get("content") or {}).get("parts") or []) if candidates else []
-        out = _clean_ai_output("".join(str(p.get("text", "")) for p in parts if not p.get("thought")))
-        if not out:
-            raise RuntimeError(tr("ai.err.gemini_empty", "Gemini повернув порожню відповідь"))
-        return out
+        return _call_gemini_with_auto(sess, api_key, model, text, system_prompt, proxies, eff_timeout, spec["title"])
 
     if provider == "ollama":
         base_url = str(item.get("base_url") or "http://localhost:11434").strip().rstrip("/")
         url = f"{base_url}/api/chat"
-        payload = {
+        payload: Dict[str, Any] = {
             "model": model,
             "stream": False,
             "options": {"temperature": 0.1},
@@ -464,11 +614,23 @@ def _call_ai_item(
                 {"role": "user", "content": text},
             ],
         }
-        # Qwen3 / Qwen3.5 accept an explicit thinking switch in Ollama.
-        # Qwen2.5 and Gemma 3 reject the field, so omit it for those models.
-        if model.lower().startswith("qwen3"):
-            payload["think"] = False
+        cache_key = (f"ollama:{base_url}", model.lower())
+        think_val = _resolve_ollama_think_value(sess, base_url, model)
+        if think_val is not None:
+            payload["think"] = think_val
         resp = sess.post(url, json=payload, timeout=eff_timeout)
+        if resp.status_code == 400 and "think" in payload:
+            hint = _error_hint_text(resp)
+            if "think" in hint:
+                if payload["think"] is False:
+                    payload["think"] = "low"
+                    resp = sess.post(url, json=payload, timeout=eff_timeout)
+                    if resp.status_code == 200:
+                        _set_cached_thinking(cache_key, "low")
+                if resp.status_code == 400:
+                    payload.pop("think", None)
+                    _set_cached_thinking(cache_key, None)
+                    resp = sess.post(url, json=payload, timeout=eff_timeout)
         if resp.status_code != 200:
             raise RuntimeError(_friendly_ai_api_error(spec["title"], resp))
         data = resp.json()
@@ -495,7 +657,20 @@ def _call_ai_item(
                 {"role": "user", "content": text},
             ],
         }
+        local_key = (f"local_api:{base_url}", model.lower())
+        hit, cached_mode = _get_cached_thinking(local_key)
+        if not hit:
+            cached_mode = "gpt_oss_low" if "gpt-oss" in model.lower() else "template_disable"
+        if cached_mode == "gpt_oss_low":
+            payload["reasoning_effort"] = "low"
+        elif cached_mode == "template_disable":
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         resp = sess.post(url, headers=headers, json=payload, timeout=eff_timeout)
+        if resp.status_code in (400, 422) and ("chat_template_kwargs" in payload or "reasoning_effort" in payload):
+            payload.pop("chat_template_kwargs", None)
+            payload.pop("reasoning_effort", None)
+            _set_cached_thinking(local_key, None)
+            resp = sess.post(url, headers=headers, json=payload, timeout=eff_timeout)
         if resp.status_code != 200:
             raise RuntimeError(_friendly_ai_api_error(spec["title"], resp))
         choices = resp.json().get("choices") or []
@@ -504,9 +679,8 @@ def _call_ai_item(
             raise RuntimeError(tr("ai.err.provider_empty", "{title} повернув порожню відповідь", title=spec["title"]))
         return out
 
-    # OpenAI-сумісні API: groq, openai, openrouter, deepseek, zai
+    # OpenAI-сумісні API: openai, openrouter, deepseek, zai
     endpoints = {
-        "groq": "https://api.groq.com/openai/v1/chat/completions",
         "openai": "https://api.openai.com/v1/chat/completions",
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
         "deepseek": "https://api.deepseek.com/chat/completions",
@@ -517,7 +691,7 @@ def _call_ai_item(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
-    payload: Dict[str, Any] = {
+    payload = {
         "model": model,
         "temperature": 0.1,
         "messages": [
@@ -525,11 +699,69 @@ def _call_ai_item(
             {"role": "user", "content": text},
         ],
     }
-    if provider == "groq" and "gpt-oss-" in model.lower():
-        payload["reasoning_effort"] = "low"
+    low_m = model.lower()
+    if provider == "openai" and low_m.startswith(("gpt-5", "o1", "o3", "o4")):
+        oai_key = ("openai", low_m)
+        hit, oai_mode = _get_cached_thinking(oai_key)
+        if not hit:
+            oai_mode = "none" if low_m.startswith("gpt-5") else "low"
+        if oai_mode:
+            payload["reasoning_effort"] = oai_mode
+        resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+        if resp.status_code == 400:
+            hint = _error_hint_text(resp)
+            if "temperature" in hint:
+                payload.pop("temperature", None)
+                resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+            if resp.status_code == 400 and "reasoning_effort" in payload:
+                for fallback_effort in ("minimal", "low", None):
+                    if fallback_effort == payload.get("reasoning_effort"):
+                        continue
+                    if fallback_effort is None:
+                        payload.pop("reasoning_effort", None)
+                    else:
+                        payload["reasoning_effort"] = fallback_effort
+                    resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+                    if resp.status_code != 400:
+                        _set_cached_thinking(oai_key, fallback_effort)
+                        break
+                else:
+                    _set_cached_thinking(oai_key, None)
+    elif provider == "openrouter":
+        or_key = ("openrouter", low_m)
+        hit, or_mode = _get_cached_thinking(or_key)
+        if not hit:
+            or_mode = "disable"
+        if or_mode == "disable":
+            payload["reasoning"] = {"enabled": False}
+        elif or_mode == "low":
+            payload["reasoning"] = {"effort": "low"}
+        resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+        if resp.status_code == 400 and "reasoning" in payload and "reasoning" in _error_hint_text(resp):
+            if or_mode == "disable":
+                payload["reasoning"] = {"effort": "low"}
+                resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+                if resp.status_code != 400:
+                    _set_cached_thinking(or_key, "low")
+            if resp.status_code == 400:
+                payload.pop("reasoning", None)
+                _set_cached_thinking(or_key, None)
+                resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
     elif provider == "zai":
-        payload["thinking"] = {"type": "disabled"}
-    resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+        zai_key = ("zai", low_m)
+        hit, zai_mode = _get_cached_thinking(zai_key)
+        if not hit:
+            zai_mode = "disable"
+        if zai_mode == "disable":
+            payload["thinking"] = {"type": "disabled"}
+        resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+        if resp.status_code == 400 and "thinking" in payload and "thinking" in _error_hint_text(resp):
+            payload.pop("thinking", None)
+            _set_cached_thinking(zai_key, None)
+            resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+    else:
+        resp = sess.post(url, headers=headers, json=payload, proxies=proxies, timeout=eff_timeout)
+
     if resp.status_code != 200:
         raise RuntimeError(_friendly_ai_api_error(spec["title"], resp))
     choices = resp.json().get("choices") or []
@@ -617,23 +849,34 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
                     "nano-banana",
                     "customtools",
                     "antigravity",
+                    "-pro",
+                    "omni",
+                    "gemma-",
+                    "gemini-4-",
+                    "gemini-3.8-flash",
+                    "gemini-3.7-flash",
+                    "gemini-2.0-",
                 )
             ):
                 continue
             models.append(mid)
         models.reverse()
         _gem_priority = {
-            "gemini-flash-lite-latest": 0,
-            "gemini-flash-latest": 1,
-            "gemini-pro-latest": 2,
+            "gemini-3.5-flash-lite": 0,
+            "gemini-3.1-flash-lite": 1,
+            "gemini-3.6-flash": 2,
+            "gemini-flash-lite-latest": 3,
+            "gemini-flash-latest": 4,
         }
-        models = sorted(
-            dict.fromkeys(models),
-            key=lambda x: (0 if x in _gem_priority else 1, _gem_priority.get(x, 99)),
-        )
+        models = [
+            GEMINI_AUTO_MODEL,
+            *sorted(
+                dict.fromkeys(models),
+                key=lambda x: (0 if x in _gem_priority else 1, _gem_priority.get(x, 99)),
+            ),
+        ]
     else:
         endpoints = {
-            "groq": "https://api.groq.com/openai/v1/models",
             "openai": "https://api.openai.com/v1/models",
             "openrouter": "https://openrouter.ai/api/v1/models",
             "deepseek": "https://api.deepseek.com/models",
@@ -656,10 +899,8 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
             low = mid.lower()
             if not mid:
                 continue
-            if prov == "groq" and any(b in low for b in ("whisper", "tts", "guard", "orpheus")):
-                continue
             if prov == "openai":
-                if not any(low.startswith(p) for p in ("gpt-", "o1", "o3", "o4", "chatgpt")):
+                if not any(low.startswith(p) for p in ("gpt-4o", "gpt-4.1", "gpt-5")):
                     continue
                 if any(
                     b in low
@@ -678,6 +919,7 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
                         "codex",
                         "deep-research",
                         "computer-use",
+                        "-pro",
                     )
                 ):
                     continue
@@ -688,18 +930,43 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
                     "embedding",
                     "whisper",
                     "tts",
+                    "audio",
+                    "video",
                     "dall-e",
                     "flux",
                     "stable-diffusion",
                     "lyria",
                     "deep-research",
                     "guard",
+                    "moderation",
+                    "ocr",
+                    "codex",
+                    "coder",
+                    "thinking",
+                    "-r1",
+                    "/o1",
+                    "/o3",
+                    "/o4",
+                    "sora",
+                    "-vl",
+                    "vl-",
+                    "vision",
                 )
             ):
                 continue
-            if prov == "zai" and any(b in low for b in ("cogview", "cogvideo", "embedding", "image", "tts", "asr")):
+            if prov == "deepseek" and "reasoner" in low:
+                continue
+            if prov == "zai" and any(
+                b in low
+                for b in ("cogview", "cogvideo", "embedding", "image", "tts", "asr", "-legal", "ocr", "-v", "vision", "codegeex")
+            ):
                 continue
             models.append(mid)
+
+        if prov == "zai":
+            for extra_glm in ("glm-4.7-flash", "glm-4.5-flash"):
+                if extra_glm not in models:
+                    models.append(extra_glm)
 
         if prov == "openrouter":
             _or_priority = {
@@ -721,8 +988,11 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
                 "gpt-4o-mini": 0,
                 "gpt-4.1-mini": 1,
                 "gpt-4.1-nano": 2,
-                "gpt-4o": 3,
-                "gpt-4.1": 4,
+                "gpt-5-nano": 3,
+                "gpt-5-mini": 4,
+                "gpt-4o": 5,
+                "gpt-4.1": 6,
+                "gpt-5": 7,
             }
             models = sorted(
                 set(models),
@@ -732,22 +1002,19 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
         elif prov == "deepseek":
             models = sorted(set(models), key=lambda x: (0 if x == "deepseek-chat" else 1, x))
         elif prov == "zai":
-            models = sorted(
-                set(models),
-                key=lambda x: (0 if "flash" in x.lower() else 1, x),
-            )
-        elif prov == "groq":
-            _groq_priority = {
-                "openai/gpt-oss-20b": 0,
-                "openai/gpt-oss-120b": 1,
-                "llama-3.3-70b-versatile": 2,
-                "llama-3.1-8b-instant": 3,
+            _zai_priority = {
+                "glm-4.5-flash": 0,
+                "glm-4.7-flash": 1,
+                "glm-4.5-air": 2,
+                "glm-5.3-flash": 3,
+                "glm-5.3-flashx": 4,
+                "glm-5-turbo": 5,
             }
             models = sorted(
                 set(models),
                 key=lambda x: (
-                    0 if x in _groq_priority else (2 if x.lower().startswith("qwen/") else 1),
-                    _groq_priority.get(x, 99),
+                    0 if x in _zai_priority else (1 if "flash" in x.lower() else 2),
+                    _zai_priority.get(x, 99),
                     x,
                 ),
             )

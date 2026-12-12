@@ -266,7 +266,7 @@ def detect_system_language() -> Tuple[str, str, str]:
 
 def has_internet_connection(timeout: float = 2.5) -> bool:
     """Швидко перевіряє наявність інтернет-з'єднання."""
-    for host, port in (("api.groq.com", 443), ("1.1.1.1", 443)):
+    for host, port in (("generativelanguage.googleapis.com", 443), ("1.1.1.1", 443)):
         try:
             with socket.create_connection((host, port), timeout=timeout):
                 return True

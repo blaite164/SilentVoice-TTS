@@ -251,7 +251,7 @@ class OmniVoiceTagsLogicTests(unittest.TestCase):
             "ai_spellcheck_enabled": True,
             "ai_primary_id": "p1",
             "ai_fallback_id": "",
-            "ai_items": [{"id": "p1", "provider": "groq", "title": "MockAI"}],
+            "ai_items": [{"id": "p1", "provider": "gemini", "title": "MockAI"}],
             "ui_language": "uk",
             "reaction_commands": [
                 {

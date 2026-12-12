@@ -454,7 +454,7 @@ class _SpinnerWidget(QWidget):
 
 
 class _LocaleTranslateThread(QThread):
-    """Фоновий потік для перекладу інтерфейсу частинами через Groq API."""
+    """Фоновий потік для перекладу інтерфейсу частинами через Gemini API."""
 
     progress = Signal(int, int, str)
     finished_ok = Signal(str)

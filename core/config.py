@@ -512,6 +512,26 @@ class ConfigManager:
                 for key_name in ("active_engine", "fallback_engine"):
                     if str(merged.get(key_name, "")).strip() in removed_online_ids:
                         merged[key_name] = ""
+        if isinstance(merged.get("ai_items"), list):
+            removed_ai_ids = {
+                str(item.get("id", "")).strip()
+                for item in merged["ai_items"]
+                if isinstance(item, dict) and str(item.get("provider", "")).strip().lower() == "groq"
+            }
+            if removed_ai_ids:
+                kept_ai = [
+                    item
+                    for item in merged["ai_items"]
+                    if not (isinstance(item, dict) and str(item.get("provider", "")).strip().lower() == "groq")
+                ]
+                merged["ai_items"] = kept_ai
+                if str(merged.get("ai_primary_id", "")).strip() in removed_ai_ids:
+                    merged["ai_primary_id"] = str(kept_ai[0].get("id", "")).strip() if kept_ai else ""
+                if (
+                    str(merged.get("ai_fallback_id", "")).strip() in removed_ai_ids
+                    or str(merged.get("ai_fallback_id", "")).strip() == str(merged.get("ai_primary_id", "")).strip()
+                ):
+                    merged["ai_fallback_id"] = ""
         if "first_run_lang_checked" not in raw_plain and (
             bool(raw_plain.get("language_confirmed", False))
             or bool(str(raw_plain.get("ui_language", "")).strip())
