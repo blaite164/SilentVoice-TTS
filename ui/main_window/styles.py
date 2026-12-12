@@ -125,6 +125,10 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
     color: #64748B;
     border: 1px solid #2B324A;
 }
+QSpinBox[compactSpin="true"] {
+    padding: 2px 8px;
+    border-radius: 7px;
+}
 QLineEdit[hotkeyField="true"] {
     font-weight: 700;
     color: #C7D2FE;
