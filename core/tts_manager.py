@@ -2628,28 +2628,34 @@ class TTSEngineManager(
             def _enqueue_resume(
                 rem_audio: Optional[Tuple[np.ndarray, int]],
                 rem_chunks: List[str],
+                _snap: Any = snapshot,
+                _text: str = text,
+                _monitor_only: bool = monitor_only,
+                _eng_ovr: str = eng_ovr,
+                _voice_ovr: str = voice_ovr,
+                _vol_ovr: Any = vol_ovr,
             ) -> None:
                 if rem_audio is None and not rem_chunks:
                     return
                 snap_copy = (
-                    {k: copy.deepcopy(v) for k, v in snapshot.items() if k != "resume_audio"}
-                    if isinstance(snapshot, dict)
+                    {k: copy.deepcopy(v) for k, v in _snap.items() if k != "resume_audio"}
+                    if isinstance(_snap, dict)
                     else {}
                 )
                 snap_copy["resume_audio"] = rem_audio
                 snap_copy["resume_chunks"] = list(rem_chunks)
                 snap_copy["is_selection_reader"] = True
                 snap_copy["broadcast_obs"] = False
-                resume_text = " ".join(rem_chunks) if rem_chunks else str(text or "")
+                resume_text = " ".join(rem_chunks) if rem_chunks else str(_text or "")
                 resume_payload = (
                     resume_text,
-                    bool(monitor_only),
+                    bool(_monitor_only),
                     True,
                     False,
                     False,
-                    str(eng_ovr or ""),
-                    str(voice_ovr or ""),
-                    vol_ovr,
+                    str(_eng_ovr or ""),
+                    str(_voice_ovr or ""),
+                    _vol_ovr,
                     "",
                     "",
                     snap_copy,
@@ -2787,34 +2793,96 @@ class TTSEngineManager(
                                 from core.omnivoice_tags import propagate_whisper_across_chunks
 
                                 sub_chunks = propagate_whisper_across_chunks(sub_chunks)
-                            for sc in sub_chunks:
-                                if self._cancel_batch or not self._running:
-                                    break
-                                t0 = time.perf_counter()
-                                samples, sr, _ = (
-                                    self._synthesize_with_fallback(sc, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
-                                    if snapshot is not None
-                                    else self._synthesize_with_fallback(sc, eng_ovr, voice_ovr)
+
+                            def _play_rc_chunk(
+                                sc_txt: str,
+                                sc_samples: Any,
+                                sc_sr: int,
+                                sc_synth_ms: int,
+                                _mon: bool = monitor_only,
+                                _prim: bool = send_primary,
+                                _vban: Optional[str] = vban_stream_override,
+                                _gain: int = extra_gain_pct,
+                            ) -> None:
+                                duration = len(sc_samples) / float(sc_sr)
+                                self.status_changed.emit(tr("tts.status.speaking_ms", "Озвучення ({ms} мс)...", ms=sc_synth_ms))
+                                clean_sc = strip_plus_stress_marks(sc_txt)
+                                self.speech_started.emit(clean_sc, duration)
+                                self._play_with_synced_obs(
+                                    sc_samples,
+                                    sc_sr,
+                                    subtitle_text=clean_sc,
+                                    duration=duration,
+                                    monitor_only=_mon,
+                                    send_primary=_prim,
+                                    vban_stream_override=_vban,
+                                    extra_gain_pct=_gain,
                                 )
-                                synth_ms = int((time.perf_counter() - t0) * 1000)
-                                if self._cancel_batch or not self._running:
-                                    break
-                                if samples is not None and len(samples) > 0:
-                                    duration = len(samples) / float(sr)
-                                    self.status_changed.emit(tr("tts.status.speaking_ms", "Озвучення ({ms} мс)...", ms=synth_ms))
-                                    clean_sc = strip_plus_stress_marks(sc)
-                                    self.speech_started.emit(clean_sc, duration)
-                                    self._play_with_synced_obs(
-                                        samples,
-                                        sr,
-                                        subtitle_text=clean_sc,
-                                        duration=duration,
-                                        monitor_only=monitor_only,
-                                        send_primary=send_primary,
-                                        vban_stream_override=vban_stream_override,
-                                        extra_gain_pct=extra_gain_pct,
+                                self.speech_finished.emit(clean_sc)
+
+                            if len(sub_chunks) > 1:
+                                rc_pool = concurrent_futures.ThreadPoolExecutor(max_workers=1)
+                                try:
+                                    def _run_rc_synth(
+                                        c_txt: str,
+                                        e_arg: Any,
+                                        v_arg: Any,
+                                        snap_arg: Any,
+                                    ) -> Any:
+                                        from core.win_api import set_current_thread_low_priority
+
+                                        set_current_thread_low_priority(True)
+                                        try:
+                                            if snap_arg is not None:
+                                                return self._synthesize_with_fallback(c_txt, e_arg, v_arg, snapshot=snap_arg)
+                                            return self._synthesize_with_fallback(c_txt, e_arg, v_arg)
+                                        finally:
+                                            set_current_thread_low_priority(False)
+
+                                    def _submit_rc_chunk(
+                                        c_txt: str,
+                                        _pool=rc_pool,
+                                        _snap=snapshot,
+                                        _eff_eng=eff_eng_id,
+                                        _eff_v=eff_voice_ovr,
+                                        _eng_ovr=eng_ovr,
+                                        _v_ovr=voice_ovr,
+                                    ):
+                                        if _snap is not None:
+                                            return _pool.submit(_run_rc_synth, c_txt, _eff_eng, _eff_v, _snap)
+                                        return _pool.submit(_run_rc_synth, c_txt, _eng_ovr, _v_ovr, None)
+
+                                    t_rc = time.perf_counter()
+                                    rc_future = _submit_rc_chunk(sub_chunks[0])
+                                    for sc_idx, sc in enumerate(sub_chunks):
+                                        if self._cancel_batch or not self._running:
+                                            break
+                                        samples, sr, _ = rc_future.result()
+                                        synth_ms = int((time.perf_counter() - t_rc) * 1000)
+                                        if self._cancel_batch or not self._running:
+                                            break
+                                        if sc_idx + 1 < len(sub_chunks):
+                                            t_rc = time.perf_counter()
+                                            rc_future = _submit_rc_chunk(sub_chunks[sc_idx + 1])
+                                        if samples is not None and len(samples) > 0:
+                                            _play_rc_chunk(sc, samples, sr, synth_ms)
+                                finally:
+                                    rc_pool.shutdown(wait=not self._cancel_batch, cancel_futures=True)
+                            else:
+                                for sc in sub_chunks:
+                                    if self._cancel_batch or not self._running:
+                                        break
+                                    t0 = time.perf_counter()
+                                    samples, sr, _ = (
+                                        self._synthesize_with_fallback(sc, eff_eng_id, eff_voice_ovr, snapshot=snapshot)
+                                        if snapshot is not None
+                                        else self._synthesize_with_fallback(sc, eng_ovr, voice_ovr)
                                     )
-                                    self.speech_finished.emit(clean_sc)
+                                    synth_ms = int((time.perf_counter() - t0) * 1000)
+                                    if self._cancel_batch or not self._running:
+                                        break
+                                    if samples is not None and len(samples) > 0:
+                                        _play_rc_chunk(sc, samples, sr, synth_ms)
                     if not self._cancel_batch:
                         self.status_changed.emit(tr("ui_113", "Система готова"))
                     continue

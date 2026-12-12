@@ -2181,7 +2181,6 @@ class DualAudioRouter:
 
                 primary_name = str(config.get("primary_output_device", "")).strip()
                 primary_off = primary_name == "__off__"
-                primary_vol = int(config.get("primary_volume", 100))
                 secondary_enabled = bool(config.get("secondary_enabled", True))
                 secondary_vol = int(config.get("secondary_volume", 85))
 

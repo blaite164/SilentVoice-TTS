@@ -1,0 +1,16 @@
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E9",    # SyntaxError / IOError
+    "F63",   # Invalid print / starred / assertion syntax
+    "F7",    # Syntax errors in type comments / break-continue outside loop
+    "F82",   # Undefined names
+    "F811",  # Redefined unused names/imports
+    "F841",  # Unused local variables
+    "B006",  # Mutable default arguments
+    "B015",  # Pointless comparisons
+    "B018",  # Useless expressions
+    "B023",  # Function definition does not bind loop variable
+]

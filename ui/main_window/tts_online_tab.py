@@ -1766,7 +1766,6 @@ class TtsOnlineTabMixin:
                 item["model_filter"] = "all"
 
         config.set("online_items", items)
-        has_custom = bool(item.get("custom_voices"))
         has_key = bool(str(item.get("api_key", "")).strip())
         self._rebuild_online_cards()
         self._sync_tts_page_selectors()

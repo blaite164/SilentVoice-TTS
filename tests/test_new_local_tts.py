@@ -705,15 +705,19 @@ class NewLocalTtsModelsTests(unittest.TestCase):
             class _FakeStream:
                 latency = 0.09
 
+                def __init__(self, ev: threading.Event, abort_flag: dict[str, bool]) -> None:
+                    self._wrote_ev = ev
+                    self._aborted = abort_flag
+
                 def start(self) -> None:
                     pass
 
                 def write(self, data) -> None:
                     if data is not None and len(data) > 0:
-                        wrote_ev.set()
+                        self._wrote_ev.set()
 
                 def abort(self) -> None:
-                    aborted["called"] = True
+                    self._aborted["called"] = True
 
                 def stop(self) -> None:
                     pass
@@ -723,7 +727,7 @@ class NewLocalTtsModelsTests(unittest.TestCase):
 
             player = _EasterEggAudioPlayer(audio_path, start_delay_sec=0.0, audio_filename=audio_name)
             self.assertIsNone(player.get_playback_time())
-            with patch.object(player, "_open_stream", return_value=_FakeStream()):
+            with patch.object(player, "_open_stream", return_value=_FakeStream(wrote_ev, aborted)):
                 self.assertTrue(player.start())
                 self.assertTrue(wrote_ev.wait(timeout=2.0))
                 import time as _t

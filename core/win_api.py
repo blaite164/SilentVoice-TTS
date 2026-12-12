@@ -2796,7 +2796,6 @@ def _detect_dxgi_discrete_gpu() -> Optional[bool]:
     try:
         vt = ctypes.cast(factory, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
         enum_adapters1 = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p))(vt[12])
-        release_fn = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(vt[2])
         idx = 0
         saw_any = False
         found_discrete = False

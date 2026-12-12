@@ -654,7 +654,6 @@ class ScreenOverlayWindow(QWidget):
                 QTimer.singleShot(0, self._sync_drag_mask)
             return
 
-        is_omnivoice = str(config.get("active_engine", "") or "").strip() == "omnivoice"
         display_text = self._text
         # Для довгого тексту беремо лише видимий хвіст, щоб розбиття та рендер завжди виконувались за O(1)
         if len(display_text) > 320:

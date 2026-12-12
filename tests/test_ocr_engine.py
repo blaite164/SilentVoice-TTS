@@ -1303,7 +1303,6 @@ class OcrUiAndHotkeyTests(unittest.TestCase):
 
     def test_ocr_hotkey_works_when_interactive_popup_window_is_open(self) -> None:
         import ctypes
-        from unittest.mock import MagicMock
         from PySide6.QtWidgets import QApplication
         from core.win_api import KBDLLHOOKSTRUCT, KeyboardHookManager, WM_KEYDOWN
 

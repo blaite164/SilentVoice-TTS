@@ -941,7 +941,6 @@ class LocalModelsDialog(QDialog):
             self.server_url = self.address_edit.text().strip()
             self.api_key = self.key_edit.text().strip()
         self.use_as_primary = self.primary_checkbox.isChecked()
-        index = self.backend_combo.currentIndex()
         self.backend_title = str(self.backend_combo.currentText() or "Локальний сервер")
         self._lms_install_check_timer.stop()
         self.accept()

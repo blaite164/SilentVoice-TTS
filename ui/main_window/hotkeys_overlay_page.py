@@ -1204,7 +1204,7 @@ class HotkeysOverlayPageMixin:
         )
         btn_all = box.addButton(tr("ui.reset_all_btn", "Скинути усе"), QMessageBox.ButtonRole.AcceptRole)
         btn_keep = box.addButton(tr("ui.reset_keep_colors_btn", "Скинути усе, крім кольорів"), QMessageBox.ButtonRole.ActionRole)
-        btn_cancel = box.addButton(tr("ui.cancel_btn", "Скасувати"), QMessageBox.ButtonRole.RejectRole)
+        box.addButton(tr("ui.cancel_btn", "Скасувати"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(btn_keep)
         box.exec()
         clicked = box.clickedButton()

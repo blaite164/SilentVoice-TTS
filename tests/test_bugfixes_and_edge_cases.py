@@ -1495,7 +1495,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             patch("ui.main_window.QuickPhraseDialog", return_value=fake_dlg) as dlg_cls,
         ):
             dlg_cls.DialogCode = QDialog.DialogCode
-            page = win._build_page_phrases()
+            win._test_phrases_page = win._build_page_phrases()
             self.assertEqual(win.history_list.count(), 1)
             item = win.history_list.item(0)
             self.assertEqual(item.data(Qt.ItemDataRole.UserRole), "Привіт усім на стрімі!")
@@ -1558,7 +1558,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
             patch("ui.main_window.QMenu", _FakeMenu),
             patch.object(win, "_on_save_history_to_quick_phrases") as fav_mock,
         ):
-            page = win._build_page_phrases()
+            win._test_phrases_page = win._build_page_phrases()
             self.assertFalse(hasattr(win, "quick_speak_input"))
             self.assertEqual(win.history_list.contextMenuPolicy(), Qt.ContextMenuPolicy.CustomContextMenu)
             item0 = win.history_list.item(0)

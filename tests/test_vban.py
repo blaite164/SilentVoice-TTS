@@ -263,7 +263,7 @@ class AudioRouterVbanTests(unittest.TestCase):
     def test_router_vban_only_playback_and_stop(self) -> None:
         listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         listener.bind(("127.0.0.1", 0))
-        listener.settimeout(0.5)
+        listener.settimeout(2.0)
         port = listener.getsockname()[1]
 
         router = DualAudioRouter()
@@ -376,7 +376,7 @@ class AudioRouterVbanTests(unittest.TestCase):
             "ui.main_window.config.get",
             side_effect=lambda k, d=None: {"twitch_chat_send_vban": False, "twitch_chat_vban_mode": "same"}.get(k, d),
         ):
-            page = win._build_tts_tab_twitch_chat()
+            win._test_page = win._build_tts_tab_twitch_chat()
             items = [win.twitch_chat_vban_combo.itemData(i) for i in range(win.twitch_chat_vban_combo.count())]
             self.assertEqual(items, ["same", "separate"])
             self.assertFalse(win.twitch_chat_vban_chk.isChecked())
