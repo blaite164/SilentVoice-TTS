@@ -253,6 +253,8 @@ class TtsManagerQueueAndFallbackCacheTests(unittest.TestCase):
             patch.object(tts_manager, "_synthesize_dispatch", side_effect=_fake_dispatch),
             patch("core.tts_manager.apply_engine_dsp", side_effect=lambda s, sr, *_: (s, sr)),
         ):
+            prev_cancel = tts_manager._cancel_batch
+            tts_manager._cancel_batch = False
             tts_manager.clear_audio_cache()
             try:
                 s1, sr1, t1 = tts_manager._synthesize_with_fallback("Тест кешу запасного TTS")
@@ -268,6 +270,7 @@ class TtsManagerQueueAndFallbackCacheTests(unittest.TestCase):
                 self.assertEqual(dispatch_calls, [("online:prim", "v_p")])
                 self.assertTrue(np.allclose(s1, s2))
             finally:
+                tts_manager._cancel_batch = prev_cancel
                 tts_manager.clear_audio_cache()
 
 
@@ -3741,6 +3744,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                 patch("core.audio_router.audio_router.prewarm_monitor_device", return_value=None),
                 patch("core.audio_router.audio_router.begin_exclusive_playback", return_value=0),
                 patch("core.tts_manager.tts_manager.play_sample_preview", return_value=None),
+                patch("core.tts_manager.tts_manager.stop_current", return_value=None),
                 patch("ui.dialogs.voice_samples.remove_custom_clone_sample", return_value=False),
                 patch("ui.dialogs.ai_and_guides.confirm_and_open_external_url", return_value=False),
                 patch("ui.dialogs.get_samples_for_engine", return_value=clone_samples),
