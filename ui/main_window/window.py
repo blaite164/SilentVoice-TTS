@@ -1295,22 +1295,23 @@ class MainWindow(
 
         cur = str(self.ai_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
-        ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "groq", "gemini", "openai")
-        default_order = ("groq", "gemini", "zai", "openrouter", "ollama", "local_api", "deepseek", "openai")
+        hidden_add_providers = {"groq"}
+        ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "mistral", "gemini", "openai")
+        default_order = ("gemini", "mistral", "zai", "ollama", "local_api", "openrouter", "deepseek", "openai")
         order = ru_order if lang == "ru" else default_order
-        keys = [k for k in order if k in AI_PROVIDERS]
+        keys = [k for k in order if k in AI_PROVIDERS and k not in hidden_add_providers]
         for k in AI_PROVIDERS.keys():
-            if k not in keys:
+            if k not in keys and k not in hidden_add_providers:
                 keys.append(k)
         ai_add_labels: Dict[str, str] = {
-            "groq": tr("ai.add.groq", "Groq API (безкоштовно, найшвидший)"),
-            "gemini": tr("ai.add.gemini", "Google Gemini API (~безкоштовно, є ліміти)"),
+            "gemini": tr("ai.add.gemini", "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)"),
+            "mistral": tr("ai.add.mistral", "Mistral AI (безкоштовно ~1 зап/с, потрібен тел.)"),
             "zai": (
                 tr("ai.add.zai_ru", "Z.ai API — GLM (безкоштовно: glm-4.5-flash, доступно в РФ)")
                 if lang == "ru"
                 else tr("ai.add.zai", "Z.ai API — GLM (безкоштовно: glm-4.5-flash)")
             ),
-            "openrouter": tr("ai.add.openrouter", "OpenRouter API (є безкоштовні моделі)"),
+            "openrouter": tr("ai.add.openrouter", "OpenRouter API"),
             "ollama": tr("ai.add.ollama", "Ollama (локально, безкоштовно)"),
             "local_api": tr("ai.add.local_api", "Інший локальний сервер (LM Studio, llama.cpp)"),
             "deepseek": (

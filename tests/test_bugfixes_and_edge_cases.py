@@ -2276,9 +2276,11 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 dummy._populate_ai_add_combo()
                 ai_uk_keys = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
-                self.assertEqual(ai_uk_keys[:3], ["groq", "gemini", "zai"])
-                self.assertEqual(ai_by_key["groq"], "Groq API (бесплатно, самый быстрый)")
-                self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно, есть лимиты)")
+                self.assertNotIn("groq", ai_uk_keys)
+                self.assertEqual(ai_uk_keys[:4], ["gemini", "mistral", "zai", "ollama"])
+                self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно: Flash-Lite, есть лимиты)")
+                self.assertEqual(ai_by_key["mistral"], "Mistral AI (бесплатно ~1 зап/с, нужен тел.)")
+                self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
                 dummy._populate_online_add_combo()
@@ -2302,7 +2304,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 dummy._populate_ai_add_combo()
                 ai_ru_keys = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
+                self.assertNotIn("groq", ai_ru_keys)
                 self.assertEqual(ai_ru_keys[:2], ["zai", "openrouter"])
+                self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
                 self.assertIn("доступно в РФ", ai_by_key["zai"])
                 self.assertIn("доступно в РФ", ai_by_key["deepseek"])
 
@@ -2316,8 +2320,13 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 self.assertEqual(by_key["elevenlabs"], "ElevenLabs API (малий ліміт/міс., клонування платно)")
 
                 dummy._populate_ai_add_combo()
+                ai_uk_keys2 = [dummy.ai_add_combo.itemData(i) for i in range(dummy.ai_add_combo.count())]
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
-                self.assertEqual(ai_by_key["groq"], "Groq API (безкоштовно, найшвидший)")
+                self.assertNotIn("groq", ai_uk_keys2)
+                self.assertEqual(ai_uk_keys2[:3], ["gemini", "mistral", "zai"])
+                self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)")
+                self.assertEqual(ai_by_key["mistral"], "Mistral AI (безкоштовно ~1 зап/с, потрібен тел.)")
+                self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
             with patch("ui.main_window.config.get", side_effect=lambda k, d=None: "en" if k == "app_language" else ([] if k in ("online_items", "ai_items") else d)):
                 dummy._populate_online_add_combo()
@@ -3882,6 +3891,68 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
         finally:
             win.close()
             win.deleteLater()
+
+
+    def test_mistral_ai_provider_models_endpoint_and_guide(self) -> None:
+        from unittest.mock import MagicMock
+        from PySide6.QtWidgets import QApplication, QLabel
+        from core.ai_corrector import AI_PROVIDERS, _call_ai_item, fetch_ai_provider_models
+        from ui.dialogs import ApiGuideDialog
+
+        app = QApplication.instance() or QApplication([])
+        _ = app
+        self.assertIn("groq", AI_PROVIDERS)
+        self.assertIn("mistral", AI_PROVIDERS)
+        self.assertEqual(AI_PROVIDERS["mistral"]["default_model"], "ministral-8b-latest")
+
+        fake_models_resp = MagicMock()
+        fake_models_resp.status_code = 200
+        fake_models_resp.json.return_value = {
+            "data": [
+                {"id": "mistral-embed"},
+                {"id": "mistral-ocr-latest"},
+                {"id": "mistral-moderation-latest"},
+                {"id": "voxtral-mini-latest"},
+                {"id": "codestral-latest"},
+                {"id": "mistral-large-latest"},
+                {"id": "mistral-small-latest"},
+                {"id": "ministral-8b-latest"},
+            ]
+        }
+        fake_chat_resp = MagicMock()
+        fake_chat_resp.status_code = 200
+        fake_chat_resp.json.return_value = {"choices": [{"message": {"content": "Привіт, світ!"}}]}
+        fake_sess = MagicMock()
+        fake_sess.post.return_value = fake_chat_resp
+
+        with (
+            patch("core.ai_corrector.get_active_api_proxies", return_value=None),
+            patch("core.ai_corrector.requests.get", return_value=fake_models_resp) as mock_get,
+            patch("core.ai_corrector._get_ai_http_session", return_value=fake_sess),
+        ):
+            models = fetch_ai_provider_models("mistral", api_key="test-mistral-key")
+            self.assertEqual(mock_get.call_args[0][0], "https://api.mistral.ai/v1/models")
+            self.assertEqual(
+                models,
+                ["ministral-8b-latest", "mistral-small-latest", "mistral-large-latest"],
+            )
+            corrected = _call_ai_item(
+                {"provider": "mistral", "api_key": "test-mistral-key", "model": "ministral-8b-latest"},
+                "привет",
+                "Fix spelling",
+            )
+            self.assertEqual(corrected, "Привіт, світ!")
+            self.assertEqual(fake_sess.post.call_args[0][0], "https://api.mistral.ai/v1/chat/completions")
+
+        dlg = ApiGuideDialog(provider="mistral")
+        try:
+            labels = " ".join(lbl.text() for lbl in dlg.findChildren(QLabel))
+            self.assertIn("console.mistral.ai", labels)
+            self.assertIn("Experiment", labels)
+            self.assertIn("API Keys", labels)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
 
 
 if __name__ == "__main__":
