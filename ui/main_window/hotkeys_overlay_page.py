@@ -692,8 +692,12 @@ class HotkeysOverlayPageMixin:
         self.chk_continuous_chat.toggled.connect(self._on_continuous_chat_toggled)
         ex_col.addWidget(self.chk_continuous_chat)
 
-        draft_row = QHBoxLayout()
-        draft_row.setSpacing(8)
+        timed_grid = QGridLayout()
+        timed_grid.setContentsMargins(0, 0, 0, 0)
+        timed_grid.setHorizontalSpacing(8)
+        timed_grid.setVerticalSpacing(8)
+        timed_grid.setColumnStretch(3, 1)
+
         self.chk_save_draft_on_close = WrappingCheckBox(
             tr("overlay.save_draft_on_close_chk", "💾 Зберігати недописаний текст при закритті набору")
         )
@@ -704,8 +708,8 @@ class HotkeysOverlayPageMixin:
                 "Якщо випадково закрили набір без озвучення (Esc або хоткеєм), недописаний текст повернеться при повторному відкритті протягом вказаного часу.",
             )
         )
-        draft_row.addWidget(self.chk_save_draft_on_close)
-        draft_row.addWidget(
+        timed_grid.addWidget(self.chk_save_draft_on_close, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        timed_grid.addWidget(
             HelpButton(
                 tr("overlay.save_draft_on_close_chk", "💾 Зберігати недописаний текст при закритті набору"),
                 tr(
@@ -714,7 +718,10 @@ class HotkeysOverlayPageMixin:
                     "Якщо ви не встигли дописати фразу та випадково закрили рядок вводу (<code>Esc</code>, хоткеєм або кнопкою), текст збережеться як тимчасова чернетка.<br><br>"
                     "При повторному відкритті в межах вказаних секунд праворуч недописаний текст автоматично повернеться, щоб не довелося вводити його наново.",
                 ),
-            )
+            ),
+            0,
+            1,
+            Qt.AlignmentFlag.AlignVCenter,
         )
         self.spin_draft_keep_ttl = QtSpinBox()
         self.spin_draft_keep_ttl.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
@@ -725,9 +732,7 @@ class HotkeysOverlayPageMixin:
             tr("overlay.draft_keep_ttl_tip", "Скільки секунд зберігати недописаний текст після закриття")
         )
         self.spin_draft_keep_ttl.setValue(max(1, min(300, int(config.get("draft_keep_ttl_sec", 10) or 10))))
-        draft_row.addWidget(self.spin_draft_keep_ttl)
-        draft_row.addStretch(1)
-        ex_col.addLayout(draft_row)
+        timed_grid.addWidget(self.spin_draft_keep_ttl, 0, 2, Qt.AlignmentFlag.AlignVCenter)
 
         def _sync_general_draft_settings() -> None:
             on = self.chk_save_draft_on_close.isChecked()
@@ -742,8 +747,6 @@ class HotkeysOverlayPageMixin:
         self.spin_draft_keep_ttl.valueChanged.connect(lambda _v: _sync_general_draft_settings())
         self.spin_draft_keep_ttl.setEnabled(self.chk_save_draft_on_close.isChecked())
 
-        auto_close_row = QHBoxLayout()
-        auto_close_row.setSpacing(8)
         self.chk_auto_close_input = WrappingCheckBox(
             tr("input.auto_close_chk", "⏱️ Автоматично вимикати режим вводу при бездіяльності")
         )
@@ -754,8 +757,8 @@ class HotkeysOverlayPageMixin:
                 "Якщо випадково увімкнули набір і поле порожнє (або введено не більше 1 символу), режим вводу автоматично закриється (як по Esc) через вказаний час.",
             )
         )
-        auto_close_row.addWidget(self.chk_auto_close_input)
-        auto_close_row.addWidget(
+        timed_grid.addWidget(self.chk_auto_close_input, 1, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        timed_grid.addWidget(
             HelpButton(
                 tr("input.auto_close_chk", "⏱️ Автоматично вимикати режим вводу при бездіяльності"),
                 tr(
@@ -764,7 +767,10 @@ class HotkeysOverlayPageMixin:
                     "Якщо ви випадково активували режим вводу та не помітили індикатор, програма автоматично натисне закриття (<code>Esc</code>) після вказаної кількості секунд бездіяльності.<br><br>"
                     "Спрацьовує <b>лише коли поле порожнє або введено не більше 1 символу</b> — якщо ви вже почали писати фразу (2+ символи), автозакриття не заважатиме.",
                 ),
-            )
+            ),
+            1,
+            1,
+            Qt.AlignmentFlag.AlignVCenter,
         )
         self.spin_auto_close_input_sec = QtSpinBox()
         self.spin_auto_close_input_sec.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
@@ -775,9 +781,8 @@ class HotkeysOverlayPageMixin:
             tr("input.auto_close_sec_tip", "Через скільки секунд бездіяльності автоматично вимикати режим вводу")
         )
         self.spin_auto_close_input_sec.setValue(max(5, min(300, int(config.get("auto_close_input_sec", 20) or 20))))
-        auto_close_row.addWidget(self.spin_auto_close_input_sec)
-        auto_close_row.addStretch(1)
-        ex_col.addLayout(auto_close_row)
+        timed_grid.addWidget(self.spin_auto_close_input_sec, 1, 2, Qt.AlignmentFlag.AlignVCenter)
+        ex_col.addLayout(timed_grid)
 
         def _sync_auto_close_input_settings() -> None:
             on = self.chk_auto_close_input.isChecked()
