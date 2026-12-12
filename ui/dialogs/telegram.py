@@ -217,7 +217,8 @@ class TelegramAuthDialog(QDialog):
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        self._scroll.viewport().setStyleSheet("background: transparent;")
+        self._scroll.viewport().setObjectName("tgAuthScrollViewport")
+        self._scroll.viewport().setStyleSheet("QWidget#tgAuthScrollViewport { background: transparent; }")
 
         self.stack = QStackedWidget()
         self.stack.setStyleSheet("QStackedWidget { background: transparent; }")

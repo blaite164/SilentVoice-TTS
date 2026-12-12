@@ -315,7 +315,8 @@ class WordReplacementsDialog(QDialog):
         for idx, rule in enumerate(self._rules):
             item = QListWidgetItem()
             row_w = QWidget()
-            row_w.setStyleSheet("background: transparent;")
+            row_w.setObjectName("wordRuleRow")
+            row_w.setStyleSheet("QWidget#wordRuleRow { background: transparent; }")
             r_lay = QHBoxLayout(row_w)
             r_lay.setContentsMargins(6, 4, 6, 4)
             r_lay.setSpacing(8)

@@ -464,7 +464,8 @@ class ApiGuideDialog(QDialog):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         cards_host = QWidget()
-        cards_host.setStyleSheet("background: transparent;")
+        cards_host.setObjectName("apiGuideCardsHost")
+        cards_host.setStyleSheet("QWidget#apiGuideCardsHost { background: transparent; }")
         cards_lay = QVBoxLayout(cards_host)
         cards_lay.setContentsMargins(0, 0, 2, 0)
         cards_lay.setSpacing(12)
@@ -545,8 +546,9 @@ class ApiGuideDialog(QDialog):
         show_video_hint: bool = True,
     ) -> QWidget:
         card = QWidget()
+        card.setObjectName("apiGuideCard")
         card.setStyleSheet(
-            "QWidget { background-color: #262C3D; border: 1px solid #38415C; border-radius: 12px; }"
+            "QWidget#apiGuideCard { background-color: #262C3D; border: 1px solid #38415C; border-radius: 12px; }"
         )
         lay = QVBoxLayout(card)
         lay.setContentsMargins(16, 14, 16, 14)

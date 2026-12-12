@@ -265,7 +265,7 @@ class VoiceSamplesDialog(QDialog):
             self._guide_btn = QPushButton(tr("ov.guide_btn", "📖 Гайд"))
             self._guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._guide_btn.setToolTip(tr("clone.guide_btn_tip", "Коротко про клонування голосу, де взяти зразки та готові тексти"))
-            self._guide_btn.setStyleSheet("padding: 5px 11px; font-size: 12.5px;")
+            self._guide_btn.setStyleSheet("QPushButton { padding: 5px 11px; font-size: 12.5px; }")
             self._guide_btn.clicked.connect(
                 lambda checked=False: open_non_modal_dialog(
                     self,
@@ -329,8 +329,9 @@ class VoiceSamplesDialog(QDialog):
         )
 
         self._container = QWidget()
+        self._container.setObjectName("samplesContainer")
         self._container.setMinimumWidth(0)
-        self._container.setStyleSheet("background: transparent;")
+        self._container.setStyleSheet("QWidget#samplesContainer { background: transparent; }")
         self._c_lay = QVBoxLayout(self._container)
         self._c_lay.setContentsMargins(12, 12, 12, 12)
         self._c_lay.setSpacing(8)
@@ -504,7 +505,7 @@ class VoiceSamplesDialog(QDialog):
         ref_path = str(item.get("ref_path") or "").strip()
         ref_btn = QPushButton(tr("dlg.clone_demo.play_ref", "▶ Референс (оригінал)"))
         ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        ref_btn.setStyleSheet("padding: 6px 12px; font-size: 12.5px;")
+        ref_btn.setStyleSheet("QPushButton { padding: 6px 12px; font-size: 12.5px; }")
         if ref_path and Path(ref_path).is_file():
             ref_btn.clicked.connect(
                 lambda checked=False, p=ref_path: tts_manager.play_sample_preview(p, monitor_only=True)
@@ -516,7 +517,7 @@ class VoiceSamplesDialog(QDialog):
         res_btn = QPushButton(tr("dlg.clone_demo.play_result", "▶ Результат клонування"))
         res_btn.setObjectName("primaryBtn")
         res_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        res_btn.setStyleSheet("padding: 6px 12px; font-size: 12.5px;")
+        res_btn.setStyleSheet("QPushButton { padding: 6px 12px; font-size: 12.5px; }")
         res_btn.clicked.connect(
             lambda checked=False, p=item["path"]: tts_manager.play_sample_preview(p, monitor_only=True)
         )
@@ -553,7 +554,7 @@ class VoiceSamplesDialog(QDialog):
         if allow_select and self._on_select_sample is not None:
             use_btn = QPushButton()
             use_btn.setFixedSize(34, 28)
-            use_btn.setStyleSheet("padding: 0px; font-size: 13px;")
+            use_btn.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; }")
             norm_item = self._norm_path(item["path"])
             if self._allow_install:
                 use_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -573,7 +574,7 @@ class VoiceSamplesDialog(QDialog):
         play_btn = QPushButton("▶")
         play_btn.setObjectName("primaryBtn")
         play_btn.setFixedSize(34, 28)
-        play_btn.setStyleSheet("padding: 0px; font-size: 13px;")
+        play_btn.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; }")
         play_btn.setToolTip(tr("dlg_003", "▶ Прослухати"))
         play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         play_btn.clicked.connect(
@@ -825,7 +826,7 @@ class OmniVoiceSettingsDialog(QDialog):
         guide_btn.setAutoDefault(False)
         guide_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         guide_btn.setToolTip(tr("clone.guide_btn_tip", "Коротко про клонування голосу, де взяти зразки та готові тексти"))
-        guide_btn.setStyleSheet("padding: 5px 11px; font-size: 12.5px;")
+        guide_btn.setStyleSheet("QPushButton { padding: 5px 11px; font-size: 12.5px; }")
         guide_btn.clicked.connect(
             lambda checked=False: open_non_modal_dialog(
                 self,
@@ -1555,8 +1556,9 @@ class OnlineVoiceSamplesDialog(QDialog):
             "QScrollArea { background-color: #252B3D; border: 1px solid #38415C; border-radius: 10px; }"
         )
         self._container = QWidget()
+        self._container.setObjectName("samplesContainer")
         self._container.setMinimumWidth(0)
-        self._container.setStyleSheet("background: transparent;")
+        self._container.setStyleSheet("QWidget#samplesContainer { background: transparent; }")
         self._c_lay = QVBoxLayout(self._container)
         self._c_lay.setContentsMargins(12, 12, 12, 12)
         self._c_lay.setSpacing(8)
@@ -1721,7 +1723,7 @@ class OnlineVoiceSamplesDialog(QDialog):
         play_btn = QPushButton("▶")
         play_btn.setObjectName("primaryBtn")
         play_btn.setFixedSize(34, 28)
-        play_btn.setStyleSheet("padding: 0px; font-size: 13px;")
+        play_btn.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; }")
         play_btn.setToolTip(tr("dlg_003", "▶ Прослухати"))
         play_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         play_btn.clicked.connect(

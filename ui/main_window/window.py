@@ -512,7 +512,8 @@ class MainWindow(
         sb_layout.addWidget(self.donate_btn)
 
         self._sb_filters_container = QWidget()
-        self._sb_filters_container.setStyleSheet("background: transparent;")
+        self._sb_filters_container.setObjectName("sbFiltersContainer")
+        self._sb_filters_container.setStyleSheet("QWidget#sbFiltersContainer { background: transparent; }")
         filters_row = QBoxLayout(QBoxLayout.Direction.LeftToRight, self._sb_filters_container)
         filters_row.setContentsMargins(0, 0, 0, 0)
         filters_row.setSpacing(6)

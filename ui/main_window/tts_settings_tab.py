@@ -492,8 +492,9 @@ class TtsSettingsTabMixin:
             li.setSizeHint(QSize(0, 44))
 
             row_w = QWidget()
+            row_w.setObjectName("voicePresetRow")
             row_w.setMinimumWidth(0)
-            row_w.setStyleSheet("background: transparent;")
+            row_w.setStyleSheet("QWidget#voicePresetRow { background: transparent; }")
             r_lay = QHBoxLayout(row_w)
             r_lay.setContentsMargins(8, 4, 8, 4)
             r_lay.setSpacing(5)

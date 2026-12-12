@@ -392,7 +392,8 @@ class PhrasesPageMixin:
             item.setData(Qt.ItemDataRole.UserRole, text_val)
 
             row_w = QWidget()
-            row_w.setStyleSheet("background: transparent;")
+            row_w.setObjectName("historyPhraseRow")
+            row_w.setStyleSheet("QWidget#historyPhraseRow { background: transparent; }")
             row_lay = QHBoxLayout(row_w)
             row_lay.setContentsMargins(6, 2, 4, 2)
             row_lay.setSpacing(8)

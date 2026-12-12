@@ -3705,6 +3705,133 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
         finally:
             config._data = orig
 
+    def test_dialog_buttons_keep_styled_backgrounds_and_press_states(self) -> None:
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QPushButton
+        from ui.dialogs import (
+            ApiGuideDialog,
+            OnlineVoiceSamplesDialog,
+            VoiceSamplesDialog,
+            WordReplacementsDialog,
+        )
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sample_file = Path(tmpdir) / "voice.wav"
+            sample_file.write_bytes(b"RIFF\x24\x00\x00\x00WAVE")
+            ref_file = Path(tmpdir) / "ref.wav"
+            ref_file.write_bytes(b"RIFF\x24\x00\x00\x00WAVE")
+
+            clone_samples = [{"name": "Test Voice", "path": str(sample_file), "gender": "female", "is_custom": "1"}]
+            demo_samples = [{"name": "Demo Voice", "path": str(sample_file), "ref_path": str(ref_file), "gender": "male"}]
+
+            def _assert_btn_bg_and_press(btn: QPushButton, expected_norm: str, expected_press: str) -> None:
+                norm_col = btn.grab().toImage().pixelColor(4, btn.height() // 2).name()
+                self.assertEqual(norm_col, expected_norm)
+                QTest.mousePress(btn, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(4, btn.height() // 2))
+                app.processEvents()
+                press_col = btn.grab().toImage().pixelColor(4, btn.height() // 2).name()
+                QTest.mouseRelease(btn, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(-10, -10))
+                app.processEvents()
+                self.assertEqual(press_col, expected_press)
+
+            with (
+                patch("core.audio_router.audio_router.prewarm_monitor_device", return_value=None),
+                patch("core.audio_router.audio_router.begin_exclusive_playback", return_value=0),
+                patch("core.tts_manager.tts_manager.play_sample_preview", return_value=None),
+                patch("ui.dialogs.voice_samples.remove_custom_clone_sample", return_value=False),
+                patch("ui.dialogs.ai_and_guides.confirm_and_open_external_url", return_value=False),
+                patch("ui.dialogs.get_samples_for_engine", return_value=clone_samples),
+                patch("ui.dialogs.get_clone_demo_samples", return_value=demo_samples),
+                patch("ui.dialogs.get_online_samples_for_provider", return_value=clone_samples),
+                patch("ui.dialogs.get_supported_online_providers_for_lang", return_value=["edge"]),
+            ):
+                # 1. Clone VoiceSamplesDialog: "Голоси для клонування" + "Приклад клонування"
+                dlg_clone = VoiceSamplesDialog(
+                    "omnivoice",
+                    "OmniVoice",
+                    on_select_sample=lambda _p: None,
+                    allow_install=True,
+                    selected_sample_path=str(sample_file),
+                )
+                try:
+                    dlg_clone.show()
+                    app.processEvents()
+                    self.assertEqual(dlg_clone._container.objectName(), "samplesContainer")
+                    btns = [b for b in dlg_clone._container.findChildren(QPushButton)]
+                    self.assertEqual(len(btns), 3)
+                    use_btn, play_btn, del_btn = btns
+                    _assert_btn_bg_and_press(use_btn, "#10b981", "#047857")
+                    _assert_btn_bg_and_press(play_btn, "#635bff", "#453ec8")
+                    _assert_btn_bg_and_press(del_btn, "#2e364c", "#1b2030")
+
+                    # Switch to "Приклад клонування"
+                    assert dlg_clone._mode_tabs is not None
+                    dlg_clone._mode_tabs.setCurrentIndex(0)
+                    app.processEvents()
+                    demo_btns = [b for b in dlg_clone._container.findChildren(QPushButton)]
+                    self.assertEqual(len(demo_btns), 2)
+                    ref_btn, res_btn = demo_btns
+                    _assert_btn_bg_and_press(ref_btn, "#2e364c", "#1b2030")
+                    _assert_btn_bg_and_press(res_btn, "#635bff", "#453ec8")
+                finally:
+                    dlg_clone.close()
+                    dlg_clone.deleteLater()
+
+                # 2. Non-clone VoiceSamplesDialog (e.g. Piper)
+                dlg_piper = VoiceSamplesDialog("piper", "Piper")
+                try:
+                    dlg_piper.show()
+                    app.processEvents()
+                    piper_btns = [b for b in dlg_piper._container.findChildren(QPushButton)]
+                    self.assertEqual(len(piper_btns), 2)
+                    _assert_btn_bg_and_press(piper_btns[0], "#635bff", "#453ec8")
+                    _assert_btn_bg_and_press(piper_btns[1], "#2e364c", "#1b2030")
+                finally:
+                    dlg_piper.close()
+                    dlg_piper.deleteLater()
+
+                # 3. OnlineVoiceSamplesDialog
+                dlg_online = OnlineVoiceSamplesDialog(initial_provider="edge", lang="uk")
+                try:
+                    dlg_online.show()
+                    app.processEvents()
+                    online_btns = [b for b in dlg_online._container.findChildren(QPushButton)]
+                    self.assertEqual(len(online_btns), 1)
+                    _assert_btn_bg_and_press(online_btns[0], "#635bff", "#453ec8")
+                finally:
+                    dlg_online.close()
+                    dlg_online.deleteLater()
+
+            # 4. ApiGuideDialog card button
+            dlg_guide = ApiGuideDialog(provider="openai")
+            try:
+                dlg_guide.show()
+                app.processEvents()
+                card_btns = [b for b in dlg_guide.findChildren(QPushButton) if b.objectName() != "primaryBtn"]
+                self.assertGreaterEqual(len(card_btns), 1)
+                _assert_btn_bg_and_press(card_btns[0], "#2e364c", "#1b2030")
+            finally:
+                dlg_guide.close()
+                dlg_guide.deleteLater()
+
+            # 5. WordReplacementsDialog row buttons
+            dlg_wr = WordReplacementsDialog()
+            try:
+                dlg_wr._rules = [{"id": "1", "source": "afk", "target": "афека", "whole_word": True, "enabled": True}]
+                dlg_wr._rebuild_list()
+                dlg_wr.show()
+                app.processEvents()
+                row_btns = dlg_wr.rules_list.findChildren(QPushButton)
+                self.assertEqual(len(row_btns), 2)
+                for rb in row_btns:
+                    _assert_btn_bg_and_press(rb, "#2e364c", "#1b2030")
+            finally:
+                dlg_wr.close()
+                dlg_wr.deleteLater()
+            app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -144,9 +144,11 @@ QPushButton#primaryBtn {
 }
 QPushButton#primaryBtn:hover {
     background-color: #5249F5;
+    border-color: #A5B4FC;
 }
 QPushButton#primaryBtn:pressed {
     background-color: #453EC8;
+    border-color: #C7D2FE;
 }
 QPushButton#primaryBtn:disabled {
     background-color: #343047;
@@ -160,6 +162,11 @@ QPushButton#successBtn {
 }
 QPushButton#successBtn:hover {
     background-color: #059669;
+    border-color: #6EE7B7;
+}
+QPushButton#successBtn:pressed {
+    background-color: #047857;
+    border-color: #A7F3D0;
 }
 QCheckBox {
     color: #CBD5E1;
