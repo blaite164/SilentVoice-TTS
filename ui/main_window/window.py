@@ -497,6 +497,8 @@ class MainWindow(
             btn._full_text = label  # type: ignore[attr-defined]
             btn._icon_text = label.split()[0] if label.split() else label  # type: ignore[attr-defined]
             btn.setProperty("class", "navBtn")
+            btn.setMinimumHeight(33)
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(tip)
             btn.clicked.connect(lambda checked=False, i=idx: self.switch_page(i))
@@ -510,6 +512,8 @@ class MainWindow(
         self.donate_btn._full_text = donate_label  # type: ignore[attr-defined]
         self.donate_btn._icon_text = donate_label.split()[0] if donate_label.split() else "❤️"  # type: ignore[attr-defined]
         self.donate_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.donate_btn.setMinimumHeight(30)
+        self.donate_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.donate_btn.setToolTip(tr("ui_100", "Підтримати розробку проєкту"))
         self.donate_btn.setStyleSheet(
             "QPushButton { background-color: #362B4C; color: #F5D0FE; border: 1px solid #7E57C2; border-radius: 10px; padding: 8px 10px; font-size: 13px; font-weight: 700; }"
@@ -652,6 +656,7 @@ class MainWindow(
 
         self.live_status_label = QLabel(tr("ui_113", "Система готова"))
         self.live_status_label.setWordWrap(True)
+        self.live_status_label.setMinimumHeight(15)
         self.live_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.live_status_label.setStyleSheet("color: #A5B4FC; font-size: 11px; margin-top: 1px;")
         ac_lay.addWidget(self.live_status_label)
@@ -874,8 +879,7 @@ class MainWindow(
         short_level = 0 if compact else self._compute_sidebar_short_level()
         short_h = short_level > 0
         if not force and compact == self._sidebar_compact and short_level == self._sidebar_short_level:
-            if not compact and short_level >= 2:
-                self._sync_level2_elastic_layout()
+            self._sync_sidebar_minimum_height(compact)
             return
         self._sidebar_compact = compact
         self._sidebar_short_level = short_level
@@ -899,9 +903,9 @@ class MainWindow(
             )
             self._sb_filters_row.setDirection(QBoxLayout.Direction.TopToBottom)
             self.sidebar_lang_combo.setFixedWidth(38)
-            self.sidebar_lang_combo.setFixedHeight(26)
+            self.sidebar_lang_combo.setFixedHeight(32)
             self.sidebar_gender_combo.setFixedWidth(38)
-            self.sidebar_gender_combo.setFixedHeight(26)
+            self.sidebar_gender_combo.setFixedHeight(32)
             # У вузькому режимі прибираємо фон і рамку блоку «Швидкі дії» — лишаються тільки кнопки
             self._sb_action_card.setStyleSheet(
                 "QFrame#sbActionCard { background: transparent; border: none; }"
@@ -919,21 +923,17 @@ class MainWindow(
             self.live_done_label.setVisible(False)
             self.live_status_label.setVisible(False)
             for b in (self.toggle_typing_sidebar_btn, self.stop_sound_btn):
-                b.setMinimumSize(0, 30)
-                b.setMaximumSize(16777215, 30)
-                b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+                b.setMinimumSize(38, 26)
+                b.setMaximumSize(16777215, 32)
+                b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 18)
-            self.stop_sound_btn.setStyleSheet("padding: 4px 0px; text-align: center; border-radius: 8px;")
-            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 4px 0px; text-align: center; border-radius: 8px;")
+            self.stop_sound_btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
+            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
         else:
             self.right_sidebar.setFixedWidth(175)
             is_lvl2 = short_level >= 2
-            avail_h_now = self.right_sidebar.height() if self.right_sidebar.height() > 0 else self.height()
-            tight_gap = is_lvl2 and (avail_h_now < 480)
-            sb_m = 6 if tight_gap else 12
-            sb_sp = 3 if tight_gap else 6
-            self._sb_layout.setContentsMargins(6, sb_m, 6, sb_m)
-            self._sb_layout.setSpacing(sb_sp)
+            self._sb_layout.setContentsMargins(6, 12, 6, 12)
+            self._sb_layout.setSpacing(6)
             self._sb_brand_title.setText("🎙️ SilentVoice")
             self._sb_brand_title.setStyleSheet("color: #FFFFFF; font-size: 16px; font-weight: 800;")
             self._sb_brand_title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -953,30 +953,31 @@ class MainWindow(
             self.sidebar_gender_combo.setMaximumWidth(16777215)
             self.sidebar_gender_combo.setFixedHeight(32)
             self._sb_action_card.setStyleSheet("")
-            ac_pad_v = 4 if is_lvl2 else (6 if short_h else 9)
-            ac_sp = 3 if is_lvl2 else (4 if short_h else 6)
-            self._sb_ac_lay.setContentsMargins(7, ac_pad_v, 7, ac_pad_v)
-            self._sb_ac_lay.setSpacing(ac_sp)
+            self._sb_ac_lay.setContentsMargins(7, 5 if is_lvl2 else (6 if short_h else 9), 7, 5 if is_lvl2 else (6 if short_h else 9))
+            self._sb_ac_lay.setSpacing(4 if short_h else 6)
             self._sb_ac_title.setVisible(short_level == 0)
             self._sb_ac_help_btn.setVisible(short_level == 0)
             self.sidebar_hk_label.setVisible(short_level == 0)
+            self.live_done_label.setVisible(bool(self.live_done_label.text().strip()))
+            self.live_status_label.setVisible(True)
             if is_lvl2:
-                self._sync_level2_elastic_layout()
+                self._sb_ac_btns_wrap.setMinimumHeight(24)
+                self._sb_ac_btns_wrap.setMaximumHeight(32)
+                self._sb_ac_btns_wrap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
                 self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.LeftToRight)
                 self._sb_ac_btns_row.setSpacing(8)
                 self._sb_ac_btns_row.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
                 for b in (self.toggle_typing_sidebar_btn, self.stop_sound_btn):
-                    b.setMinimumSize(32, 20)
-                    b.setMaximumSize(38, 28)
-                    b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-                apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 15)
-                self.stop_sound_btn.setStyleSheet("padding: 0px; text-align: center; border-radius: 7px;")
-                self.toggle_typing_sidebar_btn.setStyleSheet("padding: 0px; text-align: center; border-radius: 7px;")
+                    b.setMinimumSize(32, 24)
+                    b.setMaximumSize(38, 32)
+                    b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 16)
+                self.stop_sound_btn.setStyleSheet("padding: 7px 0px; text-align: center; border-radius: 8px;")
+                self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 0px; text-align: center; border-radius: 8px;")
             else:
-                self.live_done_label.setVisible(bool(self.live_done_label.text().strip()))
-                self.live_status_label.setVisible(True)
                 self._sb_ac_btns_wrap.setMinimumHeight(0)
                 self._sb_ac_btns_wrap.setMaximumHeight(16777215)
+                self._sb_ac_btns_wrap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
                 self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.TopToBottom)
                 self._sb_ac_btns_row.setSpacing(4 if short_h else 6)
                 self._sb_ac_btns_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -991,39 +992,25 @@ class MainWindow(
         self._update_typing_sidebar_btn(bool(getattr(self, "_typing_btn_active", False)))
         if hasattr(self, "pages"):
             self._update_sidebar_filters_visibility(self.pages.currentIndex())
+        self._sync_sidebar_minimum_height(compact)
 
-    def _sync_level2_elastic_layout(self) -> None:
-        """Плавно підлаштовує висоту маленьких кнопок (20..28px) та видимість статусу в 2-му рівні без перемальовування інших кнопок."""
-        avail_h_now = self.right_sidebar.height() if self.right_sidebar.height() > 0 else self.height()
-        tight_gap = avail_h_now < 480
-        sb_m = 6 if tight_gap else 12
-        sb_sp = 3 if tight_gap else 6
-        self._sb_layout.setContentsMargins(6, sb_m, 6, sb_m)
-        self._sb_layout.setSpacing(sb_sp)
-        ac_pad_v = 4
-        ac_sp = 3
-        self._sb_ac_lay.setContentsMargins(7, ac_pad_v, 7, ac_pad_v)
-        self._sb_ac_lay.setSpacing(ac_sp)
-
-        vis_nav_c = sum(1 for btn in self.nav_buttons if not btn.isHidden())
-        top_c = 1 + vis_nav_c + (0 if self.donate_btn.isHidden() else 1) + (0 if self._sb_filters_container.isHidden() else 1)
-        brand_h_now = int(getattr(self, "_sb_brand_h", 28))
-        nav_h_now = vis_nav_c * int(getattr(self, "_sb_nav_btn_h", 38))
-        donate_h_now = 0 if self.donate_btn.isHidden() else int(getattr(self, "_sb_donate_h", 36))
-        filters_h_now = 0 if self._sb_filters_container.isHidden() else max(32, self._sb_filters_container.sizeHint().height())
-        top_h_now = sb_m + brand_h_now + nav_h_now + donate_h_now + filters_h_now + sb_sp * top_c
-        avail_card_h = max(0, avail_h_now - top_h_now - sb_m)
-
-        status_h_now = max(14, self.live_status_label.sizeHint().height())
-        done_h_now = self.live_done_label.sizeHint().height() if self.live_done_label.text().strip() else 0
-        show_status_now = avail_card_h >= (2 * ac_pad_v + 20 + ac_sp + status_h_now + 2)
-        show_done_now = bool(self.live_done_label.text().strip()) and avail_card_h >= (2 * ac_pad_v + 20 + 2 * ac_sp + status_h_now + done_h_now + 2)
-        self.live_status_label.setVisible(show_status_now)
-        self.live_done_label.setVisible(show_done_now)
-
-        used_by_text = (status_h_now + ac_sp if show_status_now else 0) + (done_h_now + ac_sp if show_done_now else 0)
-        wrap_h = max(20, min(28, avail_card_h - 2 * ac_pad_v - used_by_text - 2))
-        self._sb_ac_btns_wrap.setFixedHeight(wrap_h)
+    def _sync_sidebar_minimum_height(self, compact: bool) -> None:
+        """Тримає мінімальну висоту головного вікна достатньою для еластичних кнопок розділів, фільтрів і швидких дій без обрізання тексту."""
+        if not hasattr(self, "right_sidebar"):
+            return
+        vis_nav = sum(1 for btn in self.nav_buttons if not btn.isHidden())
+        has_filters = hasattr(self, "_sb_filters_container") and not self._sb_filters_container.isHidden()
+        if compact:
+            # Еластичні іконки: розділи ~28px, donate ~28px, два фільтри 38x32, дві кнопки >=26px
+            needed = 16 + 24 + vis_nav * 28 + 28 + (68 if has_filters else 0) + 56 + 4 * (vis_nav + (4 if has_filters else 2))
+        else:
+            # Еластичні кнопки розділів (>=33px), donate (>=30px), фільтри 32px, Level-2 картка (кнопки >=24px + статус 15px + відступи)
+            needed = 24 + 28 + vis_nav * 33 + 30 + (32 if has_filters else 0) + 54 + 6 * (vis_nav + (3 if has_filters else 2))
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        max_allowed = max(380, int(screen.availableGeometry().height()) - 80) if screen is not None else 700
+        min_h = min(max_allowed, max(380, needed))
+        if self.minimumHeight() != min_h:
+            self.setMinimumHeight(min_h)
 
     def _get_default_test_phrase(self, lang: Optional[str] = None) -> str:
         """Повертає стандартну тестову фразу мовою вибраних голосів (app_language)."""
@@ -1816,7 +1803,7 @@ class MainWindow(
             return
         compact = bool(getattr(self, "_sidebar_compact", False))
         icon_only = compact or (int(getattr(self, "_sidebar_short_level", 0)) >= 2)
-        icon_px = 18 if compact else 15
+        icon_px = 18 if compact else 16
         if active:
             if icon_only:
                 apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "🟢", icon_px)

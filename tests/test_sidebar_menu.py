@@ -354,8 +354,8 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
                 self.assertNotEqual(win.stop_sound_btn.text(), "")
 
-                # Very short window -> Level 2 (small elastic 38x28 icon buttons side-by-side in 1 row; other sidebar buttons stay normal)
-                win.resize(1300, 440)
+                # Very short window -> Level 2 (elastic 32x24..38x32 icon buttons side-by-side in 1 row; other buttons stay elastic)
+                win.resize(1300, 460)
                 app.processEvents()
                 self.assertEqual(win._sidebar_short_level, 2)
                 self.assertTrue(win.sidebar_hk_label.isHidden())
@@ -363,32 +363,33 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win.stop_sound_btn.text(), "")
                 self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
                 self.assertEqual(win.stop_sound_btn.width(), 38)
-                self.assertEqual(win.stop_sound_btn.height(), 28)
+                self.assertEqual(win.stop_sound_btn.height(), 32)
                 self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
-                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 28)
+                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 32)
                 self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
                 self.assertFalse(win.stop_sound_btn.icon().isNull())
                 self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
 
-                # Even at minimum height 380px, buttons stay elastic (min 32x20 .. max 38x28) and status never overlaps
-                win.resize(1300, 380)
+                # At synced minimum height, buttons flex elastically (24..32px) and status stays visible without overlap
+                min_h = win.minimumHeight()
+                win.resize(1300, min_h)
                 app.processEvents()
                 self.assertEqual(win._sidebar_short_level, 2)
-                self.assertGreaterEqual(win.stop_sound_btn.height(), 20)
-                self.assertLessEqual(win.stop_sound_btn.height(), 28)
-                if win.live_status_label.isVisible():
-                    self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
+                self.assertGreaterEqual(win.stop_sound_btn.height(), 24)
+                self.assertLessEqual(win.stop_sound_btn.height(), 32)
+                self.assertTrue(win.live_status_label.isVisible())
+                self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
                 self.assertGreater(win._sb_action_card.y(), win._sb_filters_container.geometry().bottom())
 
                 down_levels = []
-                for h in range(650, 378, -5):
+                for h in range(650, min_h - 1, -5):
                     win.resize(1300, h)
                     app.processEvents()
                     down_levels.append(win._sidebar_short_level)
                 self.assertEqual(down_levels, sorted(down_levels))
 
                 up_levels = []
-                for h in range(380, 652, 5):
+                for h in range(min_h, 652, 5):
                     win.resize(1300, h)
                     app.processEvents()
                     up_levels.append(win._sidebar_short_level)
