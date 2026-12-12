@@ -370,11 +370,15 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertFalse(win.stop_sound_btn.icon().isNull())
                 self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
 
-                # At synced minimum height, buttons flex elastically (24..32px) and status stays visible without overlap
+                # At synced minimum height, width stays 38px, height flexes (24..32px), and 2-line status never overlaps
+                win._on_tts_status_changed("⏳ Підготовка голосу (Silero TTS v5)...")
+                app.processEvents()
                 min_h = win.minimumHeight()
                 win.resize(1300, min_h)
                 app.processEvents()
                 self.assertEqual(win._sidebar_short_level, 2)
+                self.assertEqual(win.stop_sound_btn.width(), 38)
+                self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
                 self.assertGreaterEqual(win.stop_sound_btn.height(), 24)
                 self.assertLessEqual(win.stop_sound_btn.height(), 32)
                 self.assertTrue(win.live_status_label.isVisible())

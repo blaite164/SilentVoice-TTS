@@ -968,9 +968,9 @@ class MainWindow(
                 self._sb_ac_btns_row.setSpacing(8)
                 self._sb_ac_btns_row.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
                 for b in (self.toggle_typing_sidebar_btn, self.stop_sound_btn):
-                    b.setMinimumSize(32, 24)
+                    b.setMinimumSize(38, 24)
                     b.setMaximumSize(38, 32)
-                    b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                    b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
                 apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 16)
                 self.stop_sound_btn.setStyleSheet("padding: 7px 0px; text-align: center; border-radius: 8px;")
                 self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 0px; text-align: center; border-radius: 8px;")
@@ -994,18 +994,40 @@ class MainWindow(
             self._update_sidebar_filters_visibility(self.pages.currentIndex())
         self._sync_sidebar_minimum_height(compact)
 
+    def _sync_sidebar_status_heights(self) -> None:
+        """Оновлює мінімальну висоту рядків статусу під кнопками, щоб 2-рядковий текст не наїжджав на кнопки."""
+        if not hasattr(self, "live_status_label"):
+            return
+        card_inner_w = 147
+        status_txt = self.live_status_label.text().strip()
+        status_h = max(15, self.live_status_label.heightForWidth(card_inner_w) if status_txt else 15)
+        self.live_status_label.setMinimumHeight(status_h)
+        if hasattr(self, "live_done_label"):
+            done_txt = self.live_done_label.text().strip()
+            done_h = max(14, self.live_done_label.heightForWidth(card_inner_w)) if done_txt else 0
+            self.live_done_label.setMinimumHeight(done_h)
+
     def _sync_sidebar_minimum_height(self, compact: bool) -> None:
         """Тримає мінімальну висоту головного вікна достатньою для еластичних кнопок розділів, фільтрів і швидких дій без обрізання тексту."""
         if not hasattr(self, "right_sidebar"):
             return
+        self._sync_sidebar_status_heights()
         vis_nav = sum(1 for btn in self.nav_buttons if not btn.isHidden())
         has_filters = hasattr(self, "_sb_filters_container") and not self._sb_filters_container.isHidden()
         if compact:
             # Еластичні іконки: розділи ~28px, donate ~28px, два фільтри 38x32, дві кнопки >=26px
             needed = 16 + 24 + vis_nav * 28 + 28 + (68 if has_filters else 0) + 56 + 4 * (vis_nav + (4 if has_filters else 2))
         else:
-            # Еластичні кнопки розділів (>=33px), donate (>=30px), фільтри 32px, Level-2 картка (кнопки >=24px + статус 15px + відступи)
-            needed = 24 + 28 + vis_nav * 33 + 30 + (32 if has_filters else 0) + 54 + 6 * (vis_nav + (3 if has_filters else 2))
+            fm_status = QFontMetrics(self.live_status_label.font())
+            fm_done = QFontMetrics(self.live_done_label.font())
+            two_lines_h = fm_status.lineSpacing() + fm_done.lineSpacing() + 4
+            cur_status_h = (
+                (self.live_done_label.minimumHeight() if (hasattr(self, "live_done_label") and self.live_done_label.text().strip()) else 0)
+                + self.live_status_label.minimumHeight()
+            )
+            status_reserve = max(two_lines_h, cur_status_h, 32)
+            # Еластичні кнопки розділів (>=33px), donate (>=30px), фільтри 32px, Level-2 картка (кнопки >=24px + резерв статусу + відступи)
+            needed = 24 + 28 + vis_nav * 33 + 30 + (32 if has_filters else 0) + (38 + status_reserve) + 6 * (vis_nav + (3 if has_filters else 2))
         screen = self.screen() or QGuiApplication.primaryScreen()
         max_allowed = max(380, int(screen.availableGeometry().height()) - 80) if screen is not None else 700
         min_h = min(max_allowed, max(380, needed))
@@ -1793,9 +1815,13 @@ class MainWindow(
             if hasattr(self, "live_done_label"):
                 self.live_done_label.setText(text)
                 self.live_done_label.setVisible(bool(text) and not getattr(self, "_sidebar_compact", False))
+                self._sync_sidebar_minimum_height(bool(getattr(self, "_sidebar_compact", False)))
+                self._update_sidebar_compact_mode()
             return
         if hasattr(self, "live_status_label"):
             self.live_status_label.setText(text)
+            self._sync_sidebar_minimum_height(bool(getattr(self, "_sidebar_compact", False)))
+            self._update_sidebar_compact_mode()
 
     def _update_typing_sidebar_btn(self, active: bool) -> None:
         self._typing_btn_active = bool(active)
