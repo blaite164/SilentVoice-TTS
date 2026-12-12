@@ -1149,14 +1149,24 @@ class AudioSystemPageMixin:
         if ok and str(config.get("primary_output_device", "")).strip() in ("", "__off__"):
             self._auto_select_vbcable_on_appear = True
         self._populate_audio_devices(refresh_backend=True)
+        can_popup = getattr(self, "_is_foreground_for_popups", None)
+        show_popup = bool(can_popup()) if callable(can_popup) else True
         if ok:
-            QMessageBox.information(self, tr("ui_419", "Віртуальний мікрофон VB-Cable"), msg)
+            if hasattr(self, "live_status_label"):
+                self.live_status_label.setToolTip("")
+            if show_popup:
+                QMessageBox.information(self, tr("ui_419", "Віртуальний мікрофон VB-Cable"), msg)
         else:
-            from ui.dialogs import ErrorPopupDialog
-
-            ErrorPopupDialog(msg, tr("ui_420", "Помилка встановлення VB-Cable"), self).exec()
+            clean_msg = str(msg or "").strip()
+            if hasattr(self, "live_status_label"):
+                self.live_status_label.setText(f"⚠️ {clean_msg[:55]}")
+                self.live_status_label.setToolTip(clean_msg)
             if hasattr(self, "chk_download_bypass"):
                 self.chk_download_bypass.setChecked(bool(config.get("use_download_bypass", True)))
+            if show_popup:
+                from ui.dialogs import ErrorPopupDialog
+
+                ErrorPopupDialog(msg, tr("ui_420", "Помилка встановлення VB-Cable"), self).exec()
 
     def _open_proxy_settings_dialog(self) -> None:
         from ui.dialogs import ProxySettingsDialog
@@ -1414,8 +1424,12 @@ class AudioSystemPageMixin:
         threading.Thread(target=_worker, daemon=True, name="StartupUpdateCheck").start()
 
     def _on_startup_update_found(self, release: object) -> None:
-        if release is not None:
-            self._open_update_dialog(initial_release=release)
+        if release is None:
+            return
+        if not self.isVisible() or self.isMinimized():
+            self._pending_startup_update = release
+            return
+        self._open_update_dialog(initial_release=release)
 
     def _check_post_update_notice(self) -> None:
         target_ver = str(config.get("pending_update_target_version", "") or "").strip()

@@ -196,6 +196,9 @@ def _write_crash_log(
         pass
 
 
+_EXCEPTHOOK_DIALOG_OPEN = False
+
+
 def _console_excepthook(exc_type, exc_value, exc_tb) -> None:
     """Виводить будь-яку необроблену помилку Python у консоль, crash.log та показує вікно помилки."""
     if isinstance(exc_type, type) and issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
@@ -222,14 +225,28 @@ def _console_excepthook(exc_type, exc_value, exc_tb) -> None:
         print("=" * 68 + "\n", file=sys.stderr)
         sys.stderr.flush()
     try:
+        global _EXCEPTHOOK_DIALOG_OPEN
         qtw = sys.modules.get("PySide6.QtWidgets")
         qapp_cls = getattr(qtw, "QApplication", None)
-        if qapp_cls is not None and qapp_cls.instance() is not None:
+        qapp = qapp_cls.instance() if qapp_cls is not None else None
+        active_win = qapp.activeWindow() if qapp is not None else None
+        can_show_popup = (
+            not _EXCEPTHOOK_DIALOG_OPEN
+            and active_win is not None
+            and active_win.isVisible()
+            and not active_win.isMinimized()
+            and type(active_win).__name__ not in ("ScreenOverlayWindow", "FallbackInputWindow")
+        )
+        if can_show_popup:
             import traceback
             from ui.dialogs import ErrorPopupDialog
 
             err_msg = str(exc_value).strip() or "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).strip()
-            ErrorPopupDialog(err_msg, tr("err.system_title", "Системна помилка")).exec()
+            _EXCEPTHOOK_DIALOG_OPEN = True
+            try:
+                ErrorPopupDialog(err_msg, tr("err.system_title", "Системна помилка")).exec()
+            finally:
+                _EXCEPTHOOK_DIALOG_OPEN = False
     except Exception:
         pass
 
@@ -722,6 +739,16 @@ def main() -> int:
         def _show_pending_crash_dialog() -> None:
             try:
                 from core.updater import APP_VERSION, DEFAULT_GITHUB_REPO
+                if not window.isVisible() or window.isMinimized():
+                    window.schedule_deferred_crash_report(
+                        pending_crash_report,
+                        data_dir=DATA_DIR,
+                        crash_log_path=CRASH_LOG_PATH,
+                        logs_dir=LOGS_DIR,
+                        app_version=APP_VERSION,
+                        repo_url=DEFAULT_GITHUB_REPO,
+                    )
+                    return
                 from ui.dialogs import CrashReportDialog
 
                 dlg = CrashReportDialog(
@@ -731,7 +758,7 @@ def main() -> int:
                     logs_dir=LOGS_DIR,
                     app_version=APP_VERSION,
                     repo_url=DEFAULT_GITHUB_REPO,
-                    parent=window if window.isVisible() else None,
+                    parent=window,
                 )
                 dlg.exec()
             except Exception:

@@ -3143,8 +3143,11 @@ class TTSEngineManager(
 
                 traceback.print_exc(file=sys.stderr)
                 sys.stderr.flush()
-                self.error_occurred.emit(translated_err)
-                self.status_changed.emit(tr("tts.status.synth_error", "Помилка синтезу"))
+                if self._current_is_viewer_chat:
+                    self.status_changed.emit(f"⚠️ {translated_err[:55]}")
+                else:
+                    self.status_changed.emit(tr("tts.status.synth_error", "Помилка синтезу"))
+                    self.error_occurred.emit(translated_err)
             finally:
                 self._is_synthesizing = False
                 self._current_is_viewer_chat = False

@@ -764,9 +764,16 @@ class ReaderOcrTabMixin:
                 self.ocr_enable_chk.setChecked(True)
         self._refresh_ocr_ui_state()
         if not ok and err_msg:
-            from ui.dialogs import ErrorPopupDialog
+            clean_err = str(err_msg).strip()
+            print(f"[OCR Download Error] {clean_err}", file=sys.stderr, flush=True)
+            if hasattr(self, "live_status_label"):
+                self.live_status_label.setText(f"⚠️ {clean_err[:55]}")
+                self.live_status_label.setToolTip(clean_err)
+            can_popup = getattr(self, "_is_foreground_for_popups", None)
+            if callable(can_popup) and can_popup():
+                from ui.dialogs import ErrorPopupDialog
 
-            ErrorPopupDialog(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"), self).show()
+                ErrorPopupDialog(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"), self).show()
 
     def _ensure_ocr_coordinator(self):
         if self._ocr_coordinator is None:

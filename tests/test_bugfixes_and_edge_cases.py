@@ -2278,7 +2278,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys)
                 self.assertNotIn("mistral", ai_uk_keys)
-                self.assertEqual(ai_uk_keys, ["gemini", "ollama", "local_api", "openrouter", "deepseek", "zai", "openai"])
+                self.assertEqual(ai_uk_keys, ["gemini", "openrouter", "ollama", "local_api", "deepseek", "openai", "zai"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно: Flash-Lite, есть лимиты)")
                 self.assertEqual(ai_by_key["zai"], "Z.ai API — GLM")
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
@@ -2327,7 +2327,7 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys2)
                 self.assertNotIn("mistral", ai_uk_keys2)
-                self.assertEqual(ai_uk_keys2, ["gemini", "ollama", "local_api", "openrouter", "deepseek", "zai", "openai"])
+                self.assertEqual(ai_uk_keys2, ["gemini", "openrouter", "ollama", "local_api", "deepseek", "openai", "zai"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)")
                 self.assertEqual(ai_by_key["zai"], "Z.ai API — GLM")
                 self.assertNotIn("безкоштовно", ai_by_key["zai"].lower())
@@ -4116,6 +4116,143 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
             dlg_tts_oai.deleteLater()
             dlg_llm_oai.close()
             dlg_llm_oai.deleteLater()
+
+
+class TrayErrorSuppressionAndDeferredDialogsTests(unittest.TestCase):
+    def test_tray_background_error_popups_and_deferred_startup_dialogs(self) -> None:
+        from unittest.mock import MagicMock, patch
+        from PySide6.QtWidgets import QApplication, QLabel
+        from ui.main_window import MainWindow
+
+        _app = QApplication.instance() or QApplication([])
+
+        dummy = MainWindow.__new__(MainWindow)
+        dummy._error_popup_open = False
+        dummy._pending_startup_update = None
+        dummy._pending_crash_report_args = None
+        dummy._sidebar_compact = False
+        dummy.live_status_label = QLabel("Система готова")
+        dummy.overlay = object()
+        dummy.fallback_window = object()
+        dummy.ocr_window = object()
+        dummy.isVisible = MagicMock(return_value=False)
+        dummy.isMinimized = MagicMock(return_value=False)
+
+        with patch("ui.dialogs.ErrorPopupDialog") as mock_err_dlg:
+            # 1. Hidden in tray -> no popup, status + tooltip updated
+            with patch("ui.main_window.window.QApplication.activeWindow", return_value=dummy):
+                dummy._on_tts_error("Edge-TTS rate limited for now")
+            mock_err_dlg.assert_not_called()
+            self.assertTrue(dummy.live_status_label.text().startswith("⚠️ "))
+            self.assertEqual(dummy.live_status_label.toolTip(), "Edge-TTS rate limited for now")
+
+            # 2. Minimized -> no popup
+            dummy.isVisible.return_value = True
+            dummy.isMinimized.return_value = True
+            with patch("ui.main_window.window.QApplication.activeWindow", return_value=dummy):
+                dummy._on_tts_error("Another error while minimized")
+            mock_err_dlg.assert_not_called()
+
+            # 3. In another app/game (activeWindow is None) -> no popup
+            dummy.isMinimized.return_value = False
+            with patch("ui.main_window.window.QApplication.activeWindow", return_value=None):
+                dummy._on_tts_error("Game active error")
+            mock_err_dlg.assert_not_called()
+
+            # 4. Typing overlay / fallback / OCR window active -> no popup
+            for non_modal in (dummy.overlay, dummy.fallback_window, dummy.ocr_window):
+                with patch("ui.main_window.window.QApplication.activeWindow", return_value=non_modal):
+                    dummy._on_tts_error("Overlay active error")
+            mock_err_dlg.assert_not_called()
+
+            # 5. MainWindow visible & foreground -> ErrorPopupDialog opens, unless already open
+            with patch("ui.main_window.window.QApplication.activeWindow", return_value=dummy):
+                dummy._on_tts_error("Visible foreground error")
+            mock_err_dlg.assert_called_once()
+            mock_err_dlg.return_value.exec.assert_called_once()
+
+            dummy._error_popup_open = True
+            with patch("ui.main_window.window.QApplication.activeWindow", return_value=dummy):
+                dummy._on_tts_error("Stacked error")
+            mock_err_dlg.assert_called_once()
+            dummy._error_popup_open = False
+
+        # 6. Status update clears error tooltip on normal status
+        dummy._on_tts_status_changed("Система готова")
+        self.assertEqual(dummy.live_status_label.toolTip(), "")
+
+        # 7. Deferred startup update & crash report when hidden, flushed when visible
+        dummy.isVisible.return_value = False
+        dummy._open_update_dialog = MagicMock()
+        fake_release = object()
+        dummy._on_startup_update_found(fake_release)
+        self.assertIs(dummy._pending_startup_update, fake_release)
+        dummy._open_update_dialog.assert_not_called()
+
+        dummy.schedule_deferred_crash_report(
+            {"kind": "crash", "summary": "Boom"},
+            data_dir=".",
+            crash_log_path="crash.log",
+            logs_dir="logs",
+            app_version="1.3.0",
+            repo_url="https://example.com",
+        )
+        self.assertIsNotNone(dummy._pending_crash_report_args)
+
+        with patch("ui.dialogs.CrashReportDialog") as mock_crash_dlg:
+            # Still hidden -> does not flush
+            dummy._flush_deferred_startup_dialogs()
+            mock_crash_dlg.assert_not_called()
+            dummy._open_update_dialog.assert_not_called()
+
+            # Now shown -> flushes both
+            dummy.isVisible.return_value = True
+            dummy._flush_deferred_startup_dialogs()
+            mock_crash_dlg.assert_called_once()
+            mock_crash_dlg.return_value.exec.assert_called_once()
+            dummy._open_update_dialog.assert_called_once_with(initial_release=fake_release)
+            self.assertIsNone(dummy._pending_crash_report_args)
+            self.assertIsNone(dummy._pending_startup_update)
+
+        # 8. Viewer chat TTS errors must never emit error_occurred; non-viewer errors emit synth_error before error_occurred
+        import core.tts_manager as tm_mod
+
+        mgr = tm_mod.TTSEngineManager()
+        mgr._running = True
+        captured_signals: list[tuple[str, str]] = []
+        mgr.error_occurred.connect(lambda m: captured_signals.append(("error", m)))
+        mgr.status_changed.connect(lambda s: captured_signals.append(("status", s)))
+
+        class _StopWorkerLoop(BaseException):
+            pass
+
+        calls = {"n": 0}
+
+        def _fake_get(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return ("viewer text", False, True, False, True, "edge", "", None, "viewer1", "msg1")
+            if calls["n"] == 2:
+                return ("user text", False, True, False, False, "edge", "", None, "", "")
+            raise _StopWorkerLoop()
+
+        with (
+            patch.object(mgr._queue, "get", side_effect=_fake_get),
+            patch.object(mgr._queue, "task_done", return_value=None),
+            patch.object(mgr, "_synthesize_with_fallback", side_effect=RuntimeError("boom-rate-limit")),
+        ):
+            try:
+                mgr._worker_loop()
+            except _StopWorkerLoop:
+                pass
+
+        # Viewer chat failure -> only status ⚠️, NO error_occurred
+        error_events = [v for k, v in captured_signals if k == "error"]
+        self.assertEqual(len(error_events), 1)
+        self.assertIn("boom-rate-limit", error_events[0])
+        err_idx = captured_signals.index(("error", error_events[0]))
+        self.assertEqual(captured_signals[err_idx - 1][0], "status")
+        self.assertTrue(any(k == "status" and v.startswith("⚠️ ") for k, v in captured_signals[:err_idx]))
 
 
 if __name__ == "__main__":

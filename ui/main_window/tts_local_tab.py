@@ -245,21 +245,31 @@ class TtsLocalTabMixin:
         def _done(res: Any, err: str) -> None:
             self.save_tts_audio_btn.setEnabled(True)
             self.save_tts_audio_btn.setText("💾")
+            can_popup = getattr(self, "_is_foreground_for_popups", None)
+            show_popup = bool(can_popup()) if callable(can_popup) else True
             if err:
+                err_txt = str(err).strip()
                 self.live_status_label.setText(tr("tts.status.synth_error", "Помилка синтезу"))
-                QMessageBox.warning(self, tr("common.error", "Помилка"), str(err))
+                self.live_status_label.setToolTip(err_txt)
+                if show_popup:
+                    QMessageBox.warning(self, tr("common.error", "Помилка"), str(err))
                 return
             ok, info = res if isinstance(res, tuple) and len(res) == 2 else (False, "")
             if ok:
+                self.live_status_label.setToolTip("")
                 self.live_status_label.setText(tr("tts.save_audio_done", "✅ Файл збережено: {name}", name=dest_path.name))
-                QMessageBox.information(
-                    self,
-                    tr("tts.save_audio_title", "Зберегти озвучку"),
-                    tr("tts.save_audio_success", "Озвучений текст успішно збережено:\n{path}", path=str(info)),
-                )
+                if show_popup:
+                    QMessageBox.information(
+                        self,
+                        tr("tts.save_audio_title", "Зберегти озвучку"),
+                        tr("tts.save_audio_success", "Озвучений текст успішно збережено:\n{path}", path=str(info)),
+                    )
             else:
+                info_txt = str(info).strip()
                 self.live_status_label.setText(tr("tts.status.synth_error", "Помилка синтезу"))
-                QMessageBox.warning(self, tr("common.error", "Помилка"), str(info))
+                self.live_status_label.setToolTip(info_txt)
+                if show_popup:
+                    QMessageBox.warning(self, tr("common.error", "Помилка"), str(info))
 
         run_in_background(self, _worker, _done)
 

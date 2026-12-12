@@ -204,6 +204,9 @@ class MainWindow(
         self._ffmpeg_prompt_open = False
         self._ffmpeg_startup_checked = False
         self._ffmpeg_last_declined_voice: Optional[Tuple[str, str]] = None
+        self._error_popup_open = False
+        self._pending_startup_update: Optional[Any] = None
+        self._pending_crash_report_args: Optional[Dict[str, Any]] = None
         self._download_ui_state: Dict[str, Tuple[int, str]] = {}
         self._api_debounce_timers: Dict[str, QTimer] = {}
         self._online_status_labels: Dict[str, QLabel] = {}
@@ -1296,7 +1299,7 @@ class MainWindow(
         cur = str(self.ai_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
         ru_order = ("openrouter", "ollama", "local_api", "deepseek", "zai", "gemini", "openai")
-        default_order = ("gemini", "ollama", "local_api", "openrouter", "deepseek", "zai", "openai")
+        default_order = ("gemini", "openrouter", "ollama", "local_api", "deepseek", "openai", "zai")
         order = ru_order if lang == "ru" else default_order
         keys = [k for k in order if k in AI_PROVIDERS]
         for k in AI_PROVIDERS.keys():
@@ -1529,6 +1532,8 @@ class MainWindow(
         if not getattr(self, "_ffmpeg_startup_checked", False) and QApplication.platformName() != "offscreen":
             self._ffmpeg_startup_checked = True
             QTimer.singleShot(650, self._maybe_prompt_ffmpeg_on_startup)
+        if QApplication.platformName() != "offscreen":
+            QTimer.singleShot(250, self._flush_deferred_startup_dialogs)
 
     def _maybe_prompt_ffmpeg_on_startup(self) -> None:
         if is_ffmpeg_installed() or not self.isVisible():
@@ -1594,6 +1599,73 @@ class MainWindow(
         self.activateWindow()
         self._apply_window_capture_protection()
         self._apply_native_win_icon()
+        if QApplication.platformName() != "offscreen":
+            QTimer.singleShot(250, self._flush_deferred_startup_dialogs)
+
+    def _is_foreground_for_popups(self) -> bool:
+        """Повертає True лише коли головне вікно (або його дочірній діалог) активне, не в треї та не перекрите іншою грою/програмою."""
+        try:
+            if not self.isVisible() or self.isMinimized():
+                return False
+            active_win = QApplication.activeWindow()
+        except Exception:
+            return False
+        if active_win is None:
+            return False
+        non_modal_overlays = (
+            getattr(self, "overlay", None),
+            getattr(self, "fallback_window", None),
+            getattr(self, "ocr_window", None),
+        )
+        if active_win in non_modal_overlays:
+            return False
+        return True
+
+    def schedule_deferred_crash_report(
+        self,
+        report_info: Dict[str, Any],
+        *,
+        data_dir: Any,
+        crash_log_path: Any,
+        logs_dir: Any,
+        app_version: str,
+        repo_url: str,
+    ) -> None:
+        """Відкладає показ звіту про збій, доки програма згорнута в трей, до першого відкриття вікна."""
+        self._pending_crash_report_args = {
+            "report_info": report_info,
+            "data_dir": data_dir,
+            "crash_log_path": crash_log_path,
+            "logs_dir": logs_dir,
+            "app_version": app_version,
+            "repo_url": repo_url,
+        }
+
+    def _flush_deferred_startup_dialogs(self) -> None:
+        """Показує відкладені стартові діалоги (краш-репорт / оновлення), коли головне вікно стало видимим."""
+        try:
+            if not self.isVisible() or self.isMinimized():
+                return
+        except Exception:
+            return
+        crash_args = getattr(self, "_pending_crash_report_args", None)
+        if isinstance(crash_args, dict):
+            self._pending_crash_report_args = None
+            try:
+                from ui.dialogs import CrashReportDialog
+
+                CrashReportDialog(**crash_args, parent=self).exec()
+            except Exception:
+                pass
+        pending_rel = getattr(self, "_pending_startup_update", None)
+        if pending_rel is not None:
+            try:
+                still_visible = self.isVisible() and not self.isMinimized()
+            except Exception:
+                still_visible = False
+            if still_visible:
+                self._pending_startup_update = None
+                self._open_update_dialog(initial_release=pending_rel)
 
     def _save_main_window_geometry(self) -> None:
         geom = self.normalGeometry() if (self.isMinimized() or self.isMaximized()) else self.geometry()
@@ -1831,8 +1903,12 @@ class MainWindow(
             return
         if hasattr(self, "live_status_label"):
             self.live_status_label.setText(text)
-            self._sync_sidebar_minimum_height(bool(getattr(self, "_sidebar_compact", False)))
-            self._update_sidebar_compact_mode()
+            if not text.startswith("⚠️"):
+                self.live_status_label.setToolTip("")
+            if hasattr(self, "_sync_sidebar_minimum_height"):
+                self._sync_sidebar_minimum_height(bool(getattr(self, "_sidebar_compact", False)))
+            if hasattr(self, "_update_sidebar_compact_mode"):
+                self._update_sidebar_compact_mode()
 
     def _update_typing_sidebar_btn(self, active: bool) -> None:
         self._typing_btn_active = bool(active)
@@ -2019,12 +2095,23 @@ class MainWindow(
             "Невідома помилка озвучення (порожнє повідомлення від рушія).",
         )
         print(f"[UI Error] {clean_err}", file=sys.stderr, flush=True)
-        self.live_status_label.setText(f"⚠️ {clean_err[:55]}")
-        from ui.dialogs import ErrorPopupDialog
-
-        ErrorPopupDialog(clean_err, tr("ui_441", "Помилка"), self).exec()
+        if hasattr(self, "live_status_label"):
+            self.live_status_label.setText(f"⚠️ {clean_err[:55]}")
+            self.live_status_label.setToolTip(clean_err)
+            if hasattr(self, "_sync_sidebar_minimum_height"):
+                self._sync_sidebar_minimum_height(bool(getattr(self, "_sidebar_compact", False)))
+            if hasattr(self, "_update_sidebar_compact_mode"):
+                self._update_sidebar_compact_mode()
         if hasattr(self, "chk_download_bypass"):
             self.chk_download_bypass.setChecked(bool(config.get("use_download_bypass", True)))
+        if self._is_foreground_for_popups() and not getattr(self, "_error_popup_open", False):
+            from ui.dialogs import ErrorPopupDialog
+
+            self._error_popup_open = True
+            try:
+                ErrorPopupDialog(clean_err, tr("ui_441", "Помилка"), self).exec()
+            finally:
+                self._error_popup_open = False
 
     def _on_external_quick_index(self, idx_1based: int) -> None:
         phrases = config.get("quick_phrases", [])
