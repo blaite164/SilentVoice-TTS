@@ -3712,6 +3712,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
         from ui.dialogs import (
             ApiGuideDialog,
             OnlineVoiceSamplesDialog,
+            VoiceCloneGuideDialog,
             VoiceSamplesDialog,
             WordReplacementsDialog,
         )
@@ -3830,6 +3831,23 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
             finally:
                 dlg_wr.close()
                 dlg_wr.deleteLater()
+
+            # 6. VoiceCloneGuideDialog button styling + width/height shrink after grow
+            dlg_clone_guide = VoiceCloneGuideDialog(engine_id="omnivoice", engine_title="OmniVoice")
+            try:
+                dlg_clone_guide.show()
+                app.processEvents()
+                _assert_btn_bg_and_press(dlg_clone_guide.copy_btn, "#2d354e", "#222840")
+                dlg_clone_guide.resize(840, 680)
+                app.processEvents()
+                self.assertEqual(dlg_clone_guide.width(), 840)
+                dlg_clone_guide.resize(460, 420)
+                app.processEvents()
+                self.assertEqual(dlg_clone_guide.width(), 460)
+                self.assertEqual(dlg_clone_guide.height(), 420)
+            finally:
+                dlg_clone_guide.close()
+                dlg_clone_guide.deleteLater()
             app.processEvents()
 
 

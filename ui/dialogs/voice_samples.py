@@ -659,8 +659,8 @@ class VoiceCloneGuideDialog(QDialog):
         self.setWindowTitle(
             tr("clone.guide.win_title", "Гайд по клонуванню голосу — {engine_title}", engine_title=engine_title)
         )
-        self.setMinimumSize(540, 470)
-        self.resize(580, 520)
+        self.setMinimumSize(460, 420)
+        self.resize(580, 620)
         self.setStyleSheet(DIALOG_STYLESHEET)
 
         lay = QVBoxLayout(self)
@@ -671,8 +671,26 @@ class VoiceCloneGuideDialog(QDialog):
             tr("clone.guide.header", "🎭 Як отримати найкращий голос для {engine_title}", engine_title=engine_title)
         )
         hdr.setObjectName("dialogTitle")
+        hdr.setWordWrap(True)
         make_label_selectable(hdr)
         lay.addWidget(hdr)
+
+        scroll = QScrollArea()
+        scroll.setObjectName("cloneGuideScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea#cloneGuideScroll { background: transparent; border: none; }")
+        scroll.viewport().setObjectName("cloneGuideViewport")
+        scroll.viewport().setStyleSheet("QWidget#cloneGuideViewport { background: transparent; }")
+
+        scroll_host = QWidget()
+        scroll_host.setObjectName("cloneGuideScrollHost")
+        scroll_host.setMinimumWidth(0)
+        scroll_host.setStyleSheet("QWidget#cloneGuideScrollHost { background: transparent; }")
+        s_lay = QVBoxLayout(scroll_host)
+        s_lay.setContentsMargins(0, 0, 4, 0)
+        s_lay.setSpacing(12)
 
         body = QLabel(
             tr(
@@ -689,10 +707,11 @@ class VoiceCloneGuideDialog(QDialog):
             )
         )
         body.setWordWrap(True)
+        body.setMinimumWidth(0)
         body.setTextFormat(Qt.TextFormat.RichText)
         body.setStyleSheet("color: #E2E8F0; font-size: 13px; line-height: 1.45;")
         make_label_selectable(body)
-        lay.addWidget(body)
+        s_lay.addWidget(body)
 
         prompt_card = QFrame()
         prompt_card.setStyleSheet(
@@ -700,7 +719,7 @@ class VoiceCloneGuideDialog(QDialog):
         )
         p_lay = QVBoxLayout(prompt_card)
         p_lay.setContentsMargins(14, 12, 14, 12)
-        p_lay.setSpacing(8)
+        p_lay.setSpacing(10)
 
         lang_row = QHBoxLayout()
         lang_lbl = QLabel(tr("ov.guide.text_lbl", "Текст для запису / озвучення:"))
@@ -730,7 +749,8 @@ class VoiceCloneGuideDialog(QDialog):
 
         self.sample_text_edit = QTextEdit()
         self.sample_text_edit.setReadOnly(True)
-        self.sample_text_edit.setFixedHeight(105)
+        self.sample_text_edit.setMinimumHeight(80)
+        self.sample_text_edit.setMaximumHeight(105)
         self.sample_text_edit.setStyleSheet(
             "QTextEdit { background-color: #1B2030; border: 1px solid #38415C; border-radius: 8px; color: #F8FAFC; padding: 8px; font-size: 13px; }"
         )
@@ -738,7 +758,7 @@ class VoiceCloneGuideDialog(QDialog):
 
         copy_row = QHBoxLayout()
         self.copy_btn = QPushButton(tr("ov.guide.copy_btn", "📋 Скопіювати текст"))
-        self.copy_btn.setObjectName("primaryBtn")
+        self.copy_btn.setObjectName("accentBtn")
         self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_btn.clicked.connect(self._copy_text)
         copy_row.addWidget(self.copy_btn)
@@ -747,7 +767,11 @@ class VoiceCloneGuideDialog(QDialog):
         self.copy_status_lbl.setStyleSheet("border: none; background: transparent; color: #34D399; font-size: 12px;")
         copy_row.addWidget(self.copy_status_lbl, 1)
         p_lay.addLayout(copy_row)
-        lay.addWidget(prompt_card)
+        s_lay.addWidget(prompt_card)
+        s_lay.addStretch(1)
+
+        scroll.setWidget(scroll_host)
+        lay.addWidget(scroll, 1)
 
         self._on_lang_changed()
 
