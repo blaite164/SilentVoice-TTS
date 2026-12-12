@@ -46,6 +46,20 @@ from .styles import make_header_with_help
 from .widgets import QComboBox, _modernize_child_spinboxes
 
 
+def _make_compact_seconds_spinbox(min_val: int, max_val: int, value: int, tip: str) -> QtSpinBox:
+    """Створює компактне поле вводу секунд із вирівнюванням тексту по центру."""
+    spin = QtSpinBox()
+    spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    spin.setRange(min_val, max_val)
+    spin.setSuffix(tr("input.game_draft_ttl_suffix", " с"))
+    spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    spin.setProperty("compactSec", "true")
+    spin.setFixedSize(56, 26)
+    spin.setToolTip(tip)
+    spin.setValue(max(min_val, min(max_val, int(value))))
+    return spin
+
+
 class HotkeysOverlayPageMixin:
     """Сторінки налаштування гарячих клавіш і вигляду/позиції тексту на екрані."""
 
@@ -322,14 +336,12 @@ class HotkeysOverlayPageMixin:
         self.chk_game_save_draft.setChecked(bool(config.get("game_save_draft", True)))
         g_draft_row.addWidget(self.chk_game_save_draft)
 
-        self.game_draft_ttl_spin = QtSpinBox()
-        self.game_draft_ttl_spin.setProperty("compactSpin", "true")
-        self.game_draft_ttl_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.game_draft_ttl_spin.setRange(5, 300)
-        self.game_draft_ttl_spin.setSuffix(tr("input.game_draft_ttl_suffix", " с"))
-        self.game_draft_ttl_spin.setFixedSize(74, 26)
-        self.game_draft_ttl_spin.setToolTip(tr("input.game_draft_ttl_lbl", "Таймер зберігання чернетки:"))
-        self.game_draft_ttl_spin.setValue(max(5, min(300, int(config.get("game_draft_ttl_sec", 20) or 20))))
+        self.game_draft_ttl_spin = _make_compact_seconds_spinbox(
+            5,
+            300,
+            int(config.get("game_draft_ttl_sec", 20) or 20),
+            tr("input.game_draft_ttl_lbl", "Таймер зберігання чернетки:"),
+        )
         g_draft_row.addWidget(self.game_draft_ttl_spin)
         g_draft_row.addStretch(1)
         gsub_lay.addLayout(g_draft_row)
@@ -724,16 +736,12 @@ class HotkeysOverlayPageMixin:
             1,
             Qt.AlignmentFlag.AlignVCenter,
         )
-        self.spin_draft_keep_ttl = QtSpinBox()
-        self.spin_draft_keep_ttl.setProperty("compactSpin", "true")
-        self.spin_draft_keep_ttl.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.spin_draft_keep_ttl.setRange(1, 300)
-        self.spin_draft_keep_ttl.setSuffix(tr("input.game_draft_ttl_suffix", " с"))
-        self.spin_draft_keep_ttl.setFixedSize(74, 26)
-        self.spin_draft_keep_ttl.setToolTip(
-            tr("overlay.draft_keep_ttl_tip", "Скільки секунд зберігати недописаний текст після закриття")
+        self.spin_draft_keep_ttl = _make_compact_seconds_spinbox(
+            1,
+            300,
+            int(config.get("draft_keep_ttl_sec", 10) or 10),
+            tr("overlay.draft_keep_ttl_tip", "Скільки секунд зберігати недописаний текст після закриття"),
         )
-        self.spin_draft_keep_ttl.setValue(max(1, min(300, int(config.get("draft_keep_ttl_sec", 10) or 10))))
         timed_grid.addWidget(self.spin_draft_keep_ttl, 0, 2, Qt.AlignmentFlag.AlignVCenter)
 
         def _sync_general_draft_settings() -> None:
@@ -774,16 +782,12 @@ class HotkeysOverlayPageMixin:
             1,
             Qt.AlignmentFlag.AlignVCenter,
         )
-        self.spin_auto_close_input_sec = QtSpinBox()
-        self.spin_auto_close_input_sec.setProperty("compactSpin", "true")
-        self.spin_auto_close_input_sec.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-        self.spin_auto_close_input_sec.setRange(5, 300)
-        self.spin_auto_close_input_sec.setSuffix(tr("input.game_draft_ttl_suffix", " с"))
-        self.spin_auto_close_input_sec.setFixedSize(74, 26)
-        self.spin_auto_close_input_sec.setToolTip(
-            tr("input.auto_close_sec_tip", "Через скільки секунд бездіяльності автоматично вимикати режим вводу")
+        self.spin_auto_close_input_sec = _make_compact_seconds_spinbox(
+            5,
+            300,
+            int(config.get("auto_close_input_sec", 20) or 20),
+            tr("input.auto_close_sec_tip", "Через скільки секунд бездіяльності автоматично вимикати режим вводу"),
         )
-        self.spin_auto_close_input_sec.setValue(max(5, min(300, int(config.get("auto_close_input_sec", 20) or 20))))
         timed_grid.addWidget(self.spin_auto_close_input_sec, 1, 2, Qt.AlignmentFlag.AlignVCenter)
         ex_col.addLayout(timed_grid)
 

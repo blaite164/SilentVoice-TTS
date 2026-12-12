@@ -114,6 +114,11 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
     padding: 6px 8px;
     font-size: 13px;
 }
+QSpinBox[compactSec="true"] {
+    border-radius: 7px;
+    padding: 0px 4px;
+    font-size: 12.5px;
+}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border: 1px solid #7C5CFF;
 }
@@ -124,10 +129,6 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
     background-color: #161925;
     color: #64748B;
     border: 1px solid #2B324A;
-}
-QSpinBox[compactSpin="true"] {
-    padding: 2px 8px;
-    border-radius: 7px;
 }
 QLineEdit[hotkeyField="true"] {
     font-weight: 700;
