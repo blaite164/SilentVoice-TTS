@@ -354,7 +354,7 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
                 self.assertNotEqual(win.stop_sound_btn.text(), "")
 
-                # Very short window -> Level 2 (small icon buttons side-by-side in 1 row)
+                # Very short window -> Level 2 (small 32x24 icon buttons side-by-side in 1 row)
                 win.resize(1300, 440)
                 app.processEvents()
                 self.assertEqual(win._sidebar_short_level, 2)
@@ -362,25 +362,34 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.LeftToRight)
                 self.assertEqual(win.stop_sound_btn.text(), "")
                 self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
-                self.assertEqual(win.stop_sound_btn.width(), 38)
-                self.assertEqual(win.stop_sound_btn.height(), 32)
-                self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
-                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 32)
+                self.assertEqual(win.stop_sound_btn.width(), 32)
+                self.assertEqual(win.stop_sound_btn.height(), 24)
+                self.assertEqual(win.toggle_typing_sidebar_btn.width(), 32)
+                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 24)
                 self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
                 self.assertFalse(win.stop_sound_btn.icon().isNull())
                 self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
 
-                # Mini mode: buttons and filters match section buttons (38x32)
-                win._set_sidebar_always_mini(True)
+                # Even at minimum height 380px, status label does not overlap buttons and transitions are monotonic (no flicker)
+                win.resize(1300, 380)
                 app.processEvents()
-                nav_sz = win.nav_buttons[0].size()
-                self.assertEqual(nav_sz.width(), 38)
-                self.assertEqual(nav_sz.height(), 32)
-                self.assertEqual(win.sidebar_lang_combo.size(), nav_sz)
-                self.assertEqual(win.sidebar_gender_combo.size(), nav_sz)
-                self.assertEqual(win.toggle_typing_sidebar_btn.size(), nav_sz)
-                self.assertEqual(win.stop_sound_btn.size(), nav_sz)
-                win._set_sidebar_always_mini(False)
+                self.assertEqual(win._sidebar_short_level, 2)
+                self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
+                self.assertGreater(win._sb_action_card.y(), win._sb_filters_container.geometry().bottom())
+
+                down_levels = []
+                for h in range(650, 378, -5):
+                    win.resize(1300, h)
+                    app.processEvents()
+                    down_levels.append(win._sidebar_short_level)
+                self.assertEqual(down_levels, sorted(down_levels))
+
+                up_levels = []
+                for h in range(380, 652, 5):
+                    win.resize(1300, h)
+                    app.processEvents()
+                    up_levels.append(win._sidebar_short_level)
+                self.assertEqual(up_levels, sorted(up_levels, reverse=True))
 
                 # Hiding 3 sections frees vertical space -> at h=560 Level 0 fits again
                 for sec in ("hotkeys", "overlay", "obs"):

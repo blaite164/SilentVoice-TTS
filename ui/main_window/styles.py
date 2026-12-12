@@ -69,6 +69,9 @@ QPushButton.navBtn[active="true"] {
     border: 1px solid #8A84FF;
     font-weight: 700;
 }
+QPushButton.navBtn[compactH="true"] {
+    padding: 5px 11px;
+}
 /* Картки */
 QFrame.card {
     background-color: #262B3D;
