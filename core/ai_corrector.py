@@ -441,17 +441,17 @@ def _set_cached_thinking(key: Tuple[str, str], value: Any) -> None:
 
 
 def _gemini_thinking_config(model: str, level_override: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    if level_override:
-        return {"thinkingLevel": level_override}
     cache_key = ("gemini", model.lower())
     hit, cached = _get_cached_thinking(cache_key)
     if hit:
         return dict(cached) if isinstance(cached, dict) else None
+    if level_override:
+        return {"thinkingLevel": level_override}
     low = model.lower()
     if low.startswith(("gemini-2.5-flash-lite", "gemini-2.5-flash")):
         return {"thinkingBudget": 0}
     if low.startswith(
-        ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3-flash", "gemini-flash-lite-latest")
+        ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash", "gemini-flash-lite-latest")
     ):
         return {"thinkingLevel": "minimal"}
     if low.startswith(("gemini-3", "gemini-4", "gemini-flash-latest", "gemini-pro", "gemini-2.5-pro")):
@@ -483,9 +483,15 @@ def _call_gemini_once(
     }
     resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
     if resp.status_code == 400 and "thinkingConfig" in gen_cfg and "thinking" in _error_hint_text(resp):
-        gen_cfg.pop("thinkingConfig", None)
-        _set_cached_thinking(("gemini", model_id.lower()), None)
-        resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
+        if gen_cfg["thinkingConfig"].get("thinkingLevel") == "minimal":
+            gen_cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+            resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
+            if resp.status_code == 200:
+                _set_cached_thinking(("gemini", model_id.lower()), {"thinkingLevel": "low"})
+        if resp.status_code == 400:
+            gen_cfg.pop("thinkingConfig", None)
+            _set_cached_thinking(("gemini", model_id.lower()), None)
+            resp = sess.post(url, params={"key": api_key}, json=payload, proxies=proxies, timeout=eff_timeout)
     if resp.status_code != 200:
         hint = _error_hint_text(resp)
         msg = _friendly_ai_api_error(spec_title, resp)

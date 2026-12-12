@@ -769,11 +769,15 @@ class ReaderOcrTabMixin:
             if hasattr(self, "live_status_label"):
                 self.live_status_label.setText(f"⚠️ {clean_err[:55]}")
                 self.live_status_label.setToolTip(clean_err)
-            can_popup = getattr(self, "_is_foreground_for_popups", None)
-            if callable(can_popup) and can_popup():
-                from ui.dialogs import ErrorPopupDialog
+            notifier = getattr(self, "notify_error_or_defer", None)
+            if callable(notifier):
+                notifier(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"))
+            else:
+                can_popup = getattr(self, "_is_foreground_for_popups", None)
+                if callable(can_popup) and can_popup():
+                    from ui.dialogs import ErrorPopupDialog
 
-                ErrorPopupDialog(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"), self).show()
+                    ErrorPopupDialog(err_msg, tr("ocr.dl.error_title", "Помилка завантаження"), self).show()
 
     def _ensure_ocr_coordinator(self):
         if self._ocr_coordinator is None:

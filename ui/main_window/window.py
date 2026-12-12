@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -205,6 +206,10 @@ class MainWindow(
         self._ffmpeg_startup_checked = False
         self._ffmpeg_last_declined_voice: Optional[Tuple[str, str]] = None
         self._error_popup_open = False
+        self._pending_error_popup: Optional[Tuple[str, str]] = None
+        self._last_error_toast_ts: float = 0.0
+        self._tray_toast_kind: str = ""
+        self._flush_deferred_scheduled: bool = False
         self._pending_startup_update: Optional[Any] = None
         self._pending_crash_report_args: Optional[Dict[str, Any]] = None
         self._download_ui_state: Dict[str, Tuple[int, str]] = {}
@@ -1444,6 +1449,7 @@ class MainWindow(
         if not hasattr(self, "tray"):
             self.tray = QSystemTrayIcon(create_app_icon(), self)
             self.tray.activated.connect(self._on_tray_activated)
+            self.tray.messageClicked.connect(self._on_tray_message_clicked)
         self._rebuild_tray_menu()
         self.tray.show()
 
@@ -1533,7 +1539,7 @@ class MainWindow(
             self._ffmpeg_startup_checked = True
             QTimer.singleShot(650, self._maybe_prompt_ffmpeg_on_startup)
         if QApplication.platformName() != "offscreen":
-            QTimer.singleShot(250, self._flush_deferred_startup_dialogs)
+            self._schedule_flush_deferred_dialogs(delay_ms=250)
 
     def _maybe_prompt_ffmpeg_on_startup(self) -> None:
         if is_ffmpeg_installed() or not self.isVisible():
@@ -1600,7 +1606,36 @@ class MainWindow(
         self._apply_window_capture_protection()
         self._apply_native_win_icon()
         if QApplication.platformName() != "offscreen":
-            QTimer.singleShot(250, self._flush_deferred_startup_dialogs)
+            self._schedule_flush_deferred_dialogs(delay_ms=250)
+
+    def _on_tray_message_clicked(self) -> None:
+        """При натисканні на Windows-сповіщення у треї відкриває програму й показує очікуюче вікно помилки (якщо є)."""
+        self.restore_from_tray()
+        if QApplication.platformName() == "offscreen":
+            self._flush_deferred_startup_dialogs()
+        else:
+            self._schedule_flush_deferred_dialogs(delay_ms=80)
+
+    def _schedule_flush_deferred_dialogs(self, delay_ms: int = 250) -> None:
+        if getattr(self, "_flush_deferred_scheduled", False):
+            return
+        self._flush_deferred_scheduled = True
+        QTimer.singleShot(delay_ms, self._flush_deferred_startup_dialogs)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event is not None and event.type() == QEvent.Type.ActivationChange:
+            try:
+                is_active_visible = self.isVisible() and not self.isMinimized() and self.isActiveWindow()
+            except Exception:
+                is_active_visible = False
+            if is_active_visible and (
+                getattr(self, "_pending_error_popup", None) is not None
+                or getattr(self, "_pending_crash_report_args", None) is not None
+                or getattr(self, "_pending_startup_update", None) is not None
+            ):
+                if QApplication.platformName() != "offscreen":
+                    self._schedule_flush_deferred_dialogs(delay_ms=80)
 
     def _is_foreground_for_popups(self) -> bool:
         """Повертає True лише коли головне вікно (або його дочірній діалог) активне, не в треї та не перекрите іншою грою/програмою."""
@@ -1642,7 +1677,8 @@ class MainWindow(
         }
 
     def _flush_deferred_startup_dialogs(self) -> None:
-        """Показує відкладені стартові діалоги (краш-репорт / оновлення), коли головне вікно стало видимим."""
+        """Показує відкладені стартові діалоги (краш-репорт / помилку / оновлення), коли головне вікно стало видимим."""
+        self._flush_deferred_scheduled = False
         try:
             if not self.isVisible() or self.isMinimized():
                 return
@@ -1657,6 +1693,22 @@ class MainWindow(
                 CrashReportDialog(**crash_args, parent=self).exec()
             except Exception:
                 pass
+        pending_err = getattr(self, "_pending_error_popup", None)
+        if isinstance(pending_err, tuple) and len(pending_err) == 2 and not getattr(self, "_error_popup_open", False):
+            try:
+                still_vis_err = self.isVisible() and not self.isMinimized()
+            except Exception:
+                still_vis_err = False
+            if still_vis_err:
+                err_title, err_msg = pending_err
+                self._pending_error_popup = None
+                from ui.dialogs import ErrorPopupDialog
+
+                self._error_popup_open = True
+                try:
+                    ErrorPopupDialog(err_msg, err_title, self).exec()
+                finally:
+                    self._error_popup_open = False
         pending_rel = getattr(self, "_pending_startup_update", None)
         if pending_rel is not None:
             try:
@@ -1666,6 +1718,49 @@ class MainWindow(
             if still_visible:
                 self._pending_startup_update = None
                 self._open_update_dialog(initial_release=pending_rel)
+
+    def notify_error_or_defer(
+        self,
+        err_msg: str,
+        title: Optional[str] = None,
+        *,
+        allow_toast: bool = True,
+    ) -> None:
+        """Показує вікно помилки одразу (якщо програма активна на передньому плані) або відкладає до відкриття й надсилає неінвазивний Windows-тост у трей (якщо користувач не в грі/повноекранному режимі)."""
+        clean_err = str(err_msg or "").strip() or tr(
+            "tts.err.unknown",
+            "Невідома помилка озвучення (порожнє повідомлення від рушія).",
+        )
+        clean_title = str(title or "").strip() or tr("ui_441", "Помилка")
+        if self._is_foreground_for_popups():
+            self._pending_error_popup = None
+            if not getattr(self, "_error_popup_open", False):
+                from ui.dialogs import ErrorPopupDialog
+
+                self._error_popup_open = True
+                try:
+                    ErrorPopupDialog(clean_err, clean_title, self).exec()
+                finally:
+                    self._error_popup_open = False
+            return
+
+        self._pending_error_popup = (clean_title, clean_err)
+        tray_obj = getattr(self, "tray", None)
+        if allow_toast and tray_obj is not None and tray_obj.isVisible():
+            from core.win_api import is_foreground_game_or_fullscreen
+
+            if not is_foreground_game_or_fullscreen():
+                now = time.monotonic()
+                last_ts = float(getattr(self, "_last_error_toast_ts", 0.0) or 0.0)
+                if last_ts <= 0.0 or (now - last_ts) >= 15.0:
+                    self._last_error_toast_ts = now
+                    self._tray_toast_kind = "error"
+                    tray_obj.showMessage(
+                        f"SilentVoice — {clean_title}",
+                        clean_err[:180],
+                        QSystemTrayIcon.MessageIcon.Warning,
+                        5000,
+                    )
 
     def _save_main_window_geometry(self) -> None:
         geom = self.normalGeometry() if (self.isMinimized() or self.isMaximized()) else self.geometry()
@@ -1801,6 +1896,7 @@ class MainWindow(
                 except Exception:
                     pass
             self.hide()
+            self._tray_toast_kind = "minimize_info"
             self.tray.showMessage(
                 tr("ui_439", "SilentVoice продовжує працювати"),
                 tr("ui_f_021", "Натисніть {hk} у будь-який момент, щоб написати та озвучити текст.", hk=config.get('hotkey_toggle_input', 'Ctrl+Space')),
@@ -2104,14 +2200,7 @@ class MainWindow(
                 self._update_sidebar_compact_mode()
         if hasattr(self, "chk_download_bypass"):
             self.chk_download_bypass.setChecked(bool(config.get("use_download_bypass", True)))
-        if self._is_foreground_for_popups() and not getattr(self, "_error_popup_open", False):
-            from ui.dialogs import ErrorPopupDialog
-
-            self._error_popup_open = True
-            try:
-                ErrorPopupDialog(clean_err, tr("ui_441", "Помилка"), self).exec()
-            finally:
-                self._error_popup_open = False
+        self.notify_error_or_defer(clean_err, tr("ui_441", "Помилка"))
 
     def _on_external_quick_index(self, idx_1based: int) -> None:
         phrases = config.get("quick_phrases", [])

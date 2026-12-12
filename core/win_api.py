@@ -813,6 +813,10 @@ def _ensure_win32_game_prototypes() -> None:
         user32.GetCursorInfo.restype = wintypes.BOOL
         user32.InSendMessageEx.argtypes = [wintypes.LPVOID]
         user32.InSendMessageEx.restype = wintypes.DWORD
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.restype = ctypes.c_int
+        user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
         user32.RegisterClassExW.argtypes = [ctypes.c_void_p]
         user32.RegisterClassExW.restype = wintypes.ATOM
         user32.CreateWindowExW.argtypes = [
@@ -1106,6 +1110,67 @@ def is_foreground_game_active() -> bool:
     Borderless із захопленням курсора або процес із відомих ігрових бібліотек).
     """
     return probe_foreground_game_state()[0]
+
+
+def is_foreground_game_or_fullscreen() -> bool:
+    """
+    Визначає, чи зараз користувач у грі або в будь-якому сторонньому повноекранному додатку/відео,
+    де спливаючі системні сповіщення небажані.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        if is_foreground_game_active():
+            return True
+        _ensure_win32_game_prototypes()
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd or user32.IsIconic(hwnd):
+            return False
+
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if int(pid.value) == os.getpid():
+            return False
+
+        cls_buf = ctypes.create_unicode_buffer(64)
+        if user32.GetClassNameW(hwnd, cls_buf, 64) > 0:
+            if cls_buf.value in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "DV2ControlHost"):
+                return False
+
+        if user32.InSendMessageEx(None) == 0:
+            st = wintypes.DWORD(0)
+            if shell32.SHQueryUserNotificationState(ctypes.byref(st)) == 0:
+                if int(st.value) in (2, 3, 4):  # QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+                    return True
+
+        mon = user32.MonitorFromWindow(hwnd, _MONITOR_DEFAULTTONEAREST)
+        if mon:
+            mi = _MONITORINFO(cbSize=ctypes.sizeof(_MONITORINFO))
+            wr = wintypes.RECT()
+            if user32.GetMonitorInfoW(mon, ctypes.byref(mi)) and user32.GetWindowRect(hwnd, ctypes.byref(wr)):
+                m = mi.rcMonitor
+                w = mi.rcWork
+                covers_monitor = (
+                    wr.left <= m.left + 2
+                    and wr.top <= m.top + 2
+                    and wr.right >= m.right - 2
+                    and wr.bottom >= m.bottom - 2
+                )
+                if covers_monitor:
+                    work_differs = (
+                        w.left > m.left + 2
+                        or w.top > m.top + 2
+                        or w.right < m.right - 2
+                        or w.bottom < m.bottom - 2
+                    )
+                    if work_differs:
+                        return True
+                    style = int(user32.GetWindowLongW(hwnd, -16))  # GWL_STYLE
+                    if (style & 0x00C00000) == 0:  # WS_CAPTION absent
+                        return True
+    except Exception:
+        return False
+    return False
 
 
 class _GameMouseGuard:

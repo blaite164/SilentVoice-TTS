@@ -4005,6 +4005,51 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                 _call_ai_item({"provider": "gemini", "api_key": "AQ.bad", "model": GEMINI_AUTO_MODEL}, "hi", "p")
             self.assertEqual(fake_sess_402.post.call_count, 1)
 
+        # 2b. Manual gemini-3.6-flash uses low; HTTP 400 on minimal downgrades to low and caches it for Auto too
+        _THINKING_MODE_CACHE.clear()
+        sess_36 = MagicMock()
+        sess_36.post.return_value = _mk_resp(200, {"candidates": [{"content": {"parts": [{"text": "OK36"}]}}]})
+        with (
+            patch("core.ai_corrector.get_active_api_proxies", return_value=None),
+            patch("core.ai_corrector._get_ai_http_session", return_value=sess_36),
+        ):
+            self.assertEqual(
+                _call_ai_item({"provider": "gemini", "api_key": "AQ.k", "model": "gemini-3.6-flash"}, "hi", "p"),
+                "OK36",
+            )
+            self.assertEqual(
+                sess_36.post.call_args.kwargs["json"]["generationConfig"]["thinkingConfig"],
+                {"thinkingLevel": "low"},
+            )
+
+        _THINKING_MODE_CACHE.clear()
+        sess_downgrade = MagicMock()
+        sess_downgrade.post.side_effect = [
+            _mk_resp(400, {"error": {"message": "Thinking level minimal is not supported"}}),
+            _mk_resp(200, {"candidates": [{"content": {"parts": [{"text": "Recovered"}]}}]}),
+            _mk_resp(200, {"candidates": [{"content": {"parts": [{"text": "AutoReused"}]}}]}),
+        ]
+        with (
+            patch("core.ai_corrector.get_active_api_proxies", return_value=None),
+            patch("core.ai_corrector._get_ai_http_session", return_value=sess_downgrade),
+        ):
+            self.assertEqual(
+                _call_ai_item({"provider": "gemini", "api_key": "AQ.k", "model": "gemini-3.5-flash-lite"}, "hi", "p"),
+                "Recovered",
+            )
+            self.assertEqual(
+                sess_downgrade.post.call_args_list[1].kwargs["json"]["generationConfig"]["thinkingConfig"],
+                {"thinkingLevel": "low"},
+            )
+            self.assertEqual(
+                _call_ai_item({"provider": "gemini", "api_key": "AQ.k", "model": GEMINI_AUTO_MODEL}, "hi", "p"),
+                "AutoReused",
+            )
+            self.assertEqual(
+                sess_downgrade.post.call_args_list[2].kwargs["json"]["generationConfig"]["thinkingConfig"],
+                {"thinkingLevel": "low"},
+            )
+
         # 3. Provider thinking minimization & fallback cache (OpenAI gpt-5, OpenRouter, Z.ai, Ollama, local_api)
         _THINKING_MODE_CACHE.clear()
         fake_sess_think = MagicMock()
@@ -4253,6 +4298,173 @@ class TrayErrorSuppressionAndDeferredDialogsTests(unittest.TestCase):
         err_idx = captured_signals.index(("error", error_events[0]))
         self.assertEqual(captured_signals[err_idx - 1][0], "status")
         self.assertTrue(any(k == "status" and v.startswith("⚠️ ") for k, v in captured_signals[:err_idx]))
+
+        # 9. Windows tray notification when backgrounded & NOT in game/fullscreen, throttled, click opens popup
+        from PySide6.QtWidgets import QSystemTrayIcon
+
+        dummy._pending_error_popup = None
+        dummy._last_error_toast_ts = 0.0
+        dummy._tray_toast_kind = ""
+        dummy._flush_deferred_scheduled = False
+        dummy.tray = MagicMock()
+        dummy.tray.isVisible.return_value = True
+        dummy.isVisible.return_value = False
+        dummy.isMinimized.return_value = False
+        dummy.restore_from_tray = MagicMock(side_effect=lambda: dummy.isVisible.__setattr__("return_value", True))
+
+        with patch("core.win_api.is_foreground_game_or_fullscreen", return_value=False):
+            dummy._on_tts_error("Edge-TTS timeout error 1")
+            dummy._on_tts_error("Edge-TTS timeout error 2")
+
+        dummy.tray.showMessage.assert_called_once()
+        toast_args = dummy.tray.showMessage.call_args[0]
+        self.assertIn("SilentVoice", toast_args[0])
+        self.assertEqual(toast_args[2], QSystemTrayIcon.MessageIcon.Warning)
+        self.assertEqual(dummy._pending_error_popup[1], "Edge-TTS timeout error 2")
+
+        # When in game/fullscreen -> NO tray toast, but still saved as pending
+        dummy.tray.showMessage.reset_mock()
+        dummy._last_error_toast_ts = 0.0
+        with patch("core.win_api.is_foreground_game_or_fullscreen", return_value=True):
+            dummy._on_tts_error("Error during fullscreen game")
+        dummy.tray.showMessage.assert_not_called()
+        self.assertEqual(dummy._pending_error_popup[1], "Error during fullscreen game")
+
+        # Clicking Windows toast restores window and shows pending ErrorPopupDialog
+        with patch("ui.dialogs.ErrorPopupDialog") as mock_err_dlg:
+            dummy._on_tray_message_clicked()
+            dummy.restore_from_tray.assert_called_once()
+            mock_err_dlg.assert_called_once()
+            self.assertEqual(mock_err_dlg.call_args[0][0], "Error during fullscreen game")
+            mock_err_dlg.return_value.exec.assert_called_once()
+        self.assertIsNone(dummy._pending_error_popup)
+
+        # Defer error when hidden -> flush when window becomes visible via _flush_deferred_startup_dialogs
+        dummy.isVisible.return_value = False
+        with patch("core.win_api.is_foreground_game_or_fullscreen", return_value=True):
+            dummy._on_tts_error("Error waiting for window open")
+        with patch("ui.dialogs.ErrorPopupDialog") as mock_err_dlg:
+            dummy.isVisible.return_value = True
+            dummy._flush_deferred_startup_dialogs()
+            mock_err_dlg.assert_called_once()
+            self.assertEqual(mock_err_dlg.call_args[0][0], "Error waiting for window open")
+            mock_err_dlg.return_value.exec.assert_called_once()
+        self.assertIsNone(dummy._pending_error_popup)
+
+    def test_is_foreground_game_or_fullscreen_cases(self) -> None:
+        import os
+        from unittest.mock import MagicMock, patch
+        import core.win_api as wa
+
+        fake_user32 = MagicMock()
+        fake_shell32 = MagicMock()
+        fake_kernel32 = MagicMock()
+        fake_user32.GetForegroundWindow.return_value = 12345
+        fake_user32.IsIconic.return_value = 0
+        fake_user32.InSendMessageEx.return_value = 0
+        fake_user32.MonitorFromWindow.return_value = 999
+        fake_user32.GetMonitorInfoW.return_value = 1
+        fake_user32.GetWindowRect.return_value = 1
+
+        def _fake_pid(hwnd, byref_pid):
+            byref_pid._obj.value = os.getpid() + 100
+
+        fake_user32.GetWindowThreadProcessId.side_effect = _fake_pid
+
+        # Helper to simulate ctypes structures populated by Win32 calls
+        def _run_case(*, class_name: str, quns: int, win_rect, mon_rect, work_rect, style: int, game_active: bool = False):
+            def _fake_cls(hwnd, buf, n):
+                buf.value = class_name
+                return len(class_name)
+
+            def _fake_quns(byref_st):
+                byref_st._obj.value = quns
+                return 0
+
+            def _fake_mon(mon, ptr):
+                mi = ctypes.cast(ptr, ctypes.POINTER(wa._MONITORINFO)).contents
+                mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom = mon_rect
+                mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom = work_rect
+                return 1
+
+            def _fake_wr(hwnd, byref_wr):
+                wr = ctypes.cast(byref_wr, ctypes.POINTER(wa.wintypes.RECT)).contents
+                wr.left, wr.top, wr.right, wr.bottom = win_rect
+                return 1
+
+            fake_user32.GetClassNameW.side_effect = _fake_cls
+            fake_shell32.SHQueryUserNotificationState.side_effect = _fake_quns
+            fake_user32.GetMonitorInfoW.side_effect = _fake_mon
+            fake_user32.GetWindowRect.side_effect = _fake_wr
+            fake_user32.GetWindowLongW.return_value = style
+
+            with (
+                patch.object(wa, "user32", fake_user32),
+                patch.object(wa, "shell32", fake_shell32),
+                patch.object(wa, "kernel32", fake_kernel32),
+                patch.object(wa, "_WIN32_GAME_PROTOS_READY", True),
+                patch.object(wa, "is_foreground_game_active", return_value=game_active),
+            ):
+                return wa.is_foreground_game_or_fullscreen()
+
+        import ctypes
+
+        # 1. Desktop (Progman) -> False even if rect covers monitor
+        self.assertFalse(
+            _run_case(
+                class_name="Progman",
+                quns=5,
+                win_rect=(0, 0, 1920, 1080),
+                mon_rect=(0, 0, 1920, 1080),
+                work_rect=(0, 0, 1920, 1040),
+                style=0,
+            )
+        )
+        # 2. Normal maximized browser/window (stops at work area above taskbar, QUNS_ACCEPTS_NOTIFICATIONS=5) -> False
+        self.assertFalse(
+            _run_case(
+                class_name="Chrome_WidgetWin_1",
+                quns=5,
+                win_rect=(0, 0, 1920, 1040),
+                mon_rect=(0, 0, 1920, 1080),
+                work_rect=(0, 0, 1920, 1040),
+                style=0x00C00000,
+            )
+        )
+        # 3. Fullscreen YouTube / video (covers full monitor while taskbar occupies bottom) -> True
+        self.assertTrue(
+            _run_case(
+                class_name="Chrome_WidgetWin_1",
+                quns=5,
+                win_rect=(0, 0, 1920, 1080),
+                mon_rect=(0, 0, 1920, 1080),
+                work_rect=(0, 0, 1920, 1040),
+                style=0x00C00000,
+            )
+        )
+        # 4. QUNS_BUSY (2) -> True
+        self.assertTrue(
+            _run_case(
+                class_name="Chrome_WidgetWin_1",
+                quns=2,
+                win_rect=(100, 100, 1000, 800),
+                mon_rect=(0, 0, 1920, 1080),
+                work_rect=(0, 0, 1920, 1040),
+                style=0x00C00000,
+            )
+        )
+        # 5. Game active -> True
+        self.assertTrue(
+            _run_case(
+                class_name="GameWnd",
+                quns=5,
+                win_rect=(0, 0, 800, 600),
+                mon_rect=(0, 0, 1920, 1080),
+                work_rect=(0, 0, 1920, 1040),
+                style=0x00C00000,
+                game_active=True,
+            )
+        )
 
 
 if __name__ == "__main__":

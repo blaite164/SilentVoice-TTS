@@ -1163,7 +1163,10 @@ class AudioSystemPageMixin:
                 self.live_status_label.setToolTip(clean_msg)
             if hasattr(self, "chk_download_bypass"):
                 self.chk_download_bypass.setChecked(bool(config.get("use_download_bypass", True)))
-            if show_popup:
+            notifier = getattr(self, "notify_error_or_defer", None)
+            if callable(notifier):
+                notifier(clean_msg or msg, tr("ui_420", "Помилка встановлення VB-Cable"))
+            elif show_popup:
                 from ui.dialogs import ErrorPopupDialog
 
                 ErrorPopupDialog(msg, tr("ui_420", "Помилка встановлення VB-Cable"), self).exec()
@@ -1448,6 +1451,7 @@ class AudioSystemPageMixin:
             pass
         try:
             if getattr(self, "tray", None) is not None and self.tray.isVisible():
+                self._tray_toast_kind = "update_done"
                 self.tray.showMessage(
                     "SilentVoice TTS",
                     tr(

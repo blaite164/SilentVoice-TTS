@@ -237,16 +237,22 @@ def _console_excepthook(exc_type, exc_value, exc_tb) -> None:
             and not active_win.isMinimized()
             and type(active_win).__name__ not in ("ScreenOverlayWindow", "FallbackInputWindow")
         )
-        if can_show_popup:
+        if qapp is not None:
             import traceback
-            from ui.dialogs import ErrorPopupDialog
 
             err_msg = str(exc_value).strip() or "".join(traceback.format_exception(exc_type, exc_value, exc_tb)).strip()
-            _EXCEPTHOOK_DIALOG_OPEN = True
-            try:
-                ErrorPopupDialog(err_msg, tr("err.system_title", "Системна помилка")).exec()
-            finally:
-                _EXCEPTHOOK_DIALOG_OPEN = False
+            if can_show_popup:
+                from ui.dialogs import ErrorPopupDialog
+
+                _EXCEPTHOOK_DIALOG_OPEN = True
+                try:
+                    ErrorPopupDialog(err_msg, tr("err.system_title", "Системна помилка")).exec()
+                finally:
+                    _EXCEPTHOOK_DIALOG_OPEN = False
+            else:
+                main_win = qapp.property("_main_window")
+                if main_win is not None and hasattr(main_win, "notify_error_or_defer"):
+                    main_win.notify_error_or_defer(err_msg, tr("err.system_title", "Системна помилка"))
     except Exception:
         pass
 
@@ -634,6 +640,7 @@ def main() -> int:
             sync_default_quick_phrases_for_lang("en")
 
     window = MainWindow()
+    app.setProperty("_main_window", window)
     app.aboutToQuit.connect(_gc_timer.stop)
     app.aboutToQuit.connect(window.force_quit_app)
     ipc_bridge = _IpcShowBridge(app)

@@ -247,11 +247,14 @@ class TtsLocalTabMixin:
             self.save_tts_audio_btn.setText("💾")
             can_popup = getattr(self, "_is_foreground_for_popups", None)
             show_popup = bool(can_popup()) if callable(can_popup) else True
+            notifier = getattr(self, "notify_error_or_defer", None)
             if err:
                 err_txt = str(err).strip()
                 self.live_status_label.setText(tr("tts.status.synth_error", "Помилка синтезу"))
                 self.live_status_label.setToolTip(err_txt)
-                if show_popup:
+                if callable(notifier):
+                    notifier(err_txt, tr("common.error", "Помилка"))
+                elif show_popup:
                     QMessageBox.warning(self, tr("common.error", "Помилка"), str(err))
                 return
             ok, info = res if isinstance(res, tuple) and len(res) == 2 else (False, "")
@@ -268,7 +271,9 @@ class TtsLocalTabMixin:
                 info_txt = str(info).strip()
                 self.live_status_label.setText(tr("tts.status.synth_error", "Помилка синтезу"))
                 self.live_status_label.setToolTip(info_txt)
-                if show_popup:
+                if callable(notifier):
+                    notifier(info_txt, tr("common.error", "Помилка"))
+                elif show_popup:
                     QMessageBox.warning(self, tr("common.error", "Помилка"), str(info))
 
         run_in_background(self, _worker, _done)
