@@ -168,6 +168,24 @@ QPushButton#successBtn:pressed {
     background-color: #047857;
     border-color: #A7F3D0;
 }
+QPushButton#accentBtn {
+    background-color: #2D354E;
+    color: #F8FAFC;
+    border: 1px solid #635BFF;
+}
+QPushButton#accentBtn:hover {
+    background-color: #3A4368;
+    border-color: #8C85FF;
+}
+QPushButton#accentBtn:pressed {
+    background-color: #222840;
+    border-color: #A5B4FC;
+}
+QPushButton#accentBtn:disabled {
+    background-color: #252A38;
+    color: #7C8499;
+    border-color: #343B50;
+}
 QCheckBox {
     color: #CBD5E1;
     font-size: 13px;

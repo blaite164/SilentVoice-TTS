@@ -515,7 +515,7 @@ class VoiceSamplesDialog(QDialog):
         btns_row.addWidget(ref_btn, 1)
 
         res_btn = QPushButton(tr("dlg.clone_demo.play_result", "▶ Результат клонування"))
-        res_btn.setObjectName("primaryBtn")
+        res_btn.setObjectName("accentBtn")
         res_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         res_btn.setStyleSheet("QPushButton { padding: 6px 12px; font-size: 12.5px; }")
         res_btn.clicked.connect(
@@ -572,7 +572,7 @@ class VoiceSamplesDialog(QDialog):
             r_lay.addWidget(use_btn)
 
         play_btn = QPushButton("▶")
-        play_btn.setObjectName("primaryBtn")
+        play_btn.setObjectName("accentBtn")
         play_btn.setFixedSize(34, 28)
         play_btn.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; }")
         play_btn.setToolTip(tr("dlg_003", "▶ Прослухати"))
@@ -638,7 +638,7 @@ class VoiceSamplesDialog(QDialog):
                 btn.setText("📥")
                 if self._allow_install:
                     btn.setToolTip(tr("ov.samples.install_btn", "Встановити"))
-                btn.setObjectName("primaryBtn" if self._allow_install else "")
+                btn.setObjectName("")
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 
@@ -1721,7 +1721,7 @@ class OnlineVoiceSamplesDialog(QDialog):
         r_lay.addWidget(name_lbl, 1)
 
         play_btn = QPushButton("▶")
-        play_btn.setObjectName("primaryBtn")
+        play_btn.setObjectName("accentBtn")
         play_btn.setFixedSize(34, 28)
         play_btn.setStyleSheet("QPushButton { padding: 0px; font-size: 13px; }")
         play_btn.setToolTip(tr("dlg_003", "▶ Прослухати"))

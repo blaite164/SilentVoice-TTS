@@ -3763,7 +3763,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                     self.assertEqual(len(btns), 3)
                     use_btn, play_btn, del_btn = btns
                     _assert_btn_bg_and_press(use_btn, "#10b981", "#047857")
-                    _assert_btn_bg_and_press(play_btn, "#635bff", "#453ec8")
+                    _assert_btn_bg_and_press(play_btn, "#2d354e", "#222840")
                     _assert_btn_bg_and_press(del_btn, "#2e364c", "#1b2030")
 
                     # Switch to "Приклад клонування"
@@ -3774,7 +3774,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                     self.assertEqual(len(demo_btns), 2)
                     ref_btn, res_btn = demo_btns
                     _assert_btn_bg_and_press(ref_btn, "#2e364c", "#1b2030")
-                    _assert_btn_bg_and_press(res_btn, "#635bff", "#453ec8")
+                    _assert_btn_bg_and_press(res_btn, "#2d354e", "#222840")
                 finally:
                     dlg_clone.close()
                     dlg_clone.deleteLater()
@@ -3786,7 +3786,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                     app.processEvents()
                     piper_btns = [b for b in dlg_piper._container.findChildren(QPushButton)]
                     self.assertEqual(len(piper_btns), 2)
-                    _assert_btn_bg_and_press(piper_btns[0], "#635bff", "#453ec8")
+                    _assert_btn_bg_and_press(piper_btns[0], "#2d354e", "#222840")
                     _assert_btn_bg_and_press(piper_btns[1], "#2e364c", "#1b2030")
                 finally:
                     dlg_piper.close()
@@ -3799,7 +3799,7 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                     app.processEvents()
                     online_btns = [b for b in dlg_online._container.findChildren(QPushButton)]
                     self.assertEqual(len(online_btns), 1)
-                    _assert_btn_bg_and_press(online_btns[0], "#635bff", "#453ec8")
+                    _assert_btn_bg_and_press(online_btns[0], "#2d354e", "#222840")
                 finally:
                     dlg_online.close()
                     dlg_online.deleteLater()
