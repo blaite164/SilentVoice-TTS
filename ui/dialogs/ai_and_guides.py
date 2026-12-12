@@ -443,7 +443,7 @@ class ApiGuideDialog(QDialog):
             ),
         }
 
-    def __init__(self, provider: Optional[str] = None, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, provider: Optional[str] = None, parent: Optional[QWidget] = None, *, prefer_ai: bool = False) -> None:
         super().__init__(parent)
         self.setModal(False)
         self.setWindowModality(Qt.WindowModality.NonModal)
@@ -471,8 +471,10 @@ class ApiGuideDialog(QDialog):
         cards_lay.setSpacing(12)
 
         for prov_key in providers_to_show:
-            if prov_key in guides:
+            use_ai_spec = (prefer_ai and prov_key in AI_PROVIDERS) or (prov_key not in guides)
+            if not use_ai_spec:
                 hdr_text, body_html, btn_label, url = guides[prov_key]
+                extra_btn = None
             else:
                 spec = AI_PROVIDERS[prov_key]
                 hdr_text = tr(f"ai.guide.{prov_key}.title", str(spec["guide_title"]))
@@ -497,8 +499,6 @@ class ApiGuideDialog(QDialog):
                         tr(f"ai.guide.{prov_key}.models_btn", str(spec["guide_models_btn"])),
                         str(spec["guide_models_url"]),
                     )
-            if prov_key in guides:
-                extra_btn = None
             cards_lay.addWidget(
                 self._make_card(
                     hdr_text,

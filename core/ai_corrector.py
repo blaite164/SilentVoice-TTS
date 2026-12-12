@@ -61,11 +61,12 @@ AI_PROVIDERS: Dict[str, Dict[str, Any]] = {
         "title": "OpenAI API",
         "default_model": "gpt-4o-mini",
         "needs_key": True,
-        "guide_title": "🤖 Як отримати API ключ для OpenAI",
+        "guide_title": "🤖 Як отримати API ключ для OpenAI (AI-коректор)",
         "guide_html": (
-            "1. Відкрийте <b>platform.openai.com/api-keys</b>.\n"
-            "2. Натисніть <b>+ Create new secret key</b> та скопіюйте ключ (<code>sk-...</code>).\n"
-            "3. Вставте ключ у поле <b>API ключ</b> у блоці OpenAI API."
+            "1. Відкрийте <b>platform.openai.com/api-keys</b> та увійдіть.\n"
+            "2. Натисніть <b>+ Create new secret key</b> та скопіюйте ключ (<code>sk-...</code>) у поле <b>API ключ</b> у блоці OpenAI API.\n"
+            "3. <b>Оплата:</b> OpenAI API платний (підписка ChatGPT Plus не підходить) — поповніть баланс у <b>Billing</b> (зазвичай від $5).\n"
+            "4. <b>Модель:</b> для виправлення тексту найоптимальніше обрати <b>gpt-4o-mini</b>, <b>gpt-4.1-mini</b> або <b>gpt-4.1-nano</b>."
         ),
         "guide_btn": "Відкрити OpenAI API Keys",
         "guide_url": "https://platform.openai.com/api-keys",

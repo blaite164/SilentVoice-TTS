@@ -438,8 +438,8 @@ class AiTabMixin:
             guide_btn.clicked.connect(
                 lambda checked=False, p=prov_key: open_non_modal_dialog(
                     self,
-                    ("api_guide", p),
-                    lambda prov=p: self._create_api_guide_dialog(prov),
+                    ("ai_api_guide", p),
+                    lambda prov=p: self._create_api_guide_dialog(prov, prefer_ai=True),
                 )
             )
             top_r.addWidget(guide_btn)
@@ -759,10 +759,10 @@ class AiTabMixin:
             ready = has_model and (not spec.get("needs_key", True) or bool(str(item.get("api_key", "")).strip()))
         btn.setVisible(ready)
 
-    def _create_api_guide_dialog(self, provider_key: str):
+    def _create_api_guide_dialog(self, provider_key: str, *, prefer_ai: bool = False):
         from ui.dialogs import ApiGuideDialog
 
-        return ApiGuideDialog(provider_key, self)
+        return ApiGuideDialog(provider_key, self, prefer_ai=prefer_ai)
 
     def _open_ai_test_dialog(self, item_id: str) -> None:
         from ui.dialogs import AICorrectorTestDialog

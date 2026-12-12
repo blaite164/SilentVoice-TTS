@@ -3973,6 +3973,20 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
             dlg.close()
             dlg.deleteLater()
 
+        dlg_tts_oai = ApiGuideDialog(provider="openai")
+        dlg_llm_oai = ApiGuideDialog(provider="openai", prefer_ai=True)
+        try:
+            tts_labels = " ".join(lbl.text() for lbl in dlg_tts_oai.findChildren(QLabel))
+            llm_labels = " ".join(lbl.text() for lbl in dlg_llm_oai.findChildren(QLabel))
+            self.assertIn("tts-1", tts_labels)
+            self.assertIn("gpt-4o-mini", llm_labels)
+            self.assertNotIn("tts-1", llm_labels)
+        finally:
+            dlg_tts_oai.close()
+            dlg_tts_oai.deleteLater()
+            dlg_llm_oai.close()
+            dlg_llm_oai.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
