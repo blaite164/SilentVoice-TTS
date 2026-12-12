@@ -1295,9 +1295,9 @@ class MainWindow(
 
         cur = str(self.ai_add_combo.currentData() or "")
         lang = str(config.get("app_language", "uk")).lower()
-        hidden_add_providers = {"groq"}
-        ru_order = ("zai", "openrouter", "ollama", "local_api", "deepseek", "gemini", "openai")
-        default_order = ("gemini", "zai", "ollama", "local_api", "openrouter", "deepseek", "openai")
+        hidden_add_providers = {"groq", "zai"}
+        ru_order = ("openrouter", "ollama", "local_api", "deepseek", "gemini", "openai")
+        default_order = ("gemini", "ollama", "local_api", "openrouter", "deepseek", "openai")
         order = ru_order if lang == "ru" else default_order
         keys = [k for k in order if k in AI_PROVIDERS and k not in hidden_add_providers]
         for k in AI_PROVIDERS.keys():
@@ -1305,11 +1305,6 @@ class MainWindow(
                 keys.append(k)
         ai_add_labels: Dict[str, str] = {
             "gemini": tr("ai.add.gemini", "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)"),
-            "zai": (
-                tr("ai.add.zai_ru", "Z.ai API — GLM (безкоштовно: glm-4.5-flash, доступно в РФ)")
-                if lang == "ru"
-                else tr("ai.add.zai", "Z.ai API — GLM (безкоштовно: glm-4.5-flash)")
-            ),
             "openrouter": tr("ai.add.openrouter", "OpenRouter API"),
             "ollama": tr("ai.add.ollama", "Ollama (локально, безкоштовно)"),
             "local_api": tr("ai.add.local_api", "Інший локальний сервер (LM Studio, llama.cpp)"),

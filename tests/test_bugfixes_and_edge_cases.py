@@ -2278,7 +2278,8 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys)
                 self.assertNotIn("mistral", ai_uk_keys)
-                self.assertEqual(ai_uk_keys[:4], ["gemini", "zai", "ollama", "local_api"])
+                self.assertNotIn("zai", ai_uk_keys)
+                self.assertEqual(ai_uk_keys[:4], ["gemini", "ollama", "local_api", "openrouter"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~бесплатно: Flash-Lite, есть лимиты)")
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
@@ -2306,9 +2307,9 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_ru_keys)
                 self.assertNotIn("mistral", ai_ru_keys)
-                self.assertEqual(ai_ru_keys[:2], ["zai", "openrouter"])
+                self.assertNotIn("zai", ai_ru_keys)
+                self.assertEqual(ai_ru_keys[:2], ["openrouter", "ollama"])
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
-                self.assertIn("доступно в РФ", ai_by_key["zai"])
                 self.assertIn("доступно в РФ", ai_by_key["deepseek"])
 
             set_ui_language("uk")
@@ -2325,7 +2326,8 @@ class WarmupAndDspOptimizationTests(unittest.TestCase):
                 ai_by_key = {dummy.ai_add_combo.itemData(i): dummy.ai_add_combo.itemText(i) for i in range(dummy.ai_add_combo.count())}
                 self.assertNotIn("groq", ai_uk_keys2)
                 self.assertNotIn("mistral", ai_uk_keys2)
-                self.assertEqual(ai_uk_keys2[:3], ["gemini", "zai", "ollama"])
+                self.assertNotIn("zai", ai_uk_keys2)
+                self.assertEqual(ai_uk_keys2[:3], ["gemini", "ollama", "local_api"])
                 self.assertEqual(ai_by_key["gemini"], "Google Gemini API (~безкоштовно: Flash-Lite, є ліміти)")
                 self.assertEqual(ai_by_key["openrouter"], "OpenRouter API")
 
