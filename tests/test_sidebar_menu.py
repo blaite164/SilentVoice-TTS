@@ -321,6 +321,62 @@ class SidebarContextMenuTests(unittest.TestCase):
                 win.close()
                 win.deleteLater()
 
+    def test_two_level_vertical_sidebar_adapts_to_height_and_hidden_sections(self) -> None:
+        from PySide6.QtWidgets import QBoxLayout
+
+        app = QApplication.instance() or QApplication([])
+        state, fake_get, fake_set, fake_update = self._make_state_patches()
+        with (
+            patch.object(config, "get", side_effect=fake_get),
+            patch.object(config, "set", side_effect=fake_set),
+            patch.object(config, "update", side_effect=fake_update),
+            patch.object(config, "schedule_save", lambda *a, **k: None),
+            patch.object(config, "save", lambda *a, **k: None),
+        ):
+            win = MainWindow()
+            try:
+                win.show()
+                # Tall window -> Level 0 (hint label visible, stacked buttons)
+                win.resize(1300, 760)
+                app.processEvents()
+                win._update_sidebar_compact_mode(force=True)
+                app.processEvents()
+                self.assertEqual(win._sidebar_short_level, 0)
+                self.assertFalse(win.sidebar_hk_label.isHidden())
+                self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
+                self.assertNotEqual(win.stop_sound_btn.text(), "")
+
+                # Medium-short window (would touch filters with 2-line status reserve) -> Level 1 (hint hidden, buttons stacked)
+                win.resize(1300, 560)
+                app.processEvents()
+                self.assertEqual(win._sidebar_short_level, 1)
+                self.assertTrue(win.sidebar_hk_label.isHidden())
+                self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
+                self.assertNotEqual(win.stop_sound_btn.text(), "")
+
+                # Very short window -> Level 2 (small icon buttons side-by-side in 1 row)
+                win.resize(1300, 440)
+                app.processEvents()
+                self.assertEqual(win._sidebar_short_level, 2)
+                self.assertTrue(win.sidebar_hk_label.isHidden())
+                self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.LeftToRight)
+                self.assertEqual(win.stop_sound_btn.text(), "")
+                self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
+                self.assertFalse(win.stop_sound_btn.icon().isNull())
+                self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
+
+                # Hiding 3 sections frees vertical space -> at h=560 Level 0 fits again
+                for sec in ("hotkeys", "overlay", "obs"):
+                    win._toggle_sidebar_section(sec)
+                win.resize(1300, 560)
+                app.processEvents()
+                self.assertEqual(win._sidebar_short_level, 0)
+                self.assertFalse(win.sidebar_hk_label.isHidden())
+                self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
+            finally:
+                win.close()
+                win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

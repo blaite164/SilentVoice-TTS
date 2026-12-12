@@ -3850,6 +3850,35 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
                 dlg_clone_guide.deleteLater()
             app.processEvents()
 
+    def test_ocr_copy_button_keeps_single_icon_without_duplicate_emoji(self) -> None:
+        from PySide6.QtWidgets import QApplication
+        from ui.overlay_window.input_window import FallbackInputWindow
+
+        app = QApplication.instance() or QApplication([])
+        _ = app
+        win = FallbackInputWindow(ocr_mode=True)
+        try:
+            win.input_edit.setPlainText("OCR sample text")
+            self.assertEqual(win.copy_btn.text(), "")
+            self.assertFalse(win.copy_btn.icon().isNull())
+
+            win._on_copy_clicked()
+            self.assertEqual(win.copy_btn.text(), "✓")
+            self.assertTrue(win.copy_btn.icon().isNull())
+
+            win._copy_feedback_timer.stop()
+            win._reset_copy_btn_icon()
+            self.assertEqual(win.copy_btn.text(), "")
+            self.assertFalse(win.copy_btn.icon().isNull())
+
+            win.retranslate_ui()
+            for btn in (win.reaction_btn, win.copy_btn, win.send_btn, win.repeat_btn, win.stop_btn):
+                self.assertEqual(btn.text(), "")
+                self.assertFalse(btn.icon().isNull())
+        finally:
+            win.close()
+            win.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QCursor, QGuiApplication
+from PySide6.QtGui import QAction, QCursor, QFontMetrics, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QSystemTrayIcon,
     QTextEdit,
@@ -442,6 +443,9 @@ class MainWindow(
         self.right_sidebar = sidebar
         self._sidebar_compact = False
         self._sidebar_short_h = False
+        self._sidebar_short_level = 0
+        self._sb_full_btn_h = 30
+        self._sb_lvl0_base_h = 175
         sb_layout = QVBoxLayout(sidebar)
         sb_layout.setContentsMargins(8, 12, 8, 12)
         sb_layout.setSpacing(6)
@@ -602,28 +606,35 @@ class MainWindow(
         self.sidebar_hk_label.setStyleSheet("color: #E2E8F0; font-size: 11px;")
         ac_lay.addWidget(self.sidebar_hk_label)
 
+        self._sb_ac_btns_row = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        self._sb_ac_btns_row.setContentsMargins(0, 0, 0, 0)
+        self._sb_ac_btns_row.setSpacing(6)
+
         self.toggle_typing_sidebar_btn = QPushButton(tr("ui_109", "⌨️ Почати писати"))
         self.toggle_typing_sidebar_btn.setProperty("class", "primaryBtn")
         self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 8px;")
+        self.toggle_typing_sidebar_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.toggle_typing_sidebar_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle_typing_sidebar_btn.setToolTip(
             tr("ui_110", "Вмикає режим набору тексту прямо поверх екрана.\n"
             "Надрукуйте фразу на клавіатурі та натисніть Enter, щоб озвучити її.")
         )
         self.toggle_typing_sidebar_btn.clicked.connect(self._on_manual_toggle_typing)
-        ac_lay.addWidget(self.toggle_typing_sidebar_btn)
+        self._sb_ac_btns_row.addWidget(self.toggle_typing_sidebar_btn)
 
         self.stop_sound_btn = QPushButton(tr("ui_111", "⏹ Зупинити голос"))
         self.stop_sound_btn._full_text = tr("ui_111", "⏹ Зупинити голос")  # type: ignore[attr-defined]
         self.stop_sound_btn._icon_text = "⏹"  # type: ignore[attr-defined]
         self.stop_sound_btn.setProperty("class", "dangerBtn")
         self.stop_sound_btn.setStyleSheet("padding: 7px 8px;")
+        self.stop_sound_btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.stop_sound_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stop_sound_btn.setToolTip(
             tr("ui_112", "Зупиняє поточну фразу. Три швидкі кліки підряд очищають усю чергу.")
         )
         self.stop_sound_btn.clicked.connect(tts_manager.stop_current)
-        ac_lay.addWidget(self.stop_sound_btn)
+        self._sb_ac_btns_row.addWidget(self.stop_sound_btn)
+        ac_lay.addLayout(self._sb_ac_btns_row)
 
         self.live_done_label = QLabel("")
         self.live_done_label.setWordWrap(True)
@@ -722,6 +733,7 @@ class MainWindow(
                     0,
                 )
                 self.switch_page(next_idx)
+        self._update_sidebar_compact_mode(force=True)
 
     def _set_sidebar_always_mini(self, enabled: bool) -> None:
         """Вмикає або вимикає постійний міні-режим бокової панелі."""
@@ -776,19 +788,68 @@ class MainWindow(
         finally:
             menu.deleteLater()
 
+    def _compute_sidebar_short_level(self) -> int:
+        """
+        Обчислює рівень вертикального стиснення блоку «Швидкі дії» (0, 1 або 2)
+        за фактичною висотою видимих розділів, фільтрів і запасом під 2 рядки статусу.
+        """
+        avail_h = self.right_sidebar.height() if self.right_sidebar.height() > 0 else self.height()
+        if avail_h <= 0:
+            return 0
+
+        sb_margins = self._sb_layout.contentsMargins()
+        sb_sp = max(0, self._sb_layout.spacing())
+        brand_h = max(self._sb_brand_title.sizeHint().height(), self._sb_brand_help_btn.sizeHint().height()) + 4
+        vis_nav_heights = [btn.sizeHint().height() for btn in self.nav_buttons if not btn.isHidden()]
+        donate_h = 0 if self.donate_btn.isHidden() else self.donate_btn.sizeHint().height()
+        filters_h = 0 if self._sb_filters_container.isHidden() else max(32, self._sb_filters_container.sizeHint().height())
+
+        top_items = 1 + len(vis_nav_heights) + (0 if self.donate_btn.isHidden() else 1) + (0 if self._sb_filters_container.isHidden() else 1)
+        top_h = sb_margins.top() + brand_h + sum(vis_nav_heights) + donate_h + filters_h + sb_sp * max(0, top_items - 1)
+
+        fm_status = QFontMetrics(self.live_status_label.font())
+        fm_done = QFontMetrics(self.live_done_label.font())
+        two_lines_h = fm_status.lineSpacing() + fm_done.lineSpacing() + 4
+        cur_status_h = (
+            (self.live_done_label.sizeHint().height() if self.live_done_label.text().strip() else 0)
+            + (self.live_status_label.sizeHint().height() if self.live_status_label.text().strip() else 0)
+        )
+        status_reserve_h = max(two_lines_h, cur_status_h, 30)
+
+        if self._sidebar_short_level == 0 and not self._sidebar_compact:
+            card_hint_h = self._sb_action_card.sizeHint().height()
+            if card_hint_h > cur_status_h:
+                self._sb_lvl0_base_h = card_hint_h - cur_status_h
+        if self._sidebar_short_level < 2 and not self._sidebar_compact:
+            self._sb_full_btn_h = max(26, self.toggle_typing_sidebar_btn.sizeHint().height(), self.stop_sound_btn.sizeHint().height())
+        btn_h = max(26, int(getattr(self, "_sb_full_btn_h", 30)))
+
+        # Запас 12px до фільтрів / верхніх елементів + висота картки з резервом під 2 рядки статусу
+        safety_gap = 12
+        remaining_for_card = avail_h - top_h - sb_margins.bottom() - safety_gap
+        h_level0 = int(getattr(self, "_sb_lvl0_base_h", 175)) + status_reserve_h
+        h_level1 = 12 + (2 * btn_h + 4) + status_reserve_h + 4 * 2
+
+        if remaining_for_card >= h_level0:
+            return 0
+        if remaining_for_card >= h_level1:
+            return 1
+        return 2
+
     def _update_sidebar_compact_mode(self, force: bool = False) -> None:
-        """При фізичній ширині < 1138px або режимі «Міні завжди» звужує бокове меню до іконок; при висоті <= 773px лишає в «Швидких діях» лише 2 кнопки і статус під ними."""
+        """При фізичній ширині < 1138px або режимі «Міні завжди» звужує бокове меню до іконок; по висоті адаптує «Швидкі дії» у 2 рівні."""
         if not hasattr(self, "right_sidebar"):
             return
         dpr = max(1.0, float(self.devicePixelRatioF()))
         phys_w = round(self.width() * dpr)
-        phys_h = round(self.height() * dpr)
         always_mini = bool(config.get("sidebar_always_mini", False))
         compact = always_mini or (phys_w < 1138)
-        short_h = phys_h <= 773
-        if not force and compact == self._sidebar_compact and short_h == self._sidebar_short_h:
+        short_level = 0 if compact else self._compute_sidebar_short_level()
+        short_h = short_level > 0
+        if not force and compact == self._sidebar_compact and short_level == self._sidebar_short_level:
             return
         self._sidebar_compact = compact
+        self._sidebar_short_level = short_level
         self._sidebar_short_h = short_h
 
         if compact:
@@ -818,6 +879,8 @@ class MainWindow(
             )
             self._sb_ac_lay.setContentsMargins(0, 0, 0, 0)
             self._sb_ac_lay.setSpacing(4)
+            self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.TopToBottom)
+            self._sb_ac_btns_row.setSpacing(4)
             self._sb_ac_title.setVisible(False)
             self._sb_ac_help_btn.setVisible(False)
             self.sidebar_hk_label.setVisible(False)
@@ -851,14 +914,23 @@ class MainWindow(
             self._sb_action_card.setStyleSheet("")
             self._sb_ac_lay.setContentsMargins(7, 6 if short_h else 9, 7, 6 if short_h else 9)
             self._sb_ac_lay.setSpacing(4 if short_h else 6)
-            self._sb_ac_title.setVisible(not short_h)
-            self._sb_ac_help_btn.setVisible(not short_h)
-            self.sidebar_hk_label.setVisible(not short_h)
+            self._sb_ac_title.setVisible(short_level == 0)
+            self._sb_ac_help_btn.setVisible(short_level == 0)
+            self.sidebar_hk_label.setVisible(short_level == 0)
             self.live_done_label.setVisible(bool(self.live_done_label.text().strip()))
             self.live_status_label.setVisible(True)
-            apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_full_text", self.stop_sound_btn.text()), 15, split_leading=True)
-            self.stop_sound_btn.setStyleSheet("padding: 7px 8px;")
-            self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 8px;")
+            if short_level >= 2:
+                self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.LeftToRight)
+                self._sb_ac_btns_row.setSpacing(6)
+                apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 17)
+                self.stop_sound_btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
+                self.toggle_typing_sidebar_btn.setStyleSheet("padding: 6px 0px; text-align: center; border-radius: 8px;")
+            else:
+                self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.TopToBottom)
+                self._sb_ac_btns_row.setSpacing(4 if short_h else 6)
+                apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_full_text", self.stop_sound_btn.text()), 15, split_leading=True)
+                self.stop_sound_btn.setStyleSheet("padding: 7px 8px;")
+                self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 8px;")
 
         self._update_typing_sidebar_btn(bool(getattr(self, "_typing_btn_active", False)))
         if hasattr(self, "pages"):
@@ -1187,6 +1259,7 @@ class MainWindow(
             btn.style().unpolish(btn)
             btn.style().polish(btn)
         self._update_sidebar_filters_visibility(index)
+        self._update_sidebar_compact_mode()
         if index != 0 and hasattr(self, "test_voice_reaction_controller"):
             self.test_voice_reaction_controller.close_picker()
         if index == 1 and hasattr(self, "history_list"):
@@ -1338,6 +1411,7 @@ class MainWindow(
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._update_sidebar_compact_mode()
         if not getattr(self, "_post_show_tasks_scheduled", False) and QApplication.platformName() != "offscreen":
             QTimer.singleShot(30, self._schedule_post_show_tasks)
         if not getattr(self, "_first_run_help_scheduled", False) and not bool(config.get("first_run_help_shown", False)):
@@ -1652,15 +1726,17 @@ class MainWindow(
         if not hasattr(self, "toggle_typing_sidebar_btn"):
             return
         compact = bool(getattr(self, "_sidebar_compact", False))
+        icon_only = compact or (int(getattr(self, "_sidebar_short_level", 0)) >= 2)
+        icon_px = 18 if compact else 17
         if active:
-            if compact:
-                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "🟢", 18)
+            if icon_only:
+                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "🟢", icon_px)
             else:
                 apply_emoji_button_icon(self.toggle_typing_sidebar_btn, tr("ui_440", "🟢 Завершити набір"), 15, split_leading=True)
             self.toggle_typing_sidebar_btn.setProperty("class", "successBtn")
         else:
-            if compact:
-                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "⌨️", 18)
+            if icon_only:
+                apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "⌨️", icon_px)
             else:
                 apply_emoji_button_icon(self.toggle_typing_sidebar_btn, tr("ui_109", "⌨️ Почати писати"), 15, split_leading=True)
             self.toggle_typing_sidebar_btn.setProperty("class", "primaryBtn")
@@ -1851,6 +1927,7 @@ class MainWindow(
         self.sidebar_hk_label.setText(
             tr("ui_f_022", "Натисніть <b>{hk_toggle}</b>, введіть текст і натисніть <b>{hk_send}</b> (<b>{hk_cancel}</b> — відміна).", hk_toggle=hk_toggle, hk_send=hk_send, hk_cancel=hk_cancel)
         )
+        self._update_sidebar_compact_mode()
         if hasattr(self, "toggle_typing_sidebar_btn"):
             self.toggle_typing_sidebar_btn.setToolTip(
                 tr("ui_f_023", "Вмикає режим набору тексту прямо поверх екрана ({hk_toggle}).\nНадрукуйте фразу на клавіатурі та натисніть {hk_send}, щоб озвучити її.", hk_toggle=hk_toggle, hk_send=hk_send)

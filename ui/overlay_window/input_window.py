@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QGuiApplication,
+    QIcon,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -416,19 +417,23 @@ class FallbackInputWindow(QWidget):
 
     def retranslate_ui(self) -> None:
         """Оновлює всі тексти і підказки інтерактивного вікна вводу при зміні мови інтерфейсу на льоту."""
-        self.reaction_btn.setText("🎭")
+        apply_emoji_button_icon(self.reaction_btn, "🎭", 14)
         self.reaction_btn.setToolTip(tr("overlay.reaction_btn_tooltip", "Звукові команди та реакції (/ \\ | • Tab — вставити)"))
-        self.copy_btn.setText("📋")
+        if self._copy_feedback_timer.isActive():
+            self.copy_btn.setIcon(QIcon())
+            self.copy_btn.setText("✓")
+        else:
+            apply_emoji_button_icon(self.copy_btn, "📋", 14)
         self.copy_btn.setToolTip(tr("ocr.window.copy_tooltip", "Скопіювати текст (або виділену частину)"))
-        self.send_btn.setText("🔊")
+        apply_emoji_button_icon(self.send_btn, "🔊", 14)
         self.send_btn.setToolTip(
             tr("ocr.window.speak_tooltip", "Озвучити текст (або виділену частину) (Enter)")
             if self._ocr_mode
             else tr("overlay.speak_tooltip", "Озвучити написаний текст (Enter)")
         )
-        self.repeat_btn.setText("🔁")
+        apply_emoji_button_icon(self.repeat_btn, "🔁", 14)
         self.repeat_btn.setToolTip(tr("overlay.repeat_tooltip", "Повторити останню озвучену фразу"))
-        self.stop_btn.setText("🛑")
+        apply_emoji_button_icon(self.stop_btn, "🛑", 14)
         self.stop_btn.setToolTip(tr("overlay.stop_tooltip", "Зупинити поточну фразу. Три швидкі кліки очистять усю чергу."))
         self.close_btn.setText("✕")
         self.close_btn.setToolTip(tr("overlay.close_tooltip", "Закрити вікно (Esc)"))
@@ -449,7 +454,7 @@ class FallbackInputWindow(QWidget):
             self.input_edit.setFocus()
 
     def _reset_copy_btn_icon(self) -> None:
-        self.copy_btn.setText("📋")
+        apply_emoji_button_icon(self.copy_btn, "📋", 14)
 
     def _selected_or_all_text(self) -> str:
         cursor = self.input_edit.textCursor()
@@ -465,6 +470,7 @@ class FallbackInputWindow(QWidget):
             cb = QGuiApplication.clipboard()
             if cb is not None:
                 cb.setText(txt)
+            self.copy_btn.setIcon(QIcon())
             self.copy_btn.setText("✓")
             self._copy_feedback_timer.start()
         self.input_edit.setFocus()
