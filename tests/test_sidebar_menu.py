@@ -354,7 +354,7 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
                 self.assertNotEqual(win.stop_sound_btn.text(), "")
 
-                # Very short window -> Level 2 (elastic 32x24..38x32 icon buttons side-by-side in 1 row; other buttons stay elastic)
+                # Very short window -> Level 2 (full-width equal buttons side-by-side in 1 row, elastic height 24..32; other buttons stay elastic)
                 win.resize(1300, 460)
                 app.processEvents()
                 self.assertEqual(win._sidebar_short_level, 2)
@@ -362,23 +362,23 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.LeftToRight)
                 self.assertEqual(win.stop_sound_btn.text(), "")
                 self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
-                self.assertEqual(win.stop_sound_btn.width(), 38)
+                self.assertGreater(win.stop_sound_btn.width(), 55)
+                self.assertLessEqual(abs(win.stop_sound_btn.width() - win.toggle_typing_sidebar_btn.width()), 1)
                 self.assertEqual(win.stop_sound_btn.height(), 32)
-                self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
                 self.assertEqual(win.toggle_typing_sidebar_btn.height(), 32)
                 self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
                 self.assertFalse(win.stop_sound_btn.icon().isNull())
                 self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
 
-                # At synced minimum height, width stays 38px, height flexes (24..32px), and 2-line status never overlaps
+                # At synced minimum height, buttons stay full-width, height flexes (24..32px), and 2-line status never overlaps
                 win._on_tts_status_changed("⏳ Підготовка голосу (Silero TTS v5)...")
                 app.processEvents()
                 min_h = win.minimumHeight()
                 win.resize(1300, min_h)
                 app.processEvents()
                 self.assertEqual(win._sidebar_short_level, 2)
-                self.assertEqual(win.stop_sound_btn.width(), 38)
-                self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
+                self.assertGreater(win.stop_sound_btn.width(), 55)
+                self.assertLessEqual(abs(win.stop_sound_btn.width() - win.toggle_typing_sidebar_btn.width()), 1)
                 self.assertGreaterEqual(win.stop_sound_btn.height(), 24)
                 self.assertLessEqual(win.stop_sound_btn.height(), 32)
                 self.assertTrue(win.live_status_label.isVisible())
@@ -407,6 +407,36 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win._sidebar_short_level, 0)
                 self.assertFalse(win.sidebar_hk_label.isHidden())
                 self.assertEqual(win._sb_ac_btns_row.direction(), QBoxLayout.Direction.TopToBottom)
+            finally:
+                win.close()
+                win.deleteLater()
+
+    def test_initial_layout_buttons_settled_before_show(self) -> None:
+        app = QApplication.instance() or QApplication([])
+        state, fake_get, fake_set, fake_update = self._make_state_patches()
+        with (
+            patch.object(config, "get", side_effect=fake_get),
+            patch.object(config, "set", side_effect=fake_set),
+            patch.object(config, "update", side_effect=fake_update),
+            patch.object(config, "schedule_save", lambda *a, **k: None),
+            patch.object(config, "save", lambda *a, **k: None),
+        ):
+            win = MainWindow()
+            try:
+                pre_level = win._sidebar_short_level
+                pre_nav = win.nav_buttons[0].size()
+                pre_don = win.donate_btn.size()
+                pre_stop = win.stop_sound_btn.size()
+                pre_tog = win.toggle_typing_sidebar_btn.size()
+
+                win.show()
+                app.processEvents()
+
+                self.assertEqual(win._sidebar_short_level, pre_level)
+                self.assertEqual(win.nav_buttons[0].size(), pre_nav)
+                self.assertEqual(win.donate_btn.size(), pre_don)
+                self.assertEqual(win.stop_sound_btn.size(), pre_stop)
+                self.assertEqual(win.toggle_typing_sidebar_btn.size(), pre_tog)
             finally:
                 win.close()
                 win.deleteLater()

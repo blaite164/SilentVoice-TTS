@@ -286,10 +286,17 @@ class MainWindow(
             self._schedule_post_show_tasks()
 
     def _finalize_initial_layout(self) -> None:
-        """Полірує стилі й активує лейаути до показу вікна, щоб прибрати стрибок висоти на першому кадрі."""
+        """Полірує стилі й активує лейаути до показу вікна, щоб прибрати стрибок висоти/кнопок на першому кадрі."""
         _polish_widget_tree(self)
         _activate_layout_tree(self)
         app = QApplication.instance()
+        if app is not None:
+            app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            app.sendPostedEvents()
+        self._update_sidebar_compact_mode(force=True)
+        if hasattr(self, "right_sidebar"):
+            _polish_widget_tree(self.right_sidebar)
+        _activate_layout_tree(self)
         if app is not None:
             app.sendPostedEvents(None, QEvent.Type.LayoutRequest)
             app.sendPostedEvents()
@@ -805,7 +812,11 @@ class MainWindow(
         Обчислює рівень вертикального стиснення блоку «Швидкі дії» (0, 1 або 2)
         за інваріантною базовою висотою розділів, фільтрів, резервом під 2 рядки статусу та гістерезисом (без мерехтіння).
         """
-        avail_h = self.right_sidebar.height() if self.right_sidebar.height() > 0 else self.height()
+        avail_h = (
+            self.right_sidebar.height()
+            if (self.isVisible() and self.right_sidebar.isVisible() and self.right_sidebar.height() > 0)
+            else self.height()
+        )
         if avail_h <= 0:
             return 0
 
@@ -965,12 +976,12 @@ class MainWindow(
                 self._sb_ac_btns_wrap.setMaximumHeight(32)
                 self._sb_ac_btns_wrap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
                 self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.LeftToRight)
-                self._sb_ac_btns_row.setSpacing(8)
-                self._sb_ac_btns_row.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
+                self._sb_ac_btns_row.setSpacing(7)
+                self._sb_ac_btns_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
                 for b in (self.toggle_typing_sidebar_btn, self.stop_sound_btn):
                     b.setMinimumSize(38, 24)
-                    b.setMaximumSize(38, 32)
-                    b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+                    b.setMaximumSize(16777215, 32)
+                    b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
                 apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 16)
                 self.stop_sound_btn.setStyleSheet("padding: 7px 0px; text-align: center; border-radius: 8px;")
                 self.toggle_typing_sidebar_btn.setStyleSheet("padding: 7px 0px; text-align: center; border-radius: 8px;")
@@ -993,6 +1004,7 @@ class MainWindow(
         if hasattr(self, "pages"):
             self._update_sidebar_filters_visibility(self.pages.currentIndex())
         self._sync_sidebar_minimum_height(compact)
+        _activate_layout_tree(self.right_sidebar)
 
     def _sync_sidebar_status_heights(self) -> None:
         """Оновлює мінімальну висоту рядків статусу під кнопками, щоб 2-рядковий текст не наїжджав на кнопки."""
