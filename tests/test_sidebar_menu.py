@@ -363,12 +363,24 @@ class SidebarContextMenuTests(unittest.TestCase):
                 self.assertEqual(win.stop_sound_btn.text(), "")
                 self.assertEqual(win.toggle_typing_sidebar_btn.text(), "")
                 self.assertEqual(win.stop_sound_btn.width(), 38)
-                self.assertEqual(win.stop_sound_btn.height(), 28)
+                self.assertEqual(win.stop_sound_btn.height(), 32)
                 self.assertEqual(win.toggle_typing_sidebar_btn.width(), 38)
-                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 28)
+                self.assertEqual(win.toggle_typing_sidebar_btn.height(), 32)
                 self.assertGreater(win.live_status_label.y(), win._sb_ac_btns_wrap.geometry().bottom())
                 self.assertFalse(win.stop_sound_btn.icon().isNull())
                 self.assertFalse(win.toggle_typing_sidebar_btn.icon().isNull())
+
+                # Mini mode: buttons and filters match section buttons (38x32)
+                win._set_sidebar_always_mini(True)
+                app.processEvents()
+                nav_sz = win.nav_buttons[0].size()
+                self.assertEqual(nav_sz.width(), 38)
+                self.assertEqual(nav_sz.height(), 32)
+                self.assertEqual(win.sidebar_lang_combo.size(), nav_sz)
+                self.assertEqual(win.sidebar_gender_combo.size(), nav_sz)
+                self.assertEqual(win.toggle_typing_sidebar_btn.size(), nav_sz)
+                self.assertEqual(win.stop_sound_btn.size(), nav_sz)
+                win._set_sidebar_always_mini(False)
 
                 # Hiding 3 sections frees vertical space -> at h=560 Level 0 fits again
                 for sec in ("hotkeys", "overlay", "obs"):

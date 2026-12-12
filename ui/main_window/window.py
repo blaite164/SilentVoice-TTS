@@ -851,6 +851,7 @@ class MainWindow(
         short_level = 0 if compact else self._compute_sidebar_short_level()
         short_h = short_level > 0
         if not force and compact == self._sidebar_compact and short_level == self._sidebar_short_level:
+            self._sync_sidebar_minimum_height(compact)
             return
         self._sidebar_compact = compact
         self._sidebar_short_level = short_level
@@ -874,9 +875,9 @@ class MainWindow(
             )
             self._sb_filters_row.setDirection(QBoxLayout.Direction.TopToBottom)
             self.sidebar_lang_combo.setFixedWidth(38)
-            self.sidebar_lang_combo.setFixedHeight(26)
+            self.sidebar_lang_combo.setFixedHeight(32)
             self.sidebar_gender_combo.setFixedWidth(38)
-            self.sidebar_gender_combo.setFixedHeight(26)
+            self.sidebar_gender_combo.setFixedHeight(32)
             # У вузькому режимі прибираємо фон і рамку блоку «Швидкі дії» — лишаються тільки кнопки
             self._sb_action_card.setStyleSheet(
                 "QFrame#sbActionCard { background: transparent; border: none; }"
@@ -894,8 +895,8 @@ class MainWindow(
             self.live_done_label.setVisible(False)
             self.live_status_label.setVisible(False)
             for b in (self.toggle_typing_sidebar_btn, self.stop_sound_btn):
-                b.setMinimumSize(0, 30)
-                b.setMaximumSize(16777215, 30)
+                b.setMinimumSize(38, 32)
+                b.setMaximumSize(16777215, 32)
                 b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 18)
             self.stop_sound_btn.setStyleSheet("padding: 4px 0px; text-align: center; border-radius: 8px;")
@@ -933,16 +934,16 @@ class MainWindow(
             if short_level >= 2:
                 self._sb_layout.setContentsMargins(6, 8, 6, 8)
                 self._sb_layout.setSpacing(4)
-                self._sb_ac_btns_wrap.setFixedHeight(28)
+                self._sb_ac_btns_wrap.setFixedHeight(32)
                 self._sb_ac_btns_row.setDirection(QBoxLayout.Direction.LeftToRight)
                 self._sb_ac_btns_row.setSpacing(8)
                 self._sb_ac_btns_row.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter)
                 for b in (self.toggle_typing_sidebar_btn, self.stop_sound_btn):
-                    b.setFixedSize(38, 28)
+                    b.setFixedSize(38, 32)
                     b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-                apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 15)
-                self.stop_sound_btn.setStyleSheet("padding: 0px; text-align: center; border-radius: 7px;")
-                self.toggle_typing_sidebar_btn.setStyleSheet("padding: 0px; text-align: center; border-radius: 7px;")
+                apply_emoji_button_icon(self.stop_sound_btn, getattr(self.stop_sound_btn, "_icon_text", "⏹"), 16)
+                self.stop_sound_btn.setStyleSheet("padding: 0px; text-align: center; border-radius: 8px;")
+                self.toggle_typing_sidebar_btn.setStyleSheet("padding: 0px; text-align: center; border-radius: 8px;")
             else:
                 self._sb_ac_btns_wrap.setMinimumHeight(0)
                 self._sb_ac_btns_wrap.setMaximumHeight(16777215)
@@ -960,6 +961,25 @@ class MainWindow(
         self._update_typing_sidebar_btn(bool(getattr(self, "_typing_btn_active", False)))
         if hasattr(self, "pages"):
             self._update_sidebar_filters_visibility(self.pages.currentIndex())
+        self._sync_sidebar_minimum_height(compact)
+
+    def _sync_sidebar_minimum_height(self, compact: bool) -> None:
+        """Тримає мінімальну висоту головного вікна достатньою для видимих розділів, фільтрів і кнопок швидких дій."""
+        if not hasattr(self, "right_sidebar"):
+            return
+        vis_nav = sum(1 for btn in self.nav_buttons if not btn.isHidden())
+        has_filters = hasattr(self, "_sb_filters_container") and not self._sb_filters_container.isHidden()
+        if compact:
+            # 38x32 кнопки розділів, 38x32 donate, два фільтри 38x32 у 2 ряди, дві кнопки 38x32
+            needed = 16 + 24 + vis_nav * 32 + 32 + (68 if has_filters else 0) + 68 + 4 * (vis_nav + (4 if has_filters else 2))
+        else:
+            # 38px кнопки розділів, 36px donate, 32px фільтри, Level-2 картка (38x32 кнопки + статус)
+            needed = 16 + 28 + vis_nav * 38 + 36 + (32 if has_filters else 0) + 62 + 4 * (vis_nav + (3 if has_filters else 2))
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        max_allowed = max(380, int(screen.availableGeometry().height()) - 80) if screen is not None else 700
+        min_h = min(max_allowed, max(380, needed))
+        if self.minimumHeight() != min_h:
+            self.setMinimumHeight(min_h)
 
     def _get_default_test_phrase(self, lang: Optional[str] = None) -> str:
         """Повертає стандартну тестову фразу мовою вибраних голосів (app_language)."""
@@ -1752,7 +1772,7 @@ class MainWindow(
             return
         compact = bool(getattr(self, "_sidebar_compact", False))
         icon_only = compact or (int(getattr(self, "_sidebar_short_level", 0)) >= 2)
-        icon_px = 18 if compact else 15
+        icon_px = 18 if compact else 16
         if active:
             if icon_only:
                 apply_emoji_button_icon(self.toggle_typing_sidebar_btn, "🟢", icon_px)
