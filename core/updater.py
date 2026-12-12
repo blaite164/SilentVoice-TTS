@@ -29,7 +29,7 @@ from core.proxy_helper import get_active_api_proxies
 
 requests = lazy_module("requests")
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 _INNO_SUPPORTED_LANGS = {
     "en", "uk", "ar", "bg", "ca", "co", "cs", "da", "de", "es",
     "fi", "fr", "he", "hu", "hy", "it", "ja", "ko", "nl", "no",
