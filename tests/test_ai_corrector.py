@@ -11,8 +11,10 @@ from core.ai_corrector import (
     _call_ai_item,
     _clean_ai_output,
     _get_live_ai_timeout,
+    clear_ai_correction_cache,
     correct_text_with_ai,
     get_default_ai_prompt,
+    get_last_ai_edit_result,
 )
 
 
@@ -125,6 +127,66 @@ class AiCorrectorLiveCallTests(unittest.TestCase):
             res = correct_text_with_ai(r"\хаха привет, \тихо меня зовут дима")
 
         self.assertEqual(res, "[laughter] Привет, [whisper] меня зовут Дима")
+
+    def test_ai_correction_dedup_cache_and_tts_rate_limit_split_min_len(self) -> None:
+        from core.tts_manager import tts_manager
+
+        clear_ai_correction_cache()
+        item = {
+            "id": "ai_gem_cache",
+            "provider": "gemini",
+            "title": "Gemini",
+            "api_key": "k1",
+            "model": "gemini-3.5-flash-lite",
+        }
+        state = {
+            "ai_spellcheck_enabled": True,
+            "ai_items": [item],
+            "ai_primary_id": "ai_gem_cache",
+            "ai_fallback_id": "",
+            "app_language": "uk",
+            "ai_spellcheck_prompts": {"uk": "Fix spelling."},
+        }
+        calls: list[str] = []
+
+        def _fake_call(it, txt, prm):
+            calls.append(f"{it['model']}|{prm}|{txt}")
+            return "Привіт"
+
+        with (
+            patch("core.ai_corrector.config.get", side_effect=lambda k, d=None: state.get(k, d)),
+            patch("core.ai_corrector._call_ai_item", side_effect=_fake_call),
+        ):
+            self.assertEqual(correct_text_with_ai("привет"), "Привіт")
+            self.assertEqual(len(calls), 1)
+            # Repeating exact text hits LRU cache (0 LLM calls)
+            self.assertEqual(correct_text_with_ai("привет"), "Привіт")
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(get_last_ai_edit_result().get("route"), "cache")
+            # Re-speaking already-corrected text (e.g. from History) also hits cache
+            self.assertEqual(correct_text_with_ai("Привіт"), "Привіт")
+            self.assertEqual(len(calls), 1)
+            # Changing model or prompt invalidates cache
+            item["model"] = "gemini-3.6-flash"
+            self.assertEqual(correct_text_with_ai("привет"), "Привіт")
+            self.assertEqual(len(calls), 2)
+            state["ai_spellcheck_prompts"] = {"uk": "Fix strictly."}
+            self.assertEqual(correct_text_with_ai("привет"), "Привіт")
+            self.assertEqual(len(calls), 3)
+
+        self.assertEqual(
+            tts_manager._resolve_sentence_split_min_len("online:az1", {"online_item": {"provider": "azure"}}),
+            140,
+        )
+        self.assertEqual(
+            tts_manager._resolve_sentence_split_min_len("online:sb1", {"online_item": {"provider": "silero_bot"}}),
+            160,
+        )
+        self.assertEqual(
+            tts_manager._resolve_sentence_split_min_len("online:edge", {"online_item": {"provider": "edge"}}),
+            25,
+        )
+        self.assertEqual(tts_manager._resolve_sentence_split_min_len("piper"), 25)
 
 
 if __name__ == "__main__":

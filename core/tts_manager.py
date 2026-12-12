@@ -1599,6 +1599,28 @@ class TTSEngineManager(
             "force_noisy_gate": bool(force_noisy_gate),
         }
 
+    def _resolve_sentence_split_min_len(self, engine_id: str, snapshot: Optional[Dict[str, Any]] = None) -> int:
+        """Підбирає мінімальну довжину речення перед поділом з урахуванням RPM/лімітів провайдера."""
+        eng = str(engine_id or "").strip()
+        if not eng and isinstance(snapshot, dict):
+            eng = str(snapshot.get("engine", "") or "").strip()
+        if eng.startswith("online:"):
+            tag = eng.split(":", 1)[1] if ":" in eng else ""
+            prov = ""
+            online_snap = snapshot.get("online_item") if isinstance(snapshot, dict) else None
+            if isinstance(online_snap, dict):
+                prov = str(online_snap.get("provider", "") or "").strip().lower()
+            if not prov and tag:
+                for entry in config.get("online_items", []):
+                    if isinstance(entry, dict) and str(entry.get("id", "")).strip() == tag:
+                        prov = str(entry.get("provider", "") or "").strip().lower()
+                        break
+            if prov == "azure":
+                return 140
+            if prov == "silero_bot":
+                return 160
+        return 25
+
     def _prepare_tts_synth_text(self, text: str, snap: Optional[Dict[str, Any]] = None) -> str:
         """Застосовує словник вимови, нормалізацію чисел/знаків та базові наголоси перед синтезом."""
         s = snap if isinstance(snap, dict) else {}
@@ -2784,8 +2806,9 @@ class TTSEngineManager(
 
                                 self.status_changed.emit(tr("tts.status.ai_check", "🪄 AI перевірка орфографії..."))
                                 seg_text = correct_text_with_ai(seg_text)
+                            split_min_len = self._resolve_sentence_split_min_len(eff_eng_id, snapshot)
                             sub_chunks = (
-                                split_into_sentences_punct(seg_text)
+                                split_into_sentences_punct(seg_text, min_len=split_min_len)
                                 if split_enabled
                                 else [seg_text]
                             )
@@ -2943,8 +2966,9 @@ class TTSEngineManager(
                 else:
                     if eff_eng_id == "omnivoice" and bool(config.get("reaction_omnivoice_enabled", True)) and active_rc_specs:
                         text = expand_omnivoice_tags(text, specs=active_rc_specs, ui_lang=ui_lang_cur)
+                    split_min_len = self._resolve_sentence_split_min_len(eff_eng_id, snapshot)
                     chunks = (
-                        split_into_sentences_punct(text)
+                        split_into_sentences_punct(text, min_len=split_min_len)
                         if split_enabled
                         else [text]
                     )

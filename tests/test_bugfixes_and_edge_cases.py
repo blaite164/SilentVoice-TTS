@@ -104,6 +104,9 @@ class AiCorrectorFallbackTests(unittest.TestCase):
                 return "Виправлений текст"
             return "Запасний текст"
 
+        from core.ai_corrector import clear_ai_correction_cache
+
+        clear_ai_correction_cache()
         with (
             patch.object(config, "get", side_effect=lambda k, d=None: state.get(k, d)),
             patch("core.ai_corrector._call_ai_item", side_effect=_fake_call),
@@ -113,6 +116,7 @@ class AiCorrectorFallbackTests(unittest.TestCase):
             self.assertEqual(called_ids, ["ai_gemini_new"])
 
         # When primary fails, fallback item is used
+        clear_ai_correction_cache()
         called_ids.clear()
 
         def _fail_primary(item, text, prompt):

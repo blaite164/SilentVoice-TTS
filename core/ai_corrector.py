@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import threading
+from collections import OrderedDict
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.lazy_import import lazy_module
@@ -28,6 +29,42 @@ GEMINI_AUTO_CHAIN: tuple[tuple[str, str], ...] = (
 
 _THINKING_MODE_CACHE: Dict[Tuple[str, str], Any] = {}
 _THINKING_CACHE_LOCK = threading.Lock()
+
+_AI_CORRECTION_CACHE_MAX = 256
+_AI_CORRECTION_CACHE: OrderedDict[Tuple[Any, ...], Tuple[str, str]] = OrderedDict()
+_AI_CORRECTION_CACHE_LOCK = threading.Lock()
+
+
+def clear_ai_correction_cache() -> None:
+    """Очищає кеш повторних викликів AI-коректора в межах сесії."""
+    with _AI_CORRECTION_CACHE_LOCK:
+        _AI_CORRECTION_CACHE.clear()
+
+
+def _ai_item_cache_sig(item: Optional[Dict[str, Any]]) -> Tuple[str, str, str]:
+    if not isinstance(item, dict):
+        return ("", "", "")
+    return (
+        str(item.get("provider", "") or "").strip(),
+        str(item.get("model", "") or "").strip(),
+        str(item.get("base_url") or item.get("url") or "").strip().rstrip("/"),
+    )
+
+
+def _get_cached_ai_correction(key: Tuple[Any, ...]) -> Optional[Tuple[str, str]]:
+    with _AI_CORRECTION_CACHE_LOCK:
+        cached = _AI_CORRECTION_CACHE.get(key)
+        if cached is not None:
+            _AI_CORRECTION_CACHE.move_to_end(key)
+        return cached
+
+
+def _store_cached_ai_correction(key: Tuple[Any, ...], output: str, provider: str) -> None:
+    with _AI_CORRECTION_CACHE_LOCK:
+        _AI_CORRECTION_CACHE[key] = (output, provider)
+        _AI_CORRECTION_CACHE.move_to_end(key)
+        while len(_AI_CORRECTION_CACHE) > _AI_CORRECTION_CACHE_MAX:
+            _AI_CORRECTION_CACHE.popitem(last=False)
 
 
 class _NonRetryableAIError(RuntimeError):
@@ -1119,10 +1156,25 @@ def correct_text_with_ai(text: str) -> str:
     prim_item = next((x for x in items if str(x.get("id")) == prim_id), items[0])
     fb_item = next((x for x in items if str(x.get("id")) == fb_id), None) if fb_id else None
 
+    cache_scope = (prompt, _ai_item_cache_sig(prim_item), _ai_item_cache_sig(fb_item))
+    cached = _get_cached_ai_correction((clean, *cache_scope))
+    if cached is not None:
+        cached_out, cached_prov = cached
+        with _LAST_AI_EDIT_LOCK:
+            _LAST_AI_EDIT.update({"input": text, "output": cached_out, "provider": cached_prov, "route": "cache", "error": ""})
+        return cached_out
+
+    def _cache_success(res_text: str, res_prov: str) -> None:
+        _store_cached_ai_correction((clean, *cache_scope), res_text, res_prov)
+        res_clean = res_text.strip()
+        if res_clean and res_clean != clean:
+            _store_cached_ai_correction((res_clean, *cache_scope), res_text, res_prov)
+
     spans, tokens = _extract_protected_reaction_spans(clean)
     if not tokens:
         corrected, prov, route, err = _run_ai_single_call(clean, prompt, prim_item, fb_item)
         if corrected is not None:
+            _cache_success(corrected, prov)
             with _LAST_AI_EDIT_LOCK:
                 _LAST_AI_EDIT.update({"input": text, "output": corrected, "provider": prov, "route": route, "error": err})
             return corrected
@@ -1161,6 +1213,7 @@ def correct_text_with_ai(text: str) -> str:
             restored = corrected_masked
             for ph, tok in zip(placeholders, tokens):
                 restored = restored.replace(ph, tok, 1)
+            _cache_success(restored, prov)
             with _LAST_AI_EDIT_LOCK:
                 _LAST_AI_EDIT.update({"input": text, "output": restored, "provider": prov, "route": route, "error": err})
             return restored
@@ -1185,6 +1238,8 @@ def correct_text_with_ai(text: str) -> str:
             if i < len(tokens):
                 rebuilt.append(tokens[i])
         final_txt = re.sub(r"\s{2,}", " ", "".join(rebuilt)).strip()
+        if any_ok:
+            _cache_success(final_txt, prov)
         with _LAST_AI_EDIT_LOCK:
             _LAST_AI_EDIT.update({"input": text, "output": final_txt, "provider": prov if any_ok else "", "route": route if any_ok else "failed", "error": err})
         return final_txt
