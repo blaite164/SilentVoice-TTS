@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Updated `README.md`, `README.uk.md`, and `README.ru.md` with answer-first summaries, a TTS engine comparison table, a privacy and security overview, and a short FAQ.
+- Updated `README.md`, `README.uk.md`, `README.ru.md`, `docs/FAQ.md`, `docs/FAQ.uk.md`, `docs/FAQ.ru.md`, and `SECURITY.md` for `v1.3.0` (Screen OCR `Alt+Shift+Q`, Selected Text Reader `Alt+Shift+X`, Deepgram Aura-2, Local OpenAI-compatible TTS servers, `Alt+Shift` default hotkeys, `10 s` draft retention, and GitHub attestation / `SHA256SUMS.txt` verification details).
 
 ## [1.3.0] - 2026-12-13
 
