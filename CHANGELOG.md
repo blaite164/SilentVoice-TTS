@@ -7,18 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Updated `README.md`, `README.uk.md`, and `README.ru.md` with answer-first summaries, a TTS engine comparison table, a privacy and security overview, and a short FAQ.
+
+## [1.3.0] - 2026-12-13
+
 ### Added
-- Automatic `config.json.bak` backup and recovery on startup (`core/config.py`), preserving corrupted files as `config.corrupted.json` instead of silently resetting user settings.
-- Manual diagnostics export button (`🩺 Export diagnostics (.zip)`) and logs folder button in **Audio & System** (`core/app_logger.py`, `ui/main_window.py`) across all 7 UI languages.
-- SHA-256 verification for downloaded binary runtimes (`omnivoice-runtime`, `whisper.cpp`, `llama.cpp`) via `core/checksums.py`.
-- Multilingual FAQ & Troubleshooting guides (`docs/FAQ.md`, `docs/FAQ.uk.md`, `docs/FAQ.ru.md`).
-- PR/push CI workflow (`.github/workflows/ci.yml`), pinned dependency constraints (`requirements.lock.txt`), and frozen `--verify-imports` smoke verification in `build_installer.ps1` and `release.yml`.
-- Custom pronunciation replacement dictionary (`📖 Dictionary` / `WordReplacementsDialog`) preserving typed text in overlay/history/OBS while substituting words for TTS.
-- Collapsible **Voice Presets** dropdown after DSP cards (`core/voice_presets.py`) saving and restoring primary TTS, voice, DSP, and engine style parameters.
-- Per-phrase queue snapshot (`speak()`) and smart punctuation-free long-chunk splitting (`split_into_sentences_punct`).
-- Microsoft Azure TTS provider (`AzureSettingsDialog`, SSML speaking styles/intensity/roles & pitch) filtered automatically to style-capable languages.
+- Offline screen text recognition (PP-OCRv5) via `Alt+Shift+Q` supporting mixed Cyrillic and Latin text, tilted box deskewing, SHA-256 model integrity checks, a copy/speak results window, and optional auto-speak mode.
+- Selected text and clipboard TTS reader tab (`Alt+Shift+X`) with a dedicated voice, optional link stripping, and automatic pause/resume when speaking your own phrase.
+- Google Gemini "Auto (recommended)" cascade mode, reduced unnecessary thinking on supported models, and in-memory caching for repeated LLM spellcheck calls.
+- Isolated local TTS worker subprocess for warmup and inference (Silero, Piper, HolosTTS, TeraTTS) to keep the GUI responsive.
+- Automatic PyPI wheel updater for `edge-tts` and 114 built-in Edge voice previews.
+- Conflict-free `Alt+Shift` default hotkeys (`S` stop, `R` repeat, `G` game mode, `X` read selection, `Q` OCR) with conflict checks, triple-tap Stop to clear the full playback queue (single tap stops only the current phrase), and a drag-to-scroll tab strip.
+- Sidebar context menu to hide unused sections or lock always-mini mode, plus 2-level adaptive sidebar height.
+- Engine and voice pickers plus an "Apply to all voices" toggle in the voice preset editor.
+- Fullscreen-aware non-modal Windows tray error notifications (click to open details) and smooth translucent global tooltips.
+
+### Changed
+- Enabled the pure-NumPy Noise Gate by default on noisy local voices; removed the old English Silero model, Groq AI provider, and Gemini TTS online provider (stale config entries are cleaned automatically).
+- Restored Z.ai (GLM) models, tuned per-language AI provider order, and separated OpenAI LLM and OpenAI TTS setup guides.
+- Tuned two-stage sentence splitting so the first sentence starts playing immediately while following chunks on online voices (Azure, Silero Bot) group larger within rate limits.
+- Sped up startup by deferring hidden tabs, heavy imports, and audio device probing.
 
 ### Fixed
+- Matched MME stream sample rates to WASAPI with prefiltered downsampling to prevent clicks and stuttering on long phrases.
+- Rendered button emojis as HiDPI `QIcon`s to avoid Windows DirectWrite clipping, and fixed hover/pressed states in voice preview and cloning guide dialogs.
+- Hardened Edge-TTS disconnect retries, immediate cancel on Stop, accurate prefetch timing metrics, and clean worker shutdown.
+- Fixed live language switching issues, Polish translations, save-dialog scaling at 130%+ DPI, UI stutter while dragging DSP sliders, startup widget flashes, and cyclic GC crashes in background threads.
+- Improved updater release notes rendering, image links, translation speed, and badge icons.
+
+## [1.2.0] - 2026-12-06
+
+### Added
+- Language-aware Russian Qwen3-TTS model (`RU-Stress Q8_0`) with automatic Russian stress and homograph resolution (`RUAccent`) and updated Russian demo samples.
+- Microsoft Azure TTS (EN, DE, ES, FR) with SSML speaking styles, style intensity, roles, and pitch controls.
+- Deepgram Aura-2 TTS (EN, DE, ES, FR) and Local OpenAI-compatible TTS Server support (Kokoro-FastAPI, OpenedAI Speech, AllTalk) with offline presets.
+- Online Voice Previews dialog with ~190 built-in voice samples across all 7 languages (including Silero Bot), gender filtering, and external voice gallery links.
+- Custom pronunciation replacement dictionary (`WordReplacementsDialog`) preserving typed text in overlay, history, and OBS subtitles while changing spoken TTS output.
+- Voice Presets with 1-click switching, global hotkeys, dedicated DSP/style edit dialog, and drag-and-drop reordering.
+- Auto-close input mode on inactivity (20 s default when `<= 1` character is typed).
+- Automatic `config.json.bak` backup and recovery on startup (preserving corrupted files as `config.corrupted.json`), SHA-256 checksum verification for downloaded runtimes (`omnivoice-runtime`, `whisper.cpp`, `llama.cpp`), and one-click diagnostics export (`.zip` with logs only) in Audio & System.
+- External URL confirmation dialog with "Remember my choice", multilingual FAQ & Troubleshooting guides (`docs/FAQ.md`, `docs/FAQ.uk.md`, `docs/FAQ.ru.md`), PR/push CI workflow (`.github/workflows/ci.yml`), pinned `requirements.lock.txt`, and frozen `--verify-imports` checks.
+
+### Changed
+- Sorted online TTS and AI spellcheck menus by recommended options per language, placed custom cloned voices at the top of samples lists, updated provider guides (Azure, Deepgram, Fish Audio, ElevenLabs), and opened Telegram Silero Bot directly in the Telegram Mini App with DPAPI auto-connect.
+
+### Fixed
+- Prevented `Ctrl+Shift` and `Alt+Shift` hotkeys from triggering Windows keyboard layout switching, fixed a `KeyboardHookManager` ctypes crash, and ignored key-repeat events on held hotkeys.
+- Filtered localized Windows Sound Mapper / Primary Sound Driver entries and prioritized `CABLE Input` auto-selection after VB-Cable installation.
+- Added per-phrase queue snapshots, smart punctuation-free sentence splitting, Twitch Chat TTS voice list independence from the sidebar gender filter, frozen sample lookup and Fish Audio sync fixes, and scroll preservation when applying voice presets.
 - Fixed truncated video preview markdown and Download badge hex colors in `README.md` and `README.ru.md`.
 
 ## [1.1.1] - 2026-12-02
