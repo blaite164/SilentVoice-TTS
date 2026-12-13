@@ -541,9 +541,10 @@ def main() -> int:
     app.installEventFilter(_no_wheel_filter)
 
     try:
-        from ui.dialogs import install_global_dialog_centering
+        from ui.dialogs import install_global_dialog_centering, install_global_tooltips
 
         install_global_dialog_centering(app)
+        install_global_tooltips(app)
     except Exception:
         pass
 

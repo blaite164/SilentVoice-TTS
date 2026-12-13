@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import threading
@@ -9,7 +10,7 @@ import time
 import weakref
 import webbrowser
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import (
     QAbstractAnimation,
@@ -39,6 +40,8 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QTextDocument,
+    Qt as _QtGuiHelpers,
 )
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -998,6 +1001,317 @@ def install_global_dialog_centering(app: QApplication) -> None:
     flt = _DialogCenterEventFilter(app)
     app.installEventFilter(flt)
     setattr(app, "_dialog_center_filter", flt)
+
+
+class _SmoothToolTipBubble(QWidget):
+    """Глобальна підказка з прозорим фоном, гладким згладженим заокругленням і стабільним розміром."""
+
+    _BORDER_RADIUS = 8.0
+    _PAD_X = 14
+    _PAD_Y = 10
+    _MAX_TEXT_WIDTH = 420
+    _BG_COLOR = QColor("#191D2B")
+    _BORDER_COLOR = QColor("#635BFF")
+
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(self._PAD_X, self._PAD_Y, self._PAD_X, self._PAD_Y)
+        lay.setSpacing(0)
+
+        self._label = QLabel(self)
+        font = QFont("Segoe UI")
+        font.setPixelSize(13)
+        self._label.setFont(font)
+        self._label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self._label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._label.setStyleSheet(
+            "QLabel { background: transparent; border: none; color: #F8FAFC; "
+            "font-family: 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; "
+            "padding: 0px; margin: 0px; }"
+        )
+        lay.addWidget(self._label)
+
+    def show_tip(self, text: str, global_pos: QPoint) -> None:
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            self.hide()
+            return
+
+        is_rich = bool(_QtGuiHelpers.mightBeRichText(cleaned))
+        self._label.setTextFormat(Qt.TextFormat.RichText if is_rich else Qt.TextFormat.PlainText)
+
+        doc = QTextDocument(self)
+        doc.setDefaultFont(self._label.font())
+        doc.setDocumentMargin(0.0)
+        if is_rich:
+            doc.setHtml(cleaned)
+        else:
+            doc.setPlainText(cleaned)
+
+        ideal_w = max(1, math.ceil(doc.idealWidth()))
+        if ideal_w > self._MAX_TEXT_WIDTH:
+            self._label.setWordWrap(True)
+            text_w = self._MAX_TEXT_WIDTH
+            doc.setTextWidth(float(text_w))
+        else:
+            self._label.setWordWrap(False)
+            text_w = ideal_w
+            doc.setTextWidth(-1.0)
+
+        text_h = max(1, math.ceil(doc.size().height()))
+        box_w = text_w + 4
+        box_h = text_h + 2
+        self._label.setText(cleaned)
+        self._label.setFixedSize(box_w, box_h)
+
+        total_w = box_w + self._PAD_X * 2
+        total_h = box_h + self._PAD_Y * 2
+        self.setFixedSize(total_w, total_h)
+
+        screen = QGuiApplication.screenAt(global_pos) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+        else:
+            avail = QRect(0, 0, 1920, 1080)
+
+        margin = 8
+        x = global_pos.x() + 12
+        y = global_pos.y() + 20
+        if x + total_w > avail.right() - margin:
+            x = avail.right() - total_w - margin
+        if x < avail.left() + margin:
+            x = avail.left() + margin
+        if y + total_h > avail.bottom() - margin:
+            y = global_pos.y() - total_h - 10
+        if y < avail.top() + margin:
+            y = avail.top() + margin
+
+        self.move(x, y)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(1.0, 1.0, float(self.width()) - 2.0, float(self.height()) - 2.0)
+        path = QPainterPath()
+        path.addRoundedRect(rect, self._BORDER_RADIUS, self._BORDER_RADIUS)
+        painter.fillPath(path, self._BG_COLOR)
+        painter.setPen(QPen(self._BORDER_COLOR, 1.25))
+        painter.drawPath(path)
+
+
+class _GlobalToolTipController(QObject):
+    """Глобальний контролер підказок: перехоплює нативні QToolTip і тримає однакову затримку перед показом."""
+
+    SHOW_DELAY_MS = 600
+    DEFAULT_HIDE_MS = 12000
+    MOVE_RESET_THRESHOLD = 6
+    HIDE_CHECK_INTERVAL_MS = 180
+
+    def __init__(self, app: QApplication) -> None:
+        super().__init__(app)
+        self._bubble: Optional[_SmoothToolTipBubble] = None
+        self._delay_timer = QTimer(self)
+        self._delay_timer.setSingleShot(True)
+        self._delay_timer.timeout.connect(self._on_delay_timeout)
+
+        self._auto_hide_timer = QTimer(self)
+        self._auto_hide_timer.setSingleShot(True)
+        self._auto_hide_timer.timeout.connect(self.hide_tooltip)
+
+        self._hide_check_timer = QTimer(self)
+        self._hide_check_timer.setInterval(self.HIDE_CHECK_INTERVAL_MS)
+        self._hide_check_timer.timeout.connect(self._check_still_hovered)
+
+        self._pending_widget: Optional[weakref.ref[QWidget]] = None
+        self._pending_item_key: Optional[Tuple[int, int]] = None
+        self._pending_pos: QPoint = QPoint()
+        self._active_widget: Optional[weakref.ref[QWidget]] = None
+        self._active_item_key: Optional[Tuple[int, int]] = None
+
+    def _is_bubble_or_child(self, widget: Optional[QWidget]) -> bool:
+        if widget is None or self._bubble is None:
+            return False
+        return widget is self._bubble or self._bubble.isAncestorOf(widget)
+
+    def _resolve_tooltip(
+        self,
+        widget: Optional[QWidget],
+        global_pos: QPoint,
+    ) -> Tuple[Optional[QWidget], Optional[Tuple[int, int]], str]:
+        at_cursor = QApplication.widgetAt(global_pos)
+        target = at_cursor if (at_cursor is not None and not self._is_bubble_or_child(at_cursor)) else widget
+        if target is None or self._is_bubble_or_child(target):
+            return None, None, ""
+
+        parent = target.parentWidget()
+        if isinstance(parent, QAbstractItemView) and target is parent.viewport():
+            idx = parent.indexAt(target.mapFromGlobal(global_pos))
+            if idx.isValid():
+                role_tip = idx.data(Qt.ItemDataRole.ToolTipRole)
+                if isinstance(role_tip, str) and role_tip.strip():
+                    return target, (idx.row(), idx.column()), role_tip.strip()
+
+        cur: Optional[QWidget] = target
+        while cur is not None:
+            if self._is_bubble_or_child(cur):
+                return None, None, ""
+            tip = cur.toolTip().strip()
+            if tip:
+                return cur, None, tip
+            if cur.isWindow():
+                break
+            cur = cur.parentWidget()
+        return None, None, ""
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        et = event.type()
+        if et == QEvent.Type.ToolTip:
+            return True
+
+        if et in (
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.MouseButtonDblClick,
+            QEvent.Type.Wheel,
+            QEvent.Type.KeyPress,
+            QEvent.Type.WindowDeactivate,
+            QEvent.Type.ApplicationDeactivate,
+        ):
+            self.hide_tooltip(cancel_pending=True)
+            return False
+
+        if isinstance(obj, QWidget) and not self._is_bubble_or_child(obj):
+            if et in (QEvent.Type.Hide, QEvent.Type.Close, QEvent.Type.Leave):
+                active = self._active_widget() if self._active_widget is not None else None
+                pending = self._pending_widget() if self._pending_widget is not None else None
+                if (
+                    obj is active
+                    or (active is not None and obj.isAncestorOf(active))
+                    or obj is pending
+                    or (pending is not None and obj.isAncestorOf(pending))
+                ):
+                    self.hide_tooltip(cancel_pending=True)
+            elif et in (QEvent.Type.Enter, QEvent.Type.HoverMove, QEvent.Type.MouseMove):
+                if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+                    self.hide_tooltip(cancel_pending=True)
+                    return False
+                gpos = QCursor.pos()
+                self._handle_hover(obj, gpos)
+        return False
+
+    def _handle_hover(self, widget: QWidget, global_pos: QPoint) -> None:
+        target, item_key, tip = self._resolve_tooltip(widget, global_pos)
+        if target is None or not tip:
+            self.hide_tooltip(cancel_pending=True)
+            return
+
+        active = self._active_widget() if self._active_widget is not None else None
+        if (
+            self._bubble is not None
+            and self._bubble.isVisible()
+            and active is target
+            and self._active_item_key == item_key
+        ):
+            return
+
+        if self._bubble is not None and self._bubble.isVisible():
+            self.hide_tooltip(cancel_pending=False)
+
+        pending = self._pending_widget() if self._pending_widget is not None else None
+        if pending is target and self._pending_item_key == item_key and self._delay_timer.isActive():
+            if (global_pos - self._pending_pos).manhattanLength() > self.MOVE_RESET_THRESHOLD:
+                self._pending_pos = QPoint(global_pos)
+                self._delay_timer.start(self.SHOW_DELAY_MS)
+            return
+
+        self._pending_widget = weakref.ref(target)
+        self._pending_item_key = item_key
+        self._pending_pos = QPoint(global_pos)
+        self._delay_timer.start(self.SHOW_DELAY_MS)
+
+    def _on_delay_timeout(self) -> None:
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
+        pending = self._pending_widget() if self._pending_widget is not None else None
+        if pending is None or not pending.isVisible():
+            return
+
+        if QApplication.platformName() == "offscreen":
+            gpos = QPoint(self._pending_pos)
+            target: Optional[QWidget] = pending
+            item_key = self._pending_item_key
+            tip = pending.toolTip().strip()
+        else:
+            gpos = QCursor.pos()
+            if (gpos - self._pending_pos).manhattanLength() > self.MOVE_RESET_THRESHOLD:
+                self._pending_pos = QPoint(gpos)
+                self._delay_timer.start(self.SHOW_DELAY_MS)
+                return
+            target, item_key, tip = self._resolve_tooltip(pending, gpos)
+            if target is not pending or item_key != self._pending_item_key:
+                return
+
+        if target is None or not tip:
+            return
+
+        if self._bubble is None:
+            self._bubble = _SmoothToolTipBubble()
+        self._bubble.show_tip(tip, gpos)
+        self._active_widget = weakref.ref(target)
+        self._active_item_key = item_key
+
+        duration = target.toolTipDuration()
+        self._auto_hide_timer.start(duration if duration > 0 else self.DEFAULT_HIDE_MS)
+        self._hide_check_timer.start()
+
+    def _check_still_hovered(self) -> None:
+        if self._bubble is None or not self._bubble.isVisible():
+            self._hide_check_timer.stop()
+            return
+        active = self._active_widget() if self._active_widget is not None else None
+        if active is None or not active.isVisible() or QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            self.hide_tooltip(cancel_pending=True)
+            return
+        if QApplication.platformName() != "offscreen":
+            target, item_key, tip = self._resolve_tooltip(None, QCursor.pos())
+            if target is not active or item_key != self._active_item_key or not tip:
+                self.hide_tooltip(cancel_pending=True)
+
+    def hide_tooltip(self, *, cancel_pending: bool = True) -> None:
+        self._auto_hide_timer.stop()
+        self._hide_check_timer.stop()
+        if cancel_pending:
+            self._delay_timer.stop()
+            self._pending_widget = None
+            self._pending_item_key = None
+        self._active_widget = None
+        self._active_item_key = None
+        if self._bubble is not None and self._bubble.isVisible():
+            self._bubble.hide()
+
+
+def install_global_tooltips(app: QApplication) -> _GlobalToolTipController:
+    """Підключає глобальні згладжені підказки зі сталим розміром і повною затримкою наведення."""
+    existing = getattr(app, "_global_tooltip_controller", None)
+    if existing is not None:
+        return existing
+    ctrl = _GlobalToolTipController(app)
+    app.installEventFilter(ctrl)
+    setattr(app, "_global_tooltip_controller", ctrl)
+    return ctrl
 
 
 

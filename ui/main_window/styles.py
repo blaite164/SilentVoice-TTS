@@ -336,9 +336,9 @@ QToolTip {
     background-color: #191D2B;
     color: #F8FAFC;
     border: 1px solid #635BFF;
-    border-radius: 6px;
-    padding: 6px 8px;
-    font-size: 12px;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
 }
 """
 
