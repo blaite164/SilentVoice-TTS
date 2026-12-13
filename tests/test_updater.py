@@ -442,6 +442,21 @@ class UpdaterUxTests(unittest.TestCase):
         finally:
             updater.clear_release_notes_cache()
 
+    def test_installer_skips_exit_prompt_and_update_btn_has_no_click_suffix(self) -> None:
+        import json
+
+        iss_path = Path(__file__).resolve().parent.parent / "installer" / "SilentVoice.iss"
+        iss_text = iss_path.read_text(encoding="utf-8")
+        self.assertIn("procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);", iss_text)
+        cancel_block = iss_text.split("procedure CancelButtonClick", 1)[1].split("procedure SignalGracefulQuit", 1)[0]
+        self.assertIn("Confirm := False;", cancel_block)
+
+        locales_dir = Path(__file__).resolve().parent.parent / "locales"
+        for code in ("uk", "en", "ru", "de", "es", "fr", "pl"):
+            data = json.loads((locales_dir / f"{code}.json").read_text(encoding="utf-8"))
+            label = data["update.dlg.install_btn"]
+            self.assertNotIn("(1 ", label, f"Unexpected click suffix in {code}.json: {label!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

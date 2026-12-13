@@ -289,6 +289,11 @@ begin
   end;
 end;
 
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  Confirm := False;
+end;
+
 procedure SignalGracefulQuit();
 var
   EvHandle: THandle;

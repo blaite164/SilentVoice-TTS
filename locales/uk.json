@@ -1250,7 +1250,7 @@
   "update.dlg.available": "🎉 Доступна нова версія: <b>v{new_ver}</b> (зараз: v{cur_ver}, джерело: {source})",
   "update.dlg.notes_placeholder": "Тут з'явиться список змін (Release Notes) після перевірки релізу.",
   "update.dlg.no_notes": "Опис змін для цього релізу не вказано.",
-  "update.dlg.install_btn": "⚡ Оновити зараз (1 клік)",
+  "update.dlg.install_btn": "⚡ Оновити зараз",
   "update.dlg.open_page_btn": "🌐 Відкрити сторінку релізу",
   "update.dlg.downloading": "⬇️ Завантаження інсталятора: {dl:.1f} / {tot:.1f} МБ ({pct}%)",
   "update.dlg.launching": "🚀 Запуск інсталятора оновлення...",

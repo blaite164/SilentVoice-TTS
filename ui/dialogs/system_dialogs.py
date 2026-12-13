@@ -305,7 +305,7 @@ class AppUpdateDialog(QDialog):
 
         btn_row.addStretch(1)
 
-        self.install_btn = QPushButton(tr("update.dlg.install_btn", "⚡ Оновити зараз (1 клік)"))
+        self.install_btn = QPushButton(tr("update.dlg.install_btn", "⚡ Оновити зараз"))
         self.install_btn.setObjectName("successBtn")
         self.install_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.install_btn.setVisible(False)

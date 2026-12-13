@@ -1250,7 +1250,7 @@
   "update.dlg.available": "🎉 New version available: <b>v{new_ver}</b> (current: v{cur_ver}, source: {source})",
   "update.dlg.notes_placeholder": "Release notes will appear here after checking for updates.",
   "update.dlg.no_notes": "No release notes provided for this version.",
-  "update.dlg.install_btn": "⚡ Update now (1 click)",
+  "update.dlg.install_btn": "⚡ Update now",
   "update.dlg.open_page_btn": "🌐 Open release page",
   "update.dlg.downloading": "⬇️ Downloading installer: {dl:.1f} / {tot:.1f} MB ({pct}%)",
   "update.dlg.launching": "🚀 Launching update installer...",
