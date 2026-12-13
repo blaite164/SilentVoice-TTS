@@ -310,6 +310,138 @@ class UpdaterUxTests(unittest.TestCase):
         self.assertIn("dist/installer/SilentVoice_Setup_*.exe", pub_block)
         self.assertNotIn("SHA256SUMS.txt", pub_block)
 
+    def test_render_release_notes_html_collapses_and_expands_details_cleanly(self) -> None:
+        notes = (
+            "# SilentVoice TTS 1.3.0\n"
+            "## Features\n"
+            "- Added `Alt+Shift+Q` shortcut.\n"
+            "- \n"
+            "<details>\n"
+            "<summary>Other fixes and minor improvements</summary>\n\n"
+            "- Faster startup.\n"
+            "- Fixed **audio** clicks.\n\n"
+            "**Full Changelog**: https://github.com/blaite164/SilentVoice-TTS/compare/v1.2.0...v1.3.0\n"
+            "</details>\n"
+        )
+        collapsed_html = updater.render_release_notes_html(notes, expanded_details=set())
+        self.assertIn("toggle-details:0", collapsed_html)
+        self.assertIn("▸ Other fixes and minor improvements", collapsed_html)
+        self.assertNotIn("Faster startup.", collapsed_html)
+        self.assertNotIn("<li></li>", collapsed_html)
+        self.assertIn("Alt+Shift+Q", collapsed_html)
+
+        expanded_html = updater.render_release_notes_html(notes, expanded_details={0})
+        self.assertIn("▾ Other fixes and minor improvements", expanded_html)
+        self.assertIn("Faster startup.</li>", expanded_html)
+        self.assertIn("<b>audio</b>", expanded_html)
+        self.assertIn('href="https://github.com/blaite164/SilentVoice-TTS/compare/v1.2.0...v1.3.0"', expanded_html)
+        self.assertIn(">v1.2.0...v1.3.0</a>", expanded_html)
+
+    def test_render_release_notes_html_replaces_images_with_clickable_links(self) -> None:
+        notes = (
+            "## Screenshots\n"
+            '<img width="600" alt="image" src="https://example.invalid/a.png" />\n'
+            '<img alt="image" src="https://example.invalid/b.png">\n'
+            "![Main preview](https://example.invalid/c.png)\n"
+            "[![thumb](https://example.invalid/d-small.png)](https://example.invalid/d-full.png)\n"
+        )
+        rendered = updater.render_release_notes_html(
+            notes,
+            image_link_label="Відкрити зображення",
+        )
+        self.assertNotIn("<img", rendered.lower())
+        self.assertIn('href="https://example.invalid/a.png"', rendered)
+        self.assertIn("🖼️ Відкрити зображення #1", rendered)
+        self.assertIn('href="https://example.invalid/b.png"', rendered)
+        self.assertIn("🖼️ Відкрити зображення #2", rendered)
+        self.assertIn('href="https://example.invalid/c.png"', rendered)
+        self.assertIn("🖼️ Main preview", rendered)
+        self.assertIn('href="https://example.invalid/d-full.png"', rendered)
+        self.assertIn("🖼️ thumb", rendered)
+
+    def test_update_dialog_toggles_details_card_and_opens_external_links(self) -> None:
+        import os
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtCore import QUrl
+        from PySide6.QtWidgets import QApplication
+        from core.i18n import set_ui_language
+        from ui.dialogs import AppUpdateDialog
+
+        _app = QApplication.instance() or QApplication([])
+        set_ui_language("uk")
+        rel = updater.UpdateReleaseInfo(
+            version="9.9.9",
+            tag_name="v9.9.9",
+            title="v9.9.9",
+            notes=(
+                "## Що нового\n"
+                "- Основне покращення\n\n"
+                '<img width="600" alt="image" src="https://example.invalid/shot.png" />\n\n'
+                "<details>\n"
+                "<summary>Інші виправлення</summary>\n\n"
+                "- Детальний пункт\n"
+                "</details>\n"
+            ),
+            installer_url="https://example.invalid/setup.exe",
+            installer_name="setup.exe",
+        )
+        dlg = AppUpdateDialog(initial_release=rel)
+        try:
+            plain_collapsed = dlg.notes_edit.toPlainText()
+            self.assertIn("Основне покращення", plain_collapsed)
+            self.assertIn("Відкрити зображення", plain_collapsed)
+            self.assertIn("Інші виправлення", plain_collapsed)
+            self.assertNotIn("Детальний пункт", plain_collapsed)
+            self.assertNotIn("<img", dlg.notes_edit.toHtml().lower())
+
+            dlg._on_notes_link_clicked(QUrl("toggle-details:0"))
+            self.assertIn("Детальний пункт", dlg.notes_edit.toPlainText())
+
+            dlg._on_notes_link_clicked(QUrl("toggle-details:0"))
+            self.assertNotIn("Детальний пункт", dlg.notes_edit.toPlainText())
+
+            with mock.patch("ui.dialogs.system_dialogs.confirm_and_open_external_url") as m_open:
+                dlg._on_notes_link_clicked(QUrl("https://example.invalid/shot.png"))
+                m_open.assert_called_once_with(dlg, "https://example.invalid/shot.png")
+        finally:
+            dlg.close()
+
+    def test_localize_release_notes_parallel_chunks_preserves_tokens_and_caches(self) -> None:
+        updater.clear_release_notes_cache()
+        long_bullets = "\n".join(f"- Improvement number {i} for voice synthesis engine." for i in range(40))
+        notes = (
+            "## Features\n"
+            f"{long_bullets}\n"
+            "- Trigger via `Alt+Shift+Q`.\n"
+            '<img width="600" alt="image" src="https://example.invalid/pic.png" />\n'
+            "<details>\n"
+            "<summary>Other fixes</summary>\n\n"
+            "- Fixed issue\n\n"
+            "**Full Changelog**: https://github.com/blaite164/SilentVoice-TTS/compare/v1.2.0...v1.3.0\n"
+            "</details>"
+        )
+
+        def _fake_tr(chunk: str, target_lang: str, source_lang: str = "auto", timeout: float = 3.5) -> str:
+            return chunk.replace("Features", "Можливості").replace("Other fixes", "Інші виправлення").replace("Fixed issue", "Виправлено")
+
+        try:
+            with mock.patch("core.i18n._standard_translate_text", side_effect=_fake_tr) as m_tr:
+                first = updater.localize_release_notes(notes, target_lang="uk")
+                self.assertGreater(m_tr.call_count, 1)
+                self.assertIn("Можливості", first)
+                self.assertIn("`Alt+Shift+Q`", first)
+                self.assertIn('<img width="600" alt="image" src="https://example.invalid/pic.png" />', first)
+                self.assertIn("<details>", first)
+                self.assertIn("<summary>Інші виправлення</summary>", first)
+                self.assertIn("https://github.com/blaite164/SilentVoice-TTS/compare/v1.2.0...v1.3.0", first)
+
+            with mock.patch("core.i18n._standard_translate_text", side_effect=AssertionError("Expected cache hit")):
+                second = updater.localize_release_notes(notes, target_lang="uk")
+                self.assertEqual(second, first)
+        finally:
+            updater.clear_release_notes_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

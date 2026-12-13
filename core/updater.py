@@ -10,8 +10,10 @@ core/updater.py — Перевірка оновлень та автооновл�
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import hashlib
+import html
 import os
 from pathlib import Path
 import re
@@ -19,7 +21,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote, urlsplit
 
 from core.config import DATA_DIR, config
@@ -621,7 +623,88 @@ def extract_release_notes_section(notes: str, target_lang: str) -> Tuple[str, bo
     return next(iter(lang_sections.values())), False
 
 
-def _split_markdown_chunks(text: str, max_chars: int = 1200) -> List[str]:
+_RELEASE_NOTES_CACHE: Dict[Tuple[str, str], str] = {}
+_RELEASE_NOTES_CACHE_LOCK = threading.Lock()
+_RELEASE_NOTES_CACHE_MAX = 16
+
+_MASK_RELEASE_TOKENS_RE = re.compile(
+    r"```[\s\S]*?```"
+    r"|<img\b[^>]*>"
+    r"|\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)"
+    r"|!\[[^\]]*\]\([^)]+\)"
+    r"|</?details\b[^>]*>"
+    r"|</?summary\b[^>]*>"
+    r"|`[^`\n]+`"
+    r"|https?://[^\s<>)\]]+",
+    flags=re.IGNORECASE,
+)
+
+_DETAILS_BLOCK_RE = re.compile(r"<details\b[^>]*>([\s\S]*?)</details>", flags=re.IGNORECASE)
+_SUMMARY_BLOCK_RE = re.compile(r"<summary\b[^>]*>([\s\S]*?)</summary>", flags=re.IGNORECASE)
+_HTML_IMG_TAG_RE = re.compile(r"<img\b([^>]*)>", flags=re.IGNORECASE)
+_IMG_ATTR_SRC_RE = re.compile(r"""\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))""", flags=re.IGNORECASE)
+_IMG_ATTR_ALT_RE = re.compile(r"""\balt\s*=\s*(?:"([^"]*)"|'([^']*)')""", flags=re.IGNORECASE)
+_MD_LINKED_IMG_RE = re.compile(r"\[!\[([^\]]*)\]\((https?://[^)\s]+)\)\]\((https?://[^)\s]+)\)", flags=re.IGNORECASE)
+_MD_IMG_RE = re.compile(r"!\[([^\]]*)\]\((https?://[^)\s]+)\)", flags=re.IGNORECASE)
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", flags=re.IGNORECASE)
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+_BARE_URL_RE = re.compile(r"https?://[^\s<>)\]]+", flags=re.IGNORECASE)
+_COMPARE_URL_RE = re.compile(r"^https?://[^/]+/.+?/compare/([^/?#]+)$", flags=re.IGNORECASE)
+_GENERIC_IMG_ALTS = {
+    "image",
+    "img",
+    "screenshot",
+    "screen",
+    "photo",
+    "picture",
+    "зображення",
+    "скріншот",
+    "знімок",
+    "изображение",
+    "скриншот",
+    "foto",
+    "bild",
+    "imagen",
+    "obraz",
+}
+
+
+def clear_release_notes_cache() -> None:
+    """Очищає кеш перекладів опису релізів у пам'яті."""
+    with _RELEASE_NOTES_CACHE_LOCK:
+        _RELEASE_NOTES_CACHE.clear()
+
+
+def _mask_release_notes_for_translation(text: str) -> Tuple[str, Dict[str, str]]:
+    """Замінює HTML-теги, зображення, код і посилання на стійкі токени перед перекладом."""
+    tokens: Dict[str, str] = {}
+
+    def _replace(match: re.Match[str]) -> str:
+        raw_tok = match.group(0)
+        key = f"ZXQ{len(tokens)}QXZ"
+        tokens[key] = raw_tok
+        low = raw_tok.lower()
+        if low.startswith("<summary"):
+            return f"{key} "
+        if low.startswith("</summary"):
+            return f" {key}"
+        return key
+
+    masked = _MASK_RELEASE_TOKENS_RE.sub(_replace, text)
+    return masked, tokens
+
+
+def _unmask_release_notes_from_translation(text: str, tokens: Dict[str, str]) -> str:
+    """Відновлює захищені токени після машинного перекладу."""
+    out = text
+    for key, val in tokens.items():
+        out = re.sub(rf"\b{re.escape(key)}\b", lambda _m, v=val: v, out, flags=re.IGNORECASE)
+    out = re.sub(r"(<summary\b[^>]*>)[ \t]+", r"\1", out, flags=re.IGNORECASE)
+    out = re.sub(r"[ \t]+(</summary>)", r"\1", out, flags=re.IGNORECASE)
+    return out
+
+
+def _split_markdown_chunks(text: str, max_chars: int = 1400) -> List[str]:
     chunks: List[str] = []
     cur_lines: List[str] = []
     cur_len = 0
@@ -647,29 +730,378 @@ def localize_release_notes(
     """
     Повертає опис оновлення мовою інтерфейсу:
     1) Якщо в описі вже є секція мовою користувача — повертає саме її.
-    2) Інакше автоматично перекладає текст через стандартний перекладач (`Google Translate gtx`),
-       зберігаючи структуру рядків; при відсутності інтернету або помилці повертає оригінал.
+    2) Інакше автоматично перекладає текст через стандартний перекладач (`clients5` / `gtx`)
+       паралельно по великих блоках з кешуванням у пам'яті та захистом тегів/посилань;
+       при відсутності інтернету або помилці повертає оригінал.
     """
     raw = str(notes or "").strip()
     if not raw:
         return ""
-    tl = "uk" if str(target_lang or get_ui_language() or "en").strip().lower() in ("uk", "ua") else str(target_lang or get_ui_language() or "en").strip().lower()
+    raw_lang = str(target_lang or get_ui_language() or "en").strip().lower()
+    tl = "uk" if raw_lang in ("uk", "ua") else raw_lang
 
     selected, already_localized = extract_release_notes_section(raw, tl)
     if already_localized or not selected:
         return selected
 
+    normalized = selected.replace("\r\n", "\n")
+    cache_key = (tl, hashlib.sha256(normalized.encode("utf-8")).hexdigest())
+    with _RELEASE_NOTES_CACHE_LOCK:
+        cached = _RELEASE_NOTES_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
     from core.i18n import _standard_translate_text
 
-    translated_chunks: List[str] = []
-    for chunk in _split_markdown_chunks(selected, max_chars=420):
-        # Не перекладаємо рядки, які складаються лише з хешів/посилань/роздільників
+    masked, tokens = _mask_release_notes_for_translation(normalized)
+    chunks = _split_markdown_chunks(masked, max_chars=1400)
+
+    def _translate_chunk(chunk: str) -> str:
         stripped = chunk.strip()
-        if not stripped or re.fullmatch(r"[-=*_`#\s]+", stripped):
-            translated_chunks.append(chunk)
-            continue
+        without_tokens = re.sub(r"\bZXQ\d+QXZ\b", "", stripped, flags=re.IGNORECASE).strip()
+        if not without_tokens or re.fullmatch(r"[-=*_`#\s]+", without_tokens):
+            return chunk
         tr_chunk = _standard_translate_text(chunk, target_lang=tl, source_lang="auto", timeout=timeout)
         if tr_chunk:
             tr_chunk = re.sub(r"(?m)^[—–]\s+", "- ", tr_chunk)
-        translated_chunks.append(tr_chunk or chunk)
-    return "\n".join(translated_chunks).strip() or selected
+        return tr_chunk or chunk
+
+    if len(chunks) <= 1:
+        translated_chunks = [_translate_chunk(c) for c in chunks]
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as executor:
+            translated_chunks = list(executor.map(_translate_chunk, chunks))
+
+    result = _unmask_release_notes_from_translation("\n".join(translated_chunks), tokens).strip()
+    if not result:
+        return selected
+
+    if result != normalized:
+        with _RELEASE_NOTES_CACHE_LOCK:
+            if len(_RELEASE_NOTES_CACHE) >= _RELEASE_NOTES_CACHE_MAX:
+                oldest_key = next(iter(_RELEASE_NOTES_CACHE))
+                _RELEASE_NOTES_CACHE.pop(oldest_key, None)
+            _RELEASE_NOTES_CACHE[cache_key] = result
+    return result
+
+
+def _is_generic_image_alt(alt: str) -> bool:
+    cleaned = re.sub(r"[^a-zа-яіїєґ0-9]+", "", str(alt or "").strip().lower())
+    if not cleaned:
+        return True
+    if cleaned in _GENERIC_IMG_ALTS:
+        return True
+    return bool(re.fullmatch(r"(?:image|img|screenshot|photo|зображення|скріншот|изображение)\d*", cleaned))
+
+
+def _count_generic_images(text: str) -> int:
+    count = 0
+    for m in _HTML_IMG_TAG_RE.finditer(text):
+        attrs = m.group(1)
+        src_m = _IMG_ATTR_SRC_RE.search(attrs)
+        src = (src_m.group(1) or src_m.group(2) or src_m.group(3) or "").strip() if src_m else ""
+        if not src.lower().startswith(("http://", "https://")):
+            continue
+        alt_m = _IMG_ATTR_ALT_RE.search(attrs)
+        alt = (alt_m.group(1) or alt_m.group(2) or "").strip() if alt_m else ""
+        if _is_generic_image_alt(alt):
+            count += 1
+    for m in _MD_LINKED_IMG_RE.finditer(text):
+        if _is_generic_image_alt(m.group(1)):
+            count += 1
+    no_linked = _MD_LINKED_IMG_RE.sub("", text)
+    for m in _MD_IMG_RE.finditer(no_linked):
+        if _is_generic_image_alt(m.group(1)):
+            count += 1
+    return count
+
+
+def render_release_notes_html(
+    notes: str,
+    *,
+    expanded_details: Optional[Set[int]] = None,
+    image_link_label: Optional[str] = None,
+    details_default_label: Optional[str] = None,
+) -> str:
+    """
+    Перетворює Markdown/HTML опису релізу на чистий HTML для QTextBrowser:
+    - Зображення (`<img>`, `![alt](url)`) перетворюються на компактні клікабельні посилання без `<img>`.
+    - Секції `<details><summary>...</summary>...</details>` рендеряться як інтерактивні картки,
+      що розгортаються по кліку (`toggle-details:<index>`).
+    - Пропускає порожні маркери списку та коректно форматує заголовки, списки, код і посилання.
+    """
+    normalized = str(notes or "").replace("\r\n", "\n").strip()
+    if not normalized:
+        return ""
+
+    expanded = expanded_details if expanded_details is not None else set()
+    img_base_label = (
+        str(image_link_label).strip()
+        if image_link_label is not None
+        else tr("update.dlg.open_image_link", "Відкрити зображення")
+    )
+    summary_fallback = (
+        str(details_default_label).strip()
+        if details_default_label is not None
+        else tr("update.dlg.details_default", "Докладніше")
+    )
+    total_generic = _count_generic_images(normalized)
+    generic_seq = [0]
+
+    def _make_img_anchor(alt_text: str, href_url: str) -> str:
+        clean_alt = str(alt_text or "").strip()
+        if _is_generic_image_alt(clean_alt):
+            generic_seq[0] += 1
+            label = (
+                f"🖼️ {img_base_label} #{generic_seq[0]}"
+                if total_generic > 1
+                else f"🖼️ {img_base_label}"
+            )
+        else:
+            label = f"🖼️ {clean_alt}"
+        return (
+            f'<a href="{html.escape(href_url, quote=True)}" '
+            f'style="color: #7DD3FC; text-decoration: none; font-weight: 600;">'
+            f"{html.escape(label)}</a>"
+        )
+
+    def _format_inline(raw_line: str) -> str:
+        placeholders: Dict[str, str] = {}
+
+        def _hold(snippet: str) -> str:
+            tok = f"\x00PH{len(placeholders)}\x00"
+            placeholders[tok] = snippet
+            return tok
+
+        def _hold_code(m: re.Match[str]) -> str:
+            code_txt = html.escape(m.group(1))
+            return _hold(
+                '<code style="background-color: #252E47; color: #F1F5F9; '
+                "font-family: Consolas, 'Courier New', monospace; "
+                f'font-size: 12.5px;">&nbsp;{code_txt}&nbsp;</code>'
+            )
+
+        def _hold_html_img(m: re.Match[str]) -> str:
+            attrs = m.group(1)
+            src_m = _IMG_ATTR_SRC_RE.search(attrs)
+            src = (src_m.group(1) or src_m.group(2) or src_m.group(3) or "").strip() if src_m else ""
+            if not src.lower().startswith(("http://", "https://")):
+                return ""
+            alt_m = _IMG_ATTR_ALT_RE.search(attrs)
+            alt = (alt_m.group(1) or alt_m.group(2) or "").strip() if alt_m else ""
+            return _hold(_make_img_anchor(alt, src))
+
+        def _hold_linked_md_img(m: re.Match[str]) -> str:
+            alt = m.group(1).strip()
+            link_url = m.group(3).strip()
+            return _hold(_make_img_anchor(alt, link_url))
+
+        def _hold_md_img(m: re.Match[str]) -> str:
+            alt = m.group(1).strip()
+            img_url = m.group(2).strip()
+            return _hold(_make_img_anchor(alt, img_url))
+
+        def _hold_md_link(m: re.Match[str]) -> str:
+            label = html.escape(m.group(1).strip())
+            url = html.escape(m.group(2).strip(), quote=True)
+            return _hold(f'<a href="{url}" style="color: #93C5FD; text-decoration: none;">{label}</a>')
+
+        work = _INLINE_CODE_RE.sub(_hold_code, raw_line)
+        work = _HTML_IMG_TAG_RE.sub(_hold_html_img, work)
+        work = _MD_LINKED_IMG_RE.sub(_hold_linked_md_img, work)
+        work = _MD_IMG_RE.sub(_hold_md_img, work)
+        work = _MD_LINK_RE.sub(_hold_md_link, work)
+
+        escaped = html.escape(work, quote=False)
+
+        def _hold_bare_url(m: re.Match[str]) -> str:
+            raw_url = m.group(0)
+            trimmed = raw_url.rstrip(".,;:")
+            trail = raw_url[len(trimmed):]
+            cmp_m = _COMPARE_URL_RE.match(trimmed)
+            display = cmp_m.group(1) if cmp_m else trimmed
+            anchor = (
+                f'<a href="{html.escape(trimmed, quote=True)}" '
+                f'style="color: #93C5FD; text-decoration: none;">{html.escape(display)}</a>'
+            )
+            return _hold(anchor) + trail
+
+        escaped = _BARE_URL_RE.sub(_hold_bare_url, escaped)
+        escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+        escaped = re.sub(r"__(.+?)__", r"<b>\1</b>", escaped)
+        escaped = re.sub(r"~~(.+?)~~", r"<s>\1</s>", escaped)
+        escaped = re.sub(r"(?<!\*)\*([^*\n]+?)\*(?!\*)", r"<i>\1</i>", escaped)
+
+        for tok, val in placeholders.items():
+            escaped = escaped.replace(tok, val)
+        return escaped
+
+    def _render_blocks(md_text: str) -> str:
+        lines = md_text.splitlines()
+        out: List[str] = []
+        list_mode: Optional[str] = None
+        para_lines: List[str] = []
+        in_code = False
+        code_lines: List[str] = []
+
+        def _flush_para() -> None:
+            if not para_lines:
+                return
+            joined = " ".join(para_lines)
+            out.append(f'<p style="margin: 4px 0 8px 0;">{_format_inline(joined)}</p>')
+            para_lines.clear()
+
+        def _flush_list() -> None:
+            nonlocal list_mode
+            if list_mode is not None:
+                out.append(f"</{list_mode}>")
+                list_mode = None
+
+        for raw_line in lines:
+            stripped = raw_line.strip()
+
+            if stripped.startswith("```"):
+                _flush_para()
+                _flush_list()
+                if not in_code:
+                    in_code = True
+                    code_lines.clear()
+                else:
+                    code_html = html.escape("\n".join(code_lines))
+                    out.append(
+                        '<pre style="background-color: #121625; color: #CBD5E1; '
+                        "font-family: Consolas, 'Courier New', monospace; font-size: 12px; "
+                        f'padding: 8px; margin: 6px 0;">{code_html}</pre>'
+                    )
+                    in_code = False
+                    code_lines.clear()
+                continue
+
+            if in_code:
+                code_lines.append(raw_line)
+                continue
+
+            if not stripped:
+                _flush_para()
+                _flush_list()
+                continue
+
+            if re.fullmatch(r"[-*_]{3,}", stripped):
+                _flush_para()
+                _flush_list()
+                out.append('<hr style="border: 0; border-top: 1px solid #2A3350; margin: 10px 0;"/>')
+                continue
+
+            h_m = re.match(r"^(#{1,4})\s+(.+)$", stripped)
+            if h_m:
+                _flush_para()
+                _flush_list()
+                level = len(h_m.group(1))
+                htext = _format_inline(h_m.group(2).strip())
+                if level == 1:
+                    out.append(
+                        f'<h1 style="font-size: 17px; font-weight: 700; color: #F8FAFC; margin: 2px 0 10px 0;">{htext}</h1>'
+                    )
+                elif level == 2:
+                    out.append(
+                        f'<h2 style="font-size: 14.5px; font-weight: 700; color: #C7D2FE; margin: 14px 0 6px 0;">{htext}</h2>'
+                    )
+                else:
+                    out.append(
+                        f'<h3 style="font-size: 13.5px; font-weight: 700; color: #E2E8F0; margin: 10px 0 4px 0;">{htext}</h3>'
+                    )
+                continue
+
+            # Порожні маркери списку (`- `, `* `, `• `) пропускаємо безслідно
+            if re.fullmatch(r"[-*•]\s*", stripped):
+                continue
+
+            ul_m = re.match(r"^[-*•]\s+(.+)$", stripped)
+            if ul_m:
+                _flush_para()
+                if list_mode != "ul":
+                    _flush_list()
+                    list_mode = "ul"
+                    out.append('<ul style="margin: 4px 0 8px 0; -qt-list-indent: 1;">')
+                out.append(f'<li style="margin-bottom: 4px;">{_format_inline(ul_m.group(1).strip())}</li>')
+                continue
+
+            ol_m = re.match(r"^\d+[.)]\s+(.+)$", stripped)
+            if ol_m:
+                _flush_para()
+                if list_mode != "ol":
+                    _flush_list()
+                    list_mode = "ol"
+                    out.append('<ol style="margin: 4px 0 8px 0; -qt-list-indent: 1;">')
+                out.append(f'<li style="margin-bottom: 4px;">{_format_inline(ol_m.group(1).strip())}</li>')
+                continue
+
+            # Сторонні залишкові <summary> чи відкриті html-коментарі ігноруємо
+            if re.fullmatch(r"<!--[\s\S]*?-->", stripped):
+                continue
+
+            _flush_list()
+            para_lines.append(stripped)
+
+        if in_code and code_lines:
+            code_html = html.escape("\n".join(code_lines))
+            out.append(
+                '<pre style="background-color: #121625; color: #CBD5E1; '
+                "font-family: Consolas, 'Courier New', monospace; font-size: 12px; "
+                f'padding: 8px; margin: 6px 0;">{code_html}</pre>'
+            )
+        _flush_para()
+        _flush_list()
+        return "\n".join(out)
+
+    parts: List[str] = []
+    pos = 0
+    details_idx = 0
+    for m in _DETAILS_BLOCK_RE.finditer(normalized):
+        before = normalized[pos:m.start()]
+        if before.strip():
+            parts.append(_render_blocks(before))
+
+        inner = m.group(1)
+        sum_m = _SUMMARY_BLOCK_RE.search(inner)
+        if sum_m:
+            raw_summary = re.sub(r"<[^>]+>", "", sum_m.group(1)).strip() or summary_fallback
+            body_md = (inner[:sum_m.start()] + inner[sum_m.end():]).strip()
+        else:
+            raw_summary = summary_fallback
+            body_md = inner.strip()
+
+        is_open = details_idx in expanded
+        arrow = "▾" if is_open else "▸"
+        summary_html = (
+            f'<a href="toggle-details:{details_idx}" '
+            f'style="color: #93C5FD; text-decoration: none; font-weight: 700;">'
+            f"{arrow} {html.escape(raw_summary)}</a>"
+        )
+        card_rows = [
+            f'<tr><td style="padding: 8px 11px;">{summary_html}</td></tr>'
+        ]
+        if is_open and body_md:
+            body_html = _render_blocks(body_md)
+            card_rows.append(
+                f'<tr><td style="padding: 4px 11px 10px 11px; border-top: 1px solid #252E47;">{body_html}</td></tr>'
+            )
+        parts.append(
+            '<table width="100%" cellspacing="0" cellpadding="0" '
+            'style="background-color: #141929; border: 1px solid #2B3554; margin: 10px 0 4px 0;">'
+            + "".join(card_rows)
+            + "</table>"
+        )
+        details_idx += 1
+        pos = m.end()
+
+    tail = normalized[pos:]
+    if tail.strip():
+        parts.append(_render_blocks(tail))
+
+    return (
+        '<div style="color: #E2E8F0; font-size: 13.5px; line-height: 145%; '
+        'font-family: \'Segoe UI\', sans-serif;">'
+        + "\n".join(parts)
+        + "</div>"
+    )

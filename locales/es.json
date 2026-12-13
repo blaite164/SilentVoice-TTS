@@ -1348,6 +1348,8 @@
   "update.dlg.show_original_btn": "🌐 Mostrar original",
   "update.dlg.translate_btn": "🌐 Traducir",
   "update.dlg.translating_notes": "⏳ Traduciendo las notas de la versión…",
+  "update.dlg.open_image_link": "Abrir imagen",
+  "update.dlg.details_default": "Detalles",
   "tts.size.kokoro_82m": "~340 MB",
   "tts.size.zonos3_mini": "~1,9 GB",
   "tts.title.zonos3_mini": "ZONOS3-Mini - con clonación de voz",

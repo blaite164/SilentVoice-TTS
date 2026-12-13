@@ -12,6 +12,7 @@ import locale
 import os
 import socket
 import sys
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -368,9 +369,57 @@ def _infer_source_lang_for_mymemory(text: str) -> str:
     return "en"
 
 
+_TRANSLATE_SESSION: Optional[object] = None
+_TRANSLATE_SESSION_LOCK = threading.Lock()
+
+
+def _get_translate_session():
+    """Повертає спільну requests.Session з пулом з'єднань для швидких повторних перекладів."""
+    global _TRANSLATE_SESSION
+    with _TRANSLATE_SESSION_LOCK:
+        if _TRANSLATE_SESSION is None:
+            import requests
+            from requests.adapters import HTTPAdapter
+
+            sess = requests.Session()
+            adapter = HTTPAdapter(pool_connections=8, pool_maxsize=8)
+            sess.mount("https://", adapter)
+            sess.mount("http://", adapter)
+            _TRANSLATE_SESSION = sess
+        return _TRANSLATE_SESSION
+
+
+def _split_for_mymemory(text: str, limit: int = 450) -> List[str]:
+    """Ділить довгий текст на рядково-узгоджені шматки до 450 символів для резервного MyMemory."""
+    if len(text) <= limit:
+        return [text]
+    chunks: List[str] = []
+    cur: List[str] = []
+    cur_len = 0
+    for line in text.splitlines():
+        part = line
+        while len(part) > limit:
+            if cur:
+                chunks.append("\n".join(cur))
+                cur = []
+                cur_len = 0
+            chunks.append(part[:limit])
+            part = part[limit:]
+        add_len = len(part) + (1 if cur else 0)
+        if cur and cur_len + add_len > limit:
+            chunks.append("\n".join(cur))
+            cur = [part]
+            cur_len = len(part)
+        else:
+            cur.append(part)
+            cur_len += add_len
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks or [text[:limit]]
+
+
 def _standard_translate_text(text: str, target_lang: str, source_lang: str = "en", timeout: float = 3.5) -> str:
     """Перекладає текст стандартним перекладачем проєкту (clients5 -> gtx -> MyMemory)."""
-    import requests
     clean = str(text or "").strip()
     tl = "uk" if str(target_lang).strip().lower() in ("uk", "ua") else str(target_lang).strip().lower()
     sl = str(source_lang or "en").strip().lower() or "en"
@@ -384,16 +433,29 @@ def _standard_translate_text(text: str, target_lang: str, source_lang: str = "en
     except Exception:
         proxies = None
     headers = {"User-Agent": "Mozilla/5.0"}
+    sess = _get_translate_session()
+    use_post = len(clean) > 600
 
     # 1. Google Translate (clients5 dict-chrome-ex — стабільніший при 429 на gtx)
     try:
-        resp = requests.get(
-            "https://clients5.google.com/translate_a/t",
-            params={"client": "dict-chrome-ex", "sl": sl, "tl": tl, "q": clean},
-            headers=headers,
-            proxies=proxies,
-            timeout=timeout,
-        )
+        c5_url = "https://clients5.google.com/translate_a/t"
+        if use_post:
+            resp = sess.post(
+                c5_url,
+                params={"client": "dict-chrome-ex", "sl": sl, "tl": tl},
+                data={"q": clean},
+                headers=headers,
+                proxies=proxies,
+                timeout=timeout,
+            )
+        else:
+            resp = sess.get(
+                c5_url,
+                params={"client": "dict-chrome-ex", "sl": sl, "tl": tl, "q": clean},
+                headers=headers,
+                proxies=proxies,
+                timeout=timeout,
+            )
         if resp.status_code == 200:
             data = resp.json()
             translated = ""
@@ -409,13 +471,24 @@ def _standard_translate_text(text: str, target_lang: str, source_lang: str = "en
 
     # 2. Google Translate (gtx)
     try:
-        resp = requests.get(
-            "https://translate.googleapis.com/translate_a/single",
-            params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": clean},
-            headers=headers,
-            proxies=proxies,
-            timeout=timeout,
-        )
+        gtx_url = "https://translate.googleapis.com/translate_a/single"
+        if use_post:
+            resp = sess.post(
+                gtx_url,
+                params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t"},
+                data={"q": clean},
+                headers=headers,
+                proxies=proxies,
+                timeout=timeout,
+            )
+        else:
+            resp = sess.get(
+                gtx_url,
+                params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": clean},
+                headers=headers,
+                proxies=proxies,
+                timeout=timeout,
+            )
         if resp.status_code == 200:
             data = resp.json()
             if isinstance(data, list) and data and isinstance(data[0], list):
@@ -430,17 +503,26 @@ def _standard_translate_text(text: str, target_lang: str, source_lang: str = "en
     mm_sl = _infer_source_lang_for_mymemory(clean) if sl == "auto" else sl
     if mm_sl != tl:
         try:
-            resp = requests.get(
-                "https://api.mymemory.translated.net/get",
-                params={"q": clean[:450], "langpair": f"{mm_sl}|{tl}"},
-                headers=headers,
-                proxies=proxies,
-                timeout=timeout,
-            )
-            if resp.status_code == 200:
-                tr_txt = str((resp.json().get("responseData") or {}).get("translatedText") or "").strip()
-                if tr_txt and tr_txt.lower() != clean.lower():
-                    return tr_txt
+            sub_chunks = _split_for_mymemory(clean, limit=450)
+            out_parts: List[str] = []
+            translated_any = False
+            for part in sub_chunks:
+                resp = sess.get(
+                    "https://api.mymemory.translated.net/get",
+                    params={"q": part, "langpair": f"{mm_sl}|{tl}"},
+                    headers=headers,
+                    proxies=proxies,
+                    timeout=timeout,
+                )
+                if resp.status_code == 200:
+                    tr_txt = str((resp.json().get("responseData") or {}).get("translatedText") or "").strip()
+                    if tr_txt and tr_txt.lower() != part.lower():
+                        out_parts.append(tr_txt)
+                        translated_any = True
+                        continue
+                out_parts.append(part)
+            if translated_any:
+                return "\n".join(out_parts).strip()
         except Exception:
             pass
 

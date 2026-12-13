@@ -1348,6 +1348,8 @@
   "update.dlg.show_original_btn": "🌐 Original anzeigen",
   "update.dlg.translate_btn": "🌐 Übersetzen",
   "update.dlg.translating_notes": "⏳ Versionshinweise werden übersetzt…",
+  "update.dlg.open_image_link": "Bild öffnen",
+  "update.dlg.details_default": "Details",
   "tts.size.kokoro_82m": "~340 MB",
   "tts.size.zonos3_mini": "~1,9 GB",
   "tts.title.zonos3_mini": "ZONOS3-Mini - mit Stimmklonen",

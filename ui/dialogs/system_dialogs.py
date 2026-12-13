@@ -73,6 +73,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStackedWidget,
     QTabBar,
+    QTextBrowser,
     QTextEdit,
     QToolButton,
     QVBoxLayout,
@@ -190,6 +191,8 @@ class AppUpdateDialog(QDialog):
         self._raw_notes = ""
         self._translated_notes = ""
         self._showing_original = False
+        self._expanded_details: set[int] = set()
+        self._current_notes_md = ""
 
         self.setWindowTitle(tr("update.dlg.title", "Оновлення SilentVoice TTS"))
         self.setMinimumWidth(720)
@@ -255,9 +258,16 @@ class AppUpdateDialog(QDialog):
         self.notes_translation_status.setVisible(False)
         lay.addWidget(self.notes_translation_status)
 
-        self.notes_edit = QTextEdit()
+        self.notes_edit = QTextBrowser()
         self.notes_edit.setReadOnly(True)
-        self.notes_edit.setMinimumHeight(240)
+        self.notes_edit.setOpenExternalLinks(False)
+        self.notes_edit.setOpenLinks(False)
+        self.notes_edit.anchorClicked.connect(self._on_notes_link_clicked)
+        self.notes_edit.setMinimumHeight(260)
+        self.notes_edit.setStyleSheet(
+            "QTextBrowser { background-color: #181D2E; color: #E2E8F0; "
+            "border: 1px solid #303A56; border-radius: 10px; padding: 10px 14px; font-size: 13.5px; }"
+        )
         self.notes_edit.setPlaceholderText(
             tr(
                 "update.dlg.notes_placeholder",
@@ -361,17 +371,46 @@ class AppUpdateDialog(QDialog):
         self._release = release
         self._apply_release_ui(release, is_newer)
 
-    def _set_notes_markdown(self, text: str) -> None:
+    def _set_notes_markdown(self, text: str, *, reset_details: bool = True) -> None:
+        from core.updater import render_release_notes_html
+
         cleaned = str(text or "").strip()
+        self._current_notes_md = cleaned
+        if reset_details:
+            self._expanded_details.clear()
+        vbar = self.notes_edit.verticalScrollBar()
+        scroll_pos = vbar.value() if (not reset_details and vbar is not None) else 0
         if not cleaned:
             self.notes_edit.setPlainText(
                 tr("update.dlg.no_notes", "Опис змін для цього релізу не вказано.")
             )
             return
         try:
-            self.notes_edit.setMarkdown(cleaned)
+            rendered = render_release_notes_html(
+                cleaned,
+                expanded_details=self._expanded_details,
+            )
+            self.notes_edit.setHtml(rendered)
+            if vbar is not None and not reset_details:
+                vbar.setValue(min(scroll_pos, vbar.maximum()))
         except Exception:
             self.notes_edit.setPlainText(cleaned)
+
+    def _on_notes_link_clicked(self, url: QUrl) -> None:
+        href = url.toString().strip()
+        if href.startswith("toggle-details:"):
+            try:
+                idx = int(href.split(":", 1)[1])
+            except ValueError:
+                return
+            if idx in self._expanded_details:
+                self._expanded_details.discard(idx)
+            else:
+                self._expanded_details.add(idx)
+            self._set_notes_markdown(self._current_notes_md, reset_details=False)
+            return
+        if href.startswith(("http://", "https://")):
+            confirm_and_open_external_url(self, href)
 
     def _update_notes_toggle_btn(self) -> None:
         has_diff = bool(
@@ -392,9 +431,9 @@ class AppUpdateDialog(QDialog):
             return
         self._showing_original = not self._showing_original
         if self._showing_original:
-            self._set_notes_markdown(self._raw_notes)
+            self._set_notes_markdown(self._raw_notes, reset_details=False)
         else:
-            self._set_notes_markdown(self._translated_notes or self._raw_notes)
+            self._set_notes_markdown(self._translated_notes or self._raw_notes, reset_details=False)
         self._update_notes_toggle_btn()
 
     def _on_notes_localized(self, req_id: int, localized_text: str) -> None:
@@ -405,7 +444,7 @@ class AppUpdateDialog(QDialog):
         if candidate and candidate != self._translated_notes.strip():
             self._translated_notes = candidate
             if not self._showing_original:
-                self._set_notes_markdown(self._translated_notes)
+                self._set_notes_markdown(self._translated_notes, reset_details=False)
             self._update_notes_toggle_btn()
 
     def _apply_release_ui(self, release: Any, is_newer: bool) -> None:
@@ -423,12 +462,12 @@ class AppUpdateDialog(QDialog):
         self.notes_translation_status.setVisible(False)
 
         if not notes:
-            self._set_notes_markdown("")
+            self._set_notes_markdown("", reset_details=True)
             self._update_notes_toggle_btn()
         else:
             preview_notes, already_localized = extract_release_notes_section(notes, ui_lang)
             self._translated_notes = preview_notes.strip()
-            self._set_notes_markdown(preview_notes)
+            self._set_notes_markdown(preview_notes, reset_details=True)
             self._update_notes_toggle_btn()
             if not already_localized:
                 self.notes_translation_status.setVisible(True)
