@@ -7,8 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-23
+
+### Added
+- Expanded offline Screen OCR (`PP-OCRv5`) with multilingual recognition models: Latin multilingual (Polish, Czech, Turkish, German, French, Spanish, and others), CJK (Simplified/Traditional Chinese and Japanese, including vertical `tategaki`), plus Arabic (with RTL normalization), Korean, Hindi/Devanagari, Thai, and Greek (~83 MB full pack).
+- Added `gemini-helium` as the primary model for automatic UI locale translation ahead of `gemini-4-hydrogen`.
+
 ### Changed
+- Filtered deprecated Gemini models below version 3 (`gemini-1.*`, `gemini-2.*`, including `gemini-2.5-*` and `gemini-2.0-*`) and `gemini-helium` out of the AI Proofreading Gemini model selector so only working Gemini 3+ fast models are listed.
+- Switched OpenRouter's default AI Proofreading model to `deepseek/deepseek-v4.1-flash` and updated its priority sorting to current DeepSeek and Gemini 3 models.
+- Simplified the in-app update button label across all 7 locales and removed the redundant confirmation prompt when cancelling the Windows installer.
 - Updated `README.md`, `README.uk.md`, `README.ru.md`, `docs/FAQ.md`, `docs/FAQ.uk.md`, `docs/FAQ.ru.md`, and `SECURITY.md` for `v1.3.0` (Screen OCR `Alt+Shift+Q`, Selected Text Reader `Alt+Shift+X`, Deepgram Aura-2, Local OpenAI-compatible TTS servers, `Alt+Shift` default hotkeys, `10 s` draft retention, and GitHub attestation / `SHA256SUMS.txt` verification details).
+
+### Fixed
+- Fixed multilingual OCR detection and decoding edge cases and added unit test coverage in `tests/test_ocr_engine.py`.
 
 ## [1.3.0] - 2026-12-13
 
