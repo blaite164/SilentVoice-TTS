@@ -33,6 +33,7 @@ def _get_default_gemini_translate_key() -> str:
 
 
 GEMINI_TRANSLATE_MODELS = (
+    "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",

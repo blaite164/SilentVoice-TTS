@@ -4112,9 +4112,14 @@ class HotkeyErgonomicsAndConflictTests(unittest.TestCase):
             200,
             {
                 "models": [
+                    {"name": "models/gemini-1.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemini-4-hydrogen", "supportedGenerationMethods": ["generateContent"]},
+                    {"name": "models/gemini-helium", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemma-4-26b-a4b-it", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemini-3.6-flash", "supportedGenerationMethods": ["generateContent"]},
                     {"name": "models/gemini-3.1-flash-lite", "supportedGenerationMethods": ["generateContent"]},

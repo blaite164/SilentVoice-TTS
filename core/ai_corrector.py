@@ -111,7 +111,7 @@ AI_PROVIDERS: Dict[str, Dict[str, Any]] = {
     "openrouter": {
         "provider": "openrouter",
         "title": "OpenRouter API",
-        "default_model": "openai/gpt-4o-mini",
+        "default_model": "deepseek/deepseek-v4.1-flash",
         "needs_key": True,
         "guide_title": "🌐 Як отримати API ключ для OpenRouter",
         "guide_html": (
@@ -491,7 +491,7 @@ def _gemini_thinking_config(model: str, level_override: Optional[str] = None) ->
         ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash", "gemini-flash-lite-latest")
     ):
         return {"thinkingLevel": "minimal"}
-    if low.startswith(("gemini-3", "gemini-4", "gemini-flash-latest", "gemini-pro", "gemini-2.5-pro")):
+    if low.startswith(("gemini-3", "gemini-4", "gemini-helium", "gemini-flash-latest", "gemini-pro", "gemini-2.5-pro")):
         return {"thinkingLevel": "low"}
     return None
 
@@ -896,9 +896,11 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
                     "omni",
                     "gemma-",
                     "gemini-4-",
+                    "gemini-helium",
                     "gemini-3.8-flash",
                     "gemini-3.7-flash",
-                    "gemini-2.0-",
+                    "gemini-2.",
+                    "gemini-1.",
                 )
             ):
                 continue
@@ -1013,10 +1015,12 @@ def fetch_ai_provider_models(provider: str, api_key: str = "", base_url: str = "
 
         if prov == "openrouter":
             _or_priority = {
-                "openai/gpt-4o-mini": 0,
-                "google/gemini-2.5-flash-lite": 1,
-                "google/gemini-2.5-flash": 2,
-                "deepseek/deepseek-chat": 3,
+                "deepseek/deepseek-v4.1-flash": 0,
+                "deepseek/deepseek-chat": 1,
+                "google/gemini-3.5-flash-lite": 2,
+                "google/gemini-3.1-flash-lite": 3,
+                "openai/gpt-5-nano": 4,
+                "openai/gpt-4o-mini": 5,
             }
             models = sorted(
                 set(models),
