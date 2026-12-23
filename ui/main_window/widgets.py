@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from core.i18n import tr
 
 from ui.dialogs import SmoothDragReorderListWidget, clamp_combo_popup_to_screen
+from ui.dialogs.common import paint_combobox_dropdown_chevron
 
 
 GENDER_ROLE = Qt.ItemDataRole.UserRole + 10
@@ -184,25 +185,7 @@ class ModelComboBox(QtComboBox):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(
-            QPen(
-                QColor("#F8FAFC" if self.underMouse() else "#C7D2FE"),
-                2.0,
-                Qt.PenStyle.SolidLine,
-                Qt.PenCapStyle.RoundCap,
-                Qt.PenJoinStyle.RoundJoin,
-            )
-        )
-        cx = self.width() - self._DROP_WIDTH / 2
-        cy = self.height() / 2
-        chevron = QPainterPath()
-        chevron.moveTo(cx - 4.5, cy - 2.0)
-        chevron.lineTo(cx, cy + 2.5)
-        chevron.lineTo(cx + 4.5, cy - 2.0)
-        painter.drawPath(chevron)
-        painter.end()
+        paint_combobox_dropdown_chevron(self, self._DROP_WIDTH)
 
     def showPopup(self) -> None:
         super().showPopup()

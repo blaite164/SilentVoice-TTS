@@ -2547,6 +2547,29 @@ class _SecretField(QLineEdit):
 
 
 
+def paint_combobox_dropdown_chevron(widget: QComboBox, drop_width: float) -> None:
+    """Малює стрілку-шеврон у правій кнопці розкриття комбобокса."""
+    painter = QPainter(widget)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(
+        QPen(
+            QColor("#F8FAFC" if widget.underMouse() else "#C7D2FE"),
+            2.0,
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        )
+    )
+    cx = widget.width() - drop_width / 2
+    cy = widget.height() / 2
+    chevron = QPainterPath()
+    chevron.moveTo(cx - 4.5, cy - 2.0)
+    chevron.lineTo(cx, cy + 2.5)
+    chevron.lineTo(cx + 4.5, cy - 2.0)
+    painter.drawPath(chevron)
+    painter.end()
+
+
 class _SettingsComboBox(QComboBox):
     """Компактний список з окремою правою кнопкою-стрілкою."""
 
@@ -2568,23 +2591,7 @@ class _SettingsComboBox(QComboBox):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(QPen(
-            QColor("#F8FAFC" if self.underMouse() else "#C7D2FE"),
-            2.0,
-            Qt.PenStyle.SolidLine,
-            Qt.PenCapStyle.RoundCap,
-            Qt.PenJoinStyle.RoundJoin,
-        ))
-        cx = self.width() - self._DROP_WIDTH / 2
-        cy = self.height() / 2
-        chevron = QPainterPath()
-        chevron.moveTo(cx - 4.5, cy - 2.0)
-        chevron.lineTo(cx, cy + 2.5)
-        chevron.lineTo(cx + 4.5, cy - 2.0)
-        painter.drawPath(chevron)
-        painter.end()
+        paint_combobox_dropdown_chevron(self, self._DROP_WIDTH)
 
     def showPopup(self) -> None:
         super().showPopup()
