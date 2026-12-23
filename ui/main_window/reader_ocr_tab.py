@@ -249,7 +249,7 @@ class ReaderOcrTabMixin:
 
         ocr_act_row.addStretch(1)
 
-        self.ocr_action_btn = QPushButton(tr("ocr.install_btn", "📥 Встановити OCR (~37 МБ)"))
+        self.ocr_action_btn = QPushButton(tr("ocr.install_btn", "📥 Встановити OCR (~83 МБ)"))
         self.ocr_action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         _fit_compact_action_btn(self.ocr_action_btn)
         self.ocr_action_btn.clicked.connect(self._on_ocr_install_or_delete_clicked)
@@ -646,7 +646,7 @@ class ReaderOcrTabMixin:
         else:
             self.ocr_action_btn.setMinimumWidth(0)
             self.ocr_action_btn.setMaximumWidth(16777215)
-            self.ocr_action_btn.setText(tr("ocr.install_btn", "📥 Встановити OCR (~37 МБ)"))
+            self.ocr_action_btn.setText(tr("ocr.install_btn", "📥 Встановити OCR (~83 МБ)"))
             self.ocr_action_btn.setProperty("class", "primaryBtn")
             _fit_compact_action_btn(self.ocr_action_btn)
 
@@ -818,7 +818,7 @@ class ReaderOcrTabMixin:
                     tr("ocr.card.title", "📷 Розпізнавання тексту з екрана (OCR)"),
                     tr(
                         "ocr.prompt.install",
-                        "Файли розпізнавання тексту (OCR, ~37 МБ) ще не встановлено.\nВстановити їх зараз?",
+                        "Файли розпізнавання тексту (OCR, ~83 МБ) ще не встановлено.\nВстановити їх зараз?",
                     ),
                 )
                 if ans == QMessageBox.StandardButton.Yes:
